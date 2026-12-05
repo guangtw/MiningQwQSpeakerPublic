@@ -1,6 +1,10 @@
 package com.example.client.render;
 
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.util.LightCoordsUtil;
+import org.joml.Vector3fc;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.resources.Identifier;
@@ -24,6 +28,12 @@ public final class FieldSurfaces {
         return layer;
     }
 
+
+    /** Shader packs extend the beacon BLOCK format with a normal and derive tangents from each quad's UVs. */
+    public static void vertex(VertexConsumer out, Vector3fc position, int color, float u, float v, Vector3fc normal) {
+        out.addVertex(position.x(), position.y(), position.z(), color, u, v, OverlayTexture.NO_OVERLAY,
+                LightCoordsUtil.FULL_BRIGHT, normal.x(), normal.y(), normal.z());
+    }
 
     /** Cabinets can contain tens of thousands of faces. Opaque surfaces need no per-quad sorting. */
     public static RenderType opaqueMesh() { return Layers.OPAQUE; }

@@ -11,7 +11,7 @@ import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
-import net.minecraft.util.LightCoordsUtil;
+import org.joml.Vector3f;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
@@ -61,10 +61,12 @@ public final class WebScreenBlockEntityRenderer implements BlockEntityRenderer<W
         collector.submitCustomGeometry(matrices, FieldSurfaces.display(state.texture), (pose, buffer) -> {
             float left = uv == null ? 0 : uv[0], right = uv == null ? 1 : uv[1];
             float bottom = uv == null ? 0 : uv[2], top = uv == null ? 1 : uv[3];
-            buffer.addVertex(pose, .5f, -.5f, Z).setColor(tint).setUv(left, bottom).setLight(LightCoordsUtil.FULL_BRIGHT);
-            buffer.addVertex(pose, -.5f, -.5f, Z).setColor(tint).setUv(right, bottom).setLight(LightCoordsUtil.FULL_BRIGHT);
-            buffer.addVertex(pose, -.5f, .5f, Z).setColor(tint).setUv(right, top).setLight(LightCoordsUtil.FULL_BRIGHT);
-            buffer.addVertex(pose, .5f, .5f, Z).setColor(tint).setUv(left, top).setLight(LightCoordsUtil.FULL_BRIGHT);
+            var normal = pose.transformNormal(0, 0, -1, new Vector3f());
+            var position = new Vector3f();
+            FieldSurfaces.vertex(buffer, pose.pose().transformPosition(.5f, -.5f, Z, position), tint, left, bottom, normal);
+            FieldSurfaces.vertex(buffer, pose.pose().transformPosition(-.5f, -.5f, Z, position), tint, right, bottom, normal);
+            FieldSurfaces.vertex(buffer, pose.pose().transformPosition(-.5f, .5f, Z, position), tint, right, top, normal);
+            FieldSurfaces.vertex(buffer, pose.pose().transformPosition(.5f, .5f, Z, position), tint, left, top, normal);
         });
         matrices.popPose();
     }

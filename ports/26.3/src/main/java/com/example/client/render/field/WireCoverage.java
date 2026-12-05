@@ -3,13 +3,14 @@ package com.example.client.render.field;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import com.mojang.blaze3d.systems.RenderSystem;
-import net.minecraft.util.LightCoordsUtil;
+import com.example.client.render.FieldSurfaces;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.fabricmc.loader.api.FabricLoader;
 import java.lang.reflect.Method;
 import java.util.function.BooleanSupplier;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.joml.Vector3fc;
 
 /** One-pixel box filter on the projected side faces of actual square-section wire. */
 final class WireCoverage {
@@ -66,7 +67,7 @@ final class WireCoverage {
         return true;
     }
 
-    void draw(float[] vertices, boolean roll, int rgb, VertexConsumer out) {
+    void draw(float[] vertices, boolean roll, int rgb, VertexConsumer out, Vector3fc normal) {
         // Order the existing quad so edges AB and DC both cross the wire.
         for (int i=0; i<4; i++) {
             int j=3*((i+(roll ? 1 : 0))%4);
@@ -82,8 +83,11 @@ final class WireCoverage {
         float nx=dy/len, ny=-dx/len;
         if (!end(0,3,nx,ny,a) || !end(9,6,nx,ny,b)) return;
         for (int i=0; i<3; i++) {
-            vertex(out,a,4*i,rgb); vertex(out,a,4*i+4,rgb);
-            vertex(out,b,4*i+4,rgb); vertex(out,b,4*i,rgb);
+            int start = 4 * i, end = start + 4;
+            vertex(out, a, start, rgb, 0, 0, normal);
+            vertex(out, a, end, rgb, 1, 0, normal);
+            vertex(out, b, end, rgb, 1, 1, normal);
+            vertex(out, b, start, rgb, 0, 1, normal);
         }
     }
 
@@ -106,9 +110,9 @@ final class WireCoverage {
         return true;
     }
 
-    private void vertex(VertexConsumer out,float[] v,int i,int rgb) {
+    private void vertex(VertexConsumer out, float[] v, int i, int rgb, float u, float texV, Vector3fc normal) {
         int argb=(Math.round(255*v[i+3])<<24)|rgb;
         inverseViewProjection.transformProject(vertex.set(v[i], v[i+1], v[i+2]));
-        out.addVertex(vertex).setColor(argb).setUv(.5f, .5f).setLight(LightCoordsUtil.FULL_BRIGHT);
+        FieldSurfaces.vertex(out, vertex, argb, u, texV, normal);
     }
 }

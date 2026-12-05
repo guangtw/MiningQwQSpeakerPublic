@@ -9,7 +9,6 @@ import org.lwjgl.system.MemoryUtil;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
-import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
@@ -258,25 +257,28 @@ public final class FieldMesh implements ResourceManagerReloadListener {
                 || mesh.wires.stream().allMatch(quad -> coverage.inFront(quad.vertices, .0001f)));
         if (!useWorldGeometry || (!filtered && !mesh.wires.isEmpty())) {
             collector.submitCustomGeometry(matrices, FieldSurfaces.opaqueMesh(), (pose, out) -> {
+                var position = new Vector3f();
+                var normal = new Vector3f();
                 if (!useWorldGeometry) {
                     for (Quad quad : mesh.solid) {
                         float shade = quad.light == null ? diffuse[quad.side.ordinal()] : quad.light.lit(diffuse, direct);
-                        emit(quad, pose, out, color(quad.rgb, shade * illumination));
+                        emit(quad, pose, out, color(quad.rgb, shade * illumination), position, normal);
                     }
                 }
                 if (!filtered) {
                     for (Quad quad : mesh.wires) {
                         float shade = quad.light == null ? diffuse[quad.side.ordinal()] : quad.light.sample(diffuse);
-                        emit(quad, pose, out, color(quad.rgb, shade * illumination));
+                        emit(quad, pose, out, color(quad.rgb, shade * illumination), position, normal);
                     }
                 }
             });
         }
         if (filtered) collector.submitCustomGeometry(matrices, RenderTypes.beaconBeam(white, true), (pose, out) -> {
+            var normal = new Vector3f();
             for (Quad quad : mesh.wires) {
                 float shade = quad.light == null ? diffuse[quad.side.ordinal()] : quad.light.sample(diffuse);
                 coverage.draw(quad.vertices, quad.side == Side.SOUTH || quad.side == Side.DOWN,
-                        color(quad.rgb, shade * illumination), out);
+                        color(quad.rgb, shade * illumination), out, faceNormal(quad, pose, normal));
             }
         });
     }
@@ -286,9 +288,18 @@ public final class FieldMesh implements ResourceManagerReloadListener {
                 | Math.min(255,Math.round((rgb & 255)*shade));
     }
 
-    private static void emit(Quad quad, PoseStack.Pose pose, VertexConsumer out, int rgb) {
-        for (int i=0;i<12;i+=3) {
-            out.addVertex(pose,quad.vertices[i],quad.vertices[i+1],quad.vertices[i+2]).setColor(0xff000000|rgb).setUv(.5f, .5f).setLight(LightCoordsUtil.FULL_BRIGHT);
+    private static Vector3f faceNormal(Quad quad, PoseStack.Pose pose, Vector3f result) {
+        var framed = quad.light;
+        return framed == null ? pose.transformNormal(quad.side.x, quad.side.y, quad.side.z, result)
+                : pose.transformNormal(framed.nx, framed.ny, framed.nz, result);
+    }
+
+    private static void emit(Quad quad, PoseStack.Pose pose, VertexConsumer out, int rgb, Vector3f position, Vector3f normal) {
+        faceNormal(quad, pose, normal);
+        for (int corner = 0; corner < 4; corner++) {
+            int i = corner * 3;
+            pose.pose().transformPosition(quad.vertices[i], quad.vertices[i+1], quad.vertices[i+2], position);
+            FieldSurfaces.vertex(out, position, 0xff000000 | rgb, corner == 1 || corner == 2 ? 1 : 0, corner >= 2 ? 1 : 0, normal);
         }
     }
 }

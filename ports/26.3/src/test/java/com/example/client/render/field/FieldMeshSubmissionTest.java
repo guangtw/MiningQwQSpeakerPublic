@@ -1,5 +1,6 @@
 package com.example.client.render.field;
 
+import com.example.client.render.IrisTerrainFixture;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -83,6 +84,46 @@ public class FieldMeshSubmissionTest {
             geometry.onResourceManagerReload(resources);
             geometry.submit("block/music_console", matrices, collector, scene, .2f, .4f, camera);
             assertNotSame(nodes.getFirst().geometry(), nodes.getLast().geometry());
+        }
+    }
+
+    @Test public void shaderPackHandAndWorldMeshesSupplyNormalsAndTangentUvs() {
+        var info = new PackLocationInfo("miningqwq", Component.literal("FIELD"), PackSource.DEFAULT, Optional.empty());
+        var pack = new PathPackResources(info, Path.of("src/main/resources"));
+        var geometry = new FieldMesh();
+        var format = IrisTerrainFixture.FORMAT;
+        var submitted = new AtomicInteger();
+        var collector = IrisTerrainFixture.collector(mesh -> {
+            var bytes = mesh.vertexBuffer();
+            int stride = format.getVertexSize(), normal = format.getElement("Normal").offset();
+            int uv = format.getElement("UV0").offset();
+            for (int i = 0; i < mesh.drawState().vertexCount(); i += 4) {
+                int first = i * stride, second = first + stride, third = second + stride;
+                var a = new Vector3f(first, bytes);
+                var b = new Vector3f(second, bytes).sub(a);
+                var c = new Vector3f(third, bytes).sub(a);
+                var expected = b.cross(c);
+                if (expected.lengthSquared() < 1e-12f) continue;
+                expected.normalize();
+                var packed = new Vector3f(bytes.get(first+normal), bytes.get(first+normal+1), bytes.get(first+normal+2)).div(127);
+                assertTrue("shader must see the transformed face normal", expected.dot(packed) > .98f);
+                float u = bytes.getFloat(first+uv), v = bytes.getFloat(first+uv+4);
+                float det = (bytes.getFloat(second+uv)-u)*(bytes.getFloat(third+uv+4)-v)
+                        - (bytes.getFloat(third+uv)-u)*(bytes.getFloat(second+uv+4)-v);
+                assertTrue("normal map tangent basis must be defined", Math.abs(det) > .01f);
+            }
+            submitted.addAndGet(mesh.drawState().vertexCount());
+        });
+        try (var resources = new MultiPackResourceManager(PackType.CLIENT_RESOURCES, List.of(pack))) {
+            geometry.onResourceManagerReload(resources);
+            var matrices = new PoseStack();
+            matrices.rotateDegrees(com.mojang.math.Axis.YP, 35);
+            for (String name : List.of("block/line_array_speaker", "block/subwoofer", "block/surround_speaker",
+                    "block/music_console", "block/tweeter", "item/remote_controller")) {
+                submitted.set(0);
+                geometry.submit(name, matrices, collector, new float[]{1,1,1,1,1,1,1,1,1}, 1, 1, null);
+                assertTrue(name, submitted.get() > 0);
+            }
         }
     }
 
