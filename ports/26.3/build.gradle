@@ -36,8 +36,12 @@ tasks.withType(JavaCompile).configureEach {
     options.compilerArgs += ['-Xmaxerrs', '1000']
 }
 
-def edition = file(providers.gradleProperty('editionRoot').getOrElse('../..')).canonicalFile
-def publicRoot = file('../..').canonicalFile
+def edition = projectDir.parentFile.parentFile.canonicalFile
+def port = buildFile.parentFile.canonicalFile
+def publicRoot = port.parentFile.parentFile
+if (providers.gradleProperty('editionRoot').isPresent() && file(providers.gradleProperty('editionRoot').get()).canonicalFile != edition) {
+    throw new GradleException('Select the edition with -p <edition>/ports/26.3')
+}
 def privateEdition = edition != publicRoot
 def editionName = privateEdition ? 'private' : 'public'
 version = '1.0.1-alpha.1'
@@ -57,17 +61,17 @@ def prepare = tasks.register('preparePortSources', Exec) {
     inputs.files(fileTree(new File(edition, 'src')) { include '**/*.java' },
             fileTree(new File(edition, 'vendor/public-release/src')) { include '**/*.java' },
             fileTree(new File(publicRoot, 'src')) { include '**/*.java' },
-            new File(edition, 'build.gradle'), file('stage-sources.gradle'), file('prepare.py'),
-            fileTree('patches'), fileTree('patches-public'), fileTree('src'), fileTree(new File(edition, 'ports/26.3/patches')))
+            new File(edition, 'build.gradle'), new File(port, 'stage-sources.gradle'), new File(port, 'prepare.py'),
+            fileTree(new File(port, 'patches')), fileTree(new File(port, 'patches-public')), fileTree(new File(port, 'src')), fileTree(new File(edition, 'ports/26.3/patches')))
     outputs.dir(generated)
     environment 'JAVA_HOME', legacyJava.get().metadata.installationPath.asFile.absolutePath
     environment 'MQ_GRADLE_OFFLINE', gradle.startParameter.offline ? '1' : '0'
-    commandLine 'python', file('prepare.py'), edition, generated
+    commandLine 'python', new File(port, 'prepare.py'), edition, generated
 }
-sourceSets.main.java.srcDirs = [new File(generated, 'main'), 'src/main/java']
-sourceSets.test.java.srcDirs = [new File(generated, 'test'), 'src/test/java']
+sourceSets.main.java.srcDirs = [new File(generated, 'main'), new File(port, 'src/main/java')]
+sourceSets.test.java.srcDirs = [new File(generated, 'test'), new File(port, 'src/test/java')]
 def legacyResources = new File(edition, 'src/main/resources')
-def targetResources = file('src/main/resources')
+def targetResources = new File(port, 'src/main/resources')
 sourceSets.main.resources.srcDirs = [targetResources]
 tasks.named('processResources') {
     inputs.property('edition', editionName)
@@ -110,7 +114,7 @@ tasks.withType(AbstractArchiveTask).configureEach {
 // The same production sources also run independently of the UI/renderer port.
 sourceSets {
     acoustic {
-        java.srcDirs = [new File(generated, 'main'), 'src/main/java']
+        java.srcDirs = [new File(generated, 'main'), new File(port, 'src/main/java')]
         java.include 'com/example/audio/soundfield/**', 'com/example/audio/SoundProfile.java',
                 'com/example/audio/SpeakerAudibility.java', 'com/example/audio/SpeakerType.java',
                 'com/example/audio/SpeakerChannelMode.java', 'com/example/block/LineArrayPose.java',
@@ -118,7 +122,7 @@ sourceSets {
         compileClasspath += sourceSets.main.compileClasspath
     }
     acousticTest {
-        java.srcDirs = [new File(generated, 'test'), 'src/test/java']
+        java.srcDirs = [new File(generated, 'test'), new File(port, 'src/test/java')]
         java.include '**/ConcertListeningFixtureTest.java', '**/DirectionalAcousticsTest.java',
                 '**/DistantWallReflectionsTest.java', '**/LargeVenueResponseTest.java',
                 '**/RoomSemanticsTest.java', '**/SoundfieldDualConcertMixTest.java',
@@ -134,7 +138,7 @@ def testTree = tasks.register('stageTestProject', Sync) {
     into testProject
     from(sourceSets.main.java) { into 'src/main/java' }
     from(tasks.named('processResources')) { into 'src/main/resources' }
-    from('build.gradle')
+    from(buildFile)
 }
 tasks.named('test', Test) {
     dependsOn testTree, tasks.named('jar')

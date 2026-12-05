@@ -230,13 +230,17 @@
 +                                    Component.literal("§c[MiningQwQ] 歌单导入失败: " + e.getMessage()));
                          }
                      });
-@@ -2970,6 +2971,12 @@
+@@ -2970,6 +2971,16 @@
  
      @Override
 -    protected void saveAdditional(CompoundTag nbt, net.minecraft.core.HolderLookup.Provider registryLookup) {
 -        super.saveAdditional(nbt, registryLookup);
 +    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-+        stopPlayback();
++        try {
++            stopPlayback();
++        } catch (Throwable failure) {
++            LOGGER.error("Could not notify devices while removing console at " + pos, failure);
++        }
 +        super.preRemoveSideEffects(pos, state);
 +    }
 +
@@ -245,21 +249,21 @@
 +        super.saveAdditional(nbt);
  
          nbt.putString("CurrentAudioSource", currentAudioSource);
-@@ -3005,5 +3012,5 @@
+@@ -3005,5 +3016,5 @@
          saveStringList(nbt, "ImportedSongs", importedSongs);
          saveStringList(nbt, "PlayQueue", playQueue);
 -        nbt.put("PlaybackQueueState", playbackQueue.writeNbt(new CompoundTag()));
 +        nbt.store("PlaybackQueueState", CompoundTag.CODEC, playbackQueue.writeNbt(new CompoundTag()));
          saveStringList(nbt, "PlaylistSongIds", new ArrayList<>(playlistSongIds));
          savePlaylists(nbt);
-@@ -3013,5 +3020,5 @@
+@@ -3013,5 +3024,5 @@
          // 盘上只保留 ID 列表；读档后由 restoreSongsFromPersistentLibrary 填回。
          // 仍写出空列表，避免旧读档逻辑对缺失键行为不一致。
 -        nbt.put("SongInfoCache", new ListTag());
 +        nbt.childrenList("SongInfoCache");
          nbt.putBoolean("LoopPlaybackEnabled", loopPlaybackEnabled);
          nbt.putInt("MasterVolume", masterVolume);
-@@ -3020,42 +3027,37 @@
+@@ -3020,42 +3031,37 @@
  
      @Override
 -    public void loadAdditional(CompoundTag nbt, net.minecraft.core.HolderLookup.Provider registryLookup) {
@@ -326,7 +330,7 @@
 +                    savedQueue.orElseThrow(), queueSeed(worldPosition));
          } else {
              playbackQueue = new ConsolePlaybackQueue(queueSeed(worldPosition));
-@@ -3064,12 +3066,12 @@
+@@ -3064,12 +3070,12 @@
          playlistSongIds = new LinkedHashSet<>(loadStringList(nbt, "PlaylistSongIds"));
          loadPlaylists(nbt);
 -        currentPlaylistId = nbt.contains("CurrentPlaylistId") ? nbt.getString("CurrentPlaylistId") : "";
@@ -343,7 +347,7 @@
 +        masterVolume = nbt.getIntOr("MasterVolume", 100);
          scanRadius = CONTROL_HALF_SPAN_BLOCKS;
  
-@@ -3108,53 +3110,38 @@
+@@ -3108,53 +3114,38 @@
      // ==================== NBT 辅助方法 ====================
  
 -    private void saveStringList(CompoundTag nbt, String key, List<String> list) {
@@ -419,7 +423,7 @@
 +            String source = pNbt.getStringOr("source", "local");
              Set<String> trackIds = new LinkedHashSet<>(loadStringList(pNbt, "trackSongIds"));
              playlists.put(playlistId, new Playlist(playlistId, name, source, trackIds));
-@@ -3162,21 +3149,17 @@
+@@ -3162,21 +3153,17 @@
      }
  
 -    private void loadSongInfoCache(CompoundTag nbt) {
@@ -453,7 +457,7 @@
 +                songInfoCache.put(song.id, song);
              }
          }
-@@ -3191,5 +3174,5 @@
+@@ -3191,5 +3178,5 @@
  
          WorldMusicLibraryState worldState = WorldMusicLibraryService.get(serverWorld);
 -        String migrationKey = serverWorld.dimension().location() + ":" + worldPosition.toShortString();
