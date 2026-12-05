@@ -12,4 +12,5 @@
 /ports/26.3/src/**/*.json text eol=lf
 /ports/26.3/src/**/*.vsh text eol=lf
 /ports/26.3/src/**/*.fsh text eol=lf
+/ports/26.3/src/**/*.comp text eol=lf
 /ports/26.3/gradlew text eol=lf
