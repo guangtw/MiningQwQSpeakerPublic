@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtInt;
 import net.minecraft.nbt.NbtSizeTracker;
 import net.minecraft.world.storage.ChunkCompressionFormat;
 import org.junit.Rule;
@@ -29,7 +30,7 @@ public class WorldArchiveScanTest {
     @Rule public TemporaryFolder temp = new TemporaryFolder();
 
     @Test
-    public void scanAllWorlds_regionHeadersAndModBeHints() throws IOException {
+    public void scansReadableTerrainInIsolatedWorlds() throws IOException {
         String saves = System.getProperty("miningqwq.worldArchiveScanSaves", "");
         assumeTrue("Supply an isolated saves directory to scan", !saves.isBlank());
         assertTrue("No readable terrain chunks in " + saves, scanSaves(Path.of(saves)) > 0);
@@ -104,8 +105,9 @@ public class WorldArchiveScanTest {
                     }
                     try (payload; var decoded = new DataInputStream(codec.wrap(payload))) {
                         var nbt = NbtIo.readCompound(decoded, NbtSizeTracker.of(64L * 1024 * 1024));
-                        if (!nbt.contains("sections") || !nbt.contains("xPos") || !nbt.contains("zPos")) {
-                            throw new IOException("Missing terrain sections or coordinates");
+                        if (!nbt.contains("sections") || !NbtInt.of(x).equals(nbt.get("xPos"))
+                                || !NbtInt.of(z).equals(nbt.get("zPos"))) {
+                            throw new IOException("Missing terrain sections or wrong coordinates for " + x + ", " + z);
                         }
                     }
                 } catch (IOException | RuntimeException e) {
