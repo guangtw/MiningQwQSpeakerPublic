@@ -215,6 +215,8 @@ final class IrisCabinetRenderer implements FeatureRenderer<IrisCabinetRenderer.E
     @Override public void close() { groups.clear(); }
 
     static void release() {
+        if (!initialized) return;
+        RenderSystem.assertOnRenderThread();
         for (var output : OUTPUTS) {
             output.owner = null;
             output.buffer.close();
