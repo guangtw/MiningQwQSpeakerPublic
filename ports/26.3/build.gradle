@@ -88,7 +88,10 @@ tasks.named('processResources') {
 }
 java.withSourcesJar()
 tasks.named('sourcesJar') {
-    dependsOn prepare
+    dependsOn prepare, tasks.named('processResources')
+    // Include the edition's actual recipes, models, textures and expanded metadata.
+    from(tasks.named('processResources'))
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     archiveClassifier = "mc26.3-${editionName}-sources"
 }
 tasks.named('jar') {
