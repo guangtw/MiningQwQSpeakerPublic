@@ -24,9 +24,15 @@ public class StageInputTest {
             assertEquals(0x40, modifiers);
             typed.append(unit);
         };
+        java.util.List<String> committed = new java.util.ArrayList<>();
+        java.util.function.Consumer<String> commit = text -> {
+            committed.add(text);
+            typed.append(text);
+        };
         expected.codePoints().forEach(cp ->
-                assertTrue(StageTextInput.forward(new CharacterEvent(cp), 0x40, sink)));
-        assertFalse(StageTextInput.forward(new CharacterEvent('\b'), 0x40, sink));
+                assertTrue(StageTextInput.forward(new CharacterEvent(cp), 0x40, sink, commit)));
+        assertFalse(StageTextInput.forward(new CharacterEvent('\b'), 0x40, sink, commit));
         assertEquals(expected, typed.toString());
+        assertEquals(java.util.List.of("𠮷", "🎵"), committed);
     }
 }
