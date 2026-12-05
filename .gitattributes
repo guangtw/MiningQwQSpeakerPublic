@@ -1,0 +1,8 @@
+# Distribute exactly the committed bytes across Git checkout configurations.
+/src/main/java/** -text
+/src/main/resources/** -text
+/licenses/** -text
+/LICENSE -text
+/THIRD_PARTY_NOTICES.md -text
+/README.md -text
+/scripts/release/upstream-sources.json -text

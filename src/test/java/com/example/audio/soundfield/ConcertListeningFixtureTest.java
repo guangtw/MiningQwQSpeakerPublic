@@ -26,11 +26,10 @@ public class ConcertListeningFixtureTest {
 
     @Test public void renderMovingListener() throws Exception {
         String destination = System.getenv("MQ_AUDIO_CAPTURE");
-        org.junit.Assume.assumeTrue("Set MQ_AUDIO_CAPTURE for the listening export", destination != null);
         FabricLoaderImpl.INSTANCE.setGameProvider(new MinecraftGameProvider() {
             @Override public Path getLaunchDirectory() { return Path.of("build", "test-game").toAbsolutePath(); }
         });
-        Path dir = Files.createDirectories(Path.of(destination));
+        Path dir = Files.createDirectories(destination == null ? Path.of("build", "listening-test") : Path.of(destination));
         int blocks = 900;
         byte[][] score = new byte[blocks][FRAMES * 4];
         Random noise = new Random(783);
@@ -109,7 +108,13 @@ public class ConcertListeningFixtureTest {
             renderer.close();
             Arrays.sort(times);
             Files.writeString(dir.resolve("voices-"+count+".txt"), times[blocks/2]+" "+times[blocks*95/100]);
-            if (count == 1) Files.write(dir.resolve("concert.pcm"), output);
+            if (count == 1) {
+                String digest = java.util.HexFormat.of().formatHex(
+                        java.security.MessageDigest.getInstance("SHA-256").digest(output));
+                assertEquals("1.21.4 acoustic reference captured from the pre-migration private edition",
+                        "966726af26b365afed40431c2e02df406565b68e281dd7aff036ce3832c34498", digest);
+                Files.write(dir.resolve("concert.pcm"), output);
+            }
             if (count == 32) {
                 var stageA = new java.util.HashSet<BlockPos>();
                 var stageB = new java.util.HashSet<BlockPos>();
