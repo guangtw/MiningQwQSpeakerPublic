@@ -27,6 +27,13 @@ public final class SpeakerDeliveryTracker<D, P> {
         return voice != null && voice.epoch() == epoch && voice.console().equals(console);
     }
 
+    public boolean hasConsole(P console, long epoch) {
+        for (Voice<P> voice : delivered.values()) {
+            if (voice.epoch() == epoch && voice.console().equals(console)) return true;
+        }
+        return false;
+    }
+
     public void record(P speaker, P console, long epoch) {
         delivered.put(speaker, new Voice<>(console, epoch));
     }

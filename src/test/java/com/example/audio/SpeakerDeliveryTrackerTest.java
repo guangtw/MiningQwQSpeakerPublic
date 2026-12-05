@@ -15,6 +15,8 @@ public class SpeakerDeliveryTrackerTest {
         first.record(10, 1000, 7);
         other.record(10, 1000, 7);
         assertFalse(first.hasVoice(20, 1000, 7));
+        assertTrue(first.hasConsole(1000, 7));
+        assertFalse(first.hasConsole(1000, 8));
         first.record(20, 1000, 7);
         assertTrue(first.hasVoice(10, 1000, 7));
         assertTrue(first.hasVoice(20, 1000, 7));

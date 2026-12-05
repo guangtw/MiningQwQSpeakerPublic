@@ -236,7 +236,9 @@ public class ConcertAudioManager {
                 }
                 for (var entry : missing.entrySet()) {
                     MusicConsoleBlockEntity console = entry.getKey();
-                    prepareSharedPlayUrlForListener(world, console.getSourceUrl(), player);
+                    if (!listener.hasConsole(console.getPos(), console.getActivePlaybackSyncEpoch())) {
+                        prepareSharedPlayUrlForListener(world, console.getSourceUrl(), player);
+                    }
                     console.syncSpeakersToPlayer(player, entry.getValue());
                 }
             }

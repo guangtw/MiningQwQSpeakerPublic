@@ -1963,6 +1963,36 @@ public class MusicConsoleBlockEntity extends BlockEntity
         return LoadedWorldAccess.getBlockEntity(expectedWorld, pos) == this;
     }
 
+    /** Add only newly audible voices at the original server timeline, with current speaker settings. */
+    public void syncSpeakersToPlayer(ServerPlayerEntity player, List<SpeakerBlockEntity> playerSpeakers) {
+        if (!isPlaying || player == null || player.getWorld() != world || playerSpeakers.isEmpty()) return;
+        int progress = calculateRealtimeProgress(System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        long timelineStart = playbackTimelineStartTime > 0L
+                ? playbackTimelineStartTime
+                : now - Math.max(0, progress);
+        long scheduleLeadMs = computeScheduleLeadMs(playerSpeakers.size(), progress);
+        int syncGroupSize = Math.max(1, playerSpeakers.size());
+        long syncEpoch = getActivePlaybackSyncEpoch();
+        for (SpeakerBlockEntity speaker : playerSpeakers) {
+            SpeakerPlayPacket.sendToPlayer(
+                    player,
+                    pos,
+                    speaker.getPos(),
+                    currentAudioSource,
+                    sourceUrl,
+                    now + scheduleLeadMs + speaker.getEffectiveDelayMs(),
+                    timelineStart,
+                    syncEpoch,
+                    syncGroupSize,
+                    computeShapedVolume(speaker),
+                    computeSyncPitchForSpeaker(speaker),
+                    speaker.getEffectiveRange(),
+                    speaker.getSoundProfile(),
+                    speaker.getChannelMode());
+        }
+    }
+
     /**
      * 玩家加入时同步当前播放状态（热加入）：向该玩家单独发送当前播放状态，
      * 让其立即感知控制台正在播放的内容与进度。
@@ -2090,36 +2120,6 @@ public class MusicConsoleBlockEntity extends BlockEntity
                 stagePlaybackPlaying,
                 stagePlaybackPositionSec,
                 stagePlaybackReportedAtMs > 0L ? stagePlaybackReportedAtMs : System.currentTimeMillis());
-    }
-
-    /** Add only newly audible voices at the original server timeline, with current speaker settings. */
-    public void syncSpeakersToPlayer(ServerPlayerEntity player, List<SpeakerBlockEntity> playerSpeakers) {
-        if (!isPlaying || player == null || player.getWorld() != world || playerSpeakers.isEmpty()) return;
-        int progress = calculateRealtimeProgress(System.currentTimeMillis());
-        long now = System.currentTimeMillis();
-        long timelineStart = playbackTimelineStartTime > 0L
-                ? playbackTimelineStartTime
-                : now - Math.max(0, progress);
-        long scheduleLeadMs = computeScheduleLeadMs(playerSpeakers.size(), progress);
-        int syncGroupSize = Math.max(1, playerSpeakers.size());
-        long syncEpoch = getActivePlaybackSyncEpoch();
-        for (SpeakerBlockEntity speaker : playerSpeakers) {
-            SpeakerPlayPacket.sendToPlayer(
-                    player,
-                    pos,
-                    speaker.getPos(),
-                    currentAudioSource,
-                    sourceUrl,
-                    now + scheduleLeadMs + speaker.getEffectiveDelayMs(),
-                    timelineStart,
-                    syncEpoch,
-                    syncGroupSize,
-                    computeShapedVolume(speaker),
-                    computeSyncPitchForSpeaker(speaker),
-                    speaker.getEffectiveRange(),
-                    speaker.getSoundProfile(),
-                    speaker.getChannelMode());
-        }
     }
 
     /**
