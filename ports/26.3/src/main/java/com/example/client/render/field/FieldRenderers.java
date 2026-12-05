@@ -10,6 +10,9 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import net.fabricmc.fabric.api.client.rendering.v1.BlockEntityRendererRegistry;
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.Lightmap;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -44,6 +47,10 @@ public final class FieldRenderers {
 
     public static void register() {
         FieldWorldGeometry.register();
+        IrisCabinetRenderer.register();
+        ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> IrisCabinetRenderer.release());
+        ClientPlayConnectionEvents.DISCONNECT.register((listener, client) -> IrisCabinetRenderer.release());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> IrisCabinetRenderer.release());
         FieldInstallations.register();
         ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloadListener(
                 Identifier.fromNamespaceAndPath("miningqwq", "field_meshes"), FieldMesh.INSTANCE);

@@ -1,0 +1,58 @@
+#version 330 core
+#extension GL_ARB_compute_shader : require
+#extension GL_ARB_shader_storage_buffer_object : require
+#extension GL_ARB_shading_language_420pack : require
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) readonly buffer Mesh { uint source[]; };
+layout(std430, binding = 1) writeonly buffer Instance { uint dest[]; };
+// Four words per quad: authored normal x/y/z and 0xAARRGGBB (alpha enables direct sun).
+layout(std430, binding = 2) readonly buffer FaceLight { uvec4 faces[]; };
+uniform uint count;
+uniform mat4 model;
+uniform ivec3 localBlock;
+uniform bool relight;
+uniform vec4 negativeAndBrightness;
+uniform vec4 positiveAndSun;
+uniform vec3 sunDirection;
+
+vec3 point(uint word) {
+    return uintBitsToFloat(uvec3(source[word], source[word+1u], source[word+2u]));
+}
+uint packAxis(vec3 axis, uint original) {
+    float squareLength = dot(axis, axis);
+    if (squareLength == 0.0) return original & 0xff000000u;
+    uvec3 bytes = uvec3(ivec3(axis * (127.0 * inversesqrt(squareLength)))) & 255u;
+    return bytes.x | (bytes.y << 8) | (bytes.z << 16) | (original & 0xff000000u);
+}
+void main() {
+    uint v = gl_GlobalInvocationID.x;
+    if (v >= count) return;
+    uint base = v * 13u;
+    vec3 p = (model * vec4(point(base), 1.0)).xyz;
+    dest[base] = floatBitsToUint(p.x);
+    dest[base+1u] = floatBitsToUint(p.y);
+    dest[base+2u] = floatBitsToUint(p.z);
+    for (uint i=3u; i<12u; ++i) dest[base+i] = source[base+i];
+    // Iris computes its quad normal from the diagonals. FIELD UVs run from corner 0 to 1 in U.
+    uint quad = (v & ~3u) * 13u;
+    vec3 a = point(quad), b = point(quad+13u), c = point(quad+26u), d = point(quad+39u);
+    mat3 basis = mat3(model);
+    dest[base+7u] = packAxis(cross(basis*(c-a), basis*(d-b)), source[base+7u]);
+    dest[base+11u] = packAxis(basis*(b-a), source[base+11u]);
+    // Match Iris's truncation and modulo arithmetic, including negative coordinates.
+    uvec3 mid = uvec3(ivec3((vec3(localBlock & 65535) + 0.5 - p) * 64.0)) & 255u;
+    dest[base+12u] = mid.x | (mid.y << 8) | (mid.z << 16) | (source[base+12u] & 0xff000000u);
+    if (relight) {
+        uvec4 data = faces[v / 4u];
+        vec3 n = uintBitsToFloat(data.xyz);
+        vec3 side = mix(negativeAndBrightness.xyz, positiveAndSun.xyz, greaterThanEqual(n, vec3(0.0)));
+        float shade = dot(n*n, side);
+        if ((data.w >> 24) != 0u) {
+            float direct = positiveAndSun.w;
+            shade = min(1.28, shade*(1.0 - 0.27*direct) + 0.68*direct*max(0.0,dot(n,sunDirection)));
+        }
+        uvec3 rgb = (uvec3(data.w >> 16,data.w >> 8,data.w) & 255u);
+        rgb = uvec3(min(vec3(255.0), floor(vec3(rgb)*(shade*negativeAndBrightness.w) + 0.5)));
+        dest[base+3u] = rgb.x | (rgb.y << 8) | (rgb.z << 16) | 0xff000000u;
+    }
+}

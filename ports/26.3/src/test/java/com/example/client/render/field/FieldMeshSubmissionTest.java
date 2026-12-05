@@ -13,6 +13,8 @@ import net.minecraft.server.packs.PathPackResources;
 import net.minecraft.server.packs.repository.PackSource;
 import net.minecraft.server.packs.resources.MultiPackResourceManager;
 import org.joml.Vector3f;
+import org.lwjgl.system.MemoryUtil;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import org.junit.Test;
 
 import java.lang.reflect.Proxy;
@@ -84,6 +86,66 @@ public class FieldMeshSubmissionTest {
             geometry.onResourceManagerReload(resources);
             geometry.submit("block/music_console", matrices, collector, scene, .2f, .4f, camera);
             assertNotSame(nodes.getFirst().geometry(), nodes.getLast().geometry());
+        }
+    }
+
+    @Test public void shaderTemplatePreservesTheScalarCabinetGeometryAndItsLightingAtEveryDetailLevel() {
+        var info = new PackLocationInfo("miningqwq", Component.literal("FIELD"), PackSource.DEFAULT, Optional.empty());
+        var pack = new PathPackResources(info, Path.of("src/main/resources"));
+        var geometry = new FieldMesh();
+        var format = IrisTerrainFixture.FORMAT;
+        float[] light = {.73f, .41f, .53f, .87f, .62f, 1f, .2f, .7f, .1f};
+        float illumination = .79f, sun = .63f;
+        try (var resources = new MultiPackResourceManager(PackType.CLIENT_RESOURCES, List.of(pack))) {
+            geometry.onResourceManagerReload(resources);
+            for (String cabinet : List.of("line_array_speaker", "surround_speaker", "subwoofer", "tweeter")) {
+                for (String lod : List.of("", "mid/", "far/")) {
+                    String id = lod + "block/" + cabinet;
+                    var mesh = geometry.selectMesh(id);
+                    var metadata = MemoryUtil.memAlloc(mesh.vertexCount() * Integer.BYTES);
+                    try (var storage = new ByteBufferBuilder(4096)) {
+                        mesh.writeFaceLighting(metadata);
+                        assertFalse("one lighting record per quad", metadata.hasRemaining());
+                        metadata.flip();
+                        var source = new BufferBuilder(storage, PrimitiveTopology.QUADS, format);
+                        mesh.emitLocal(source);
+                        try (var local = source.buildOrThrow()) {
+                            assertEquals(mesh.vertexCount(), local.drawState().vertexCount());
+                            geometry.submit(id, new PoseStack(), IrisTerrainFixture.collector(scalar -> {
+                                assertEquals(local.drawState(), scalar.drawState());
+                                var base = local.vertexBuffer();
+                                var expected = scalar.vertexBuffer();
+                                int stride = format.getVertexSize();
+                                int color = format.getElement("Color").offset();
+                                int uv = format.getElement("UV0").offset(), normal = format.getElement("Normal").offset();
+                                for (int v = 0; v < mesh.vertexCount(); v += 4) {
+                                    float x = metadata.getFloat(), y = metadata.getFloat(), z = metadata.getFloat();
+                                    int pigment = metadata.getInt();
+                                    float shade = x*x*light[x < 0 ? 2 : 3] + y*y*light[y < 0 ? 4 : 5] + z*z*light[z < 0 ? 0 : 1];
+                                    if ((pigment >>> 24) != 0) {
+                                        shade = Math.min(1.28f, shade*(1 - .27f*sun) + .68f*sun*Math.max(0, x*light[6] + y*light[7] + z*light[8]));
+                                    }
+                                    for (int i = 0; i < 4; i++) {
+                                        int pos = (v+i)*stride;
+                                        for (int axis = 0; axis < 3; axis++) {
+                                            assertEquals(expected.getFloat(pos+4*axis), base.getFloat(pos+4*axis), 0);
+                                            assertEquals(expected.get(pos+normal+axis), base.get(pos+normal+axis));
+                                            int channel = (pigment >>> (16-8*axis)) & 255;
+                                            assertEquals(channel, Byte.toUnsignedInt(base.get(pos+color+axis)));
+                                            assertEquals(Math.min(255, Math.round(channel*(shade*illumination))),
+                                                    Byte.toUnsignedInt(expected.get(pos+color+axis)));
+                                        }
+                                        assertEquals(expected.getLong(pos+uv), base.getLong(pos+uv));
+                                    }
+                                }
+                            }), light, illumination, sun, null);
+                            assertFalse(metadata.hasRemaining());
+                        }
+                    } finally {
+                        MemoryUtil.memFree(metadata);
+                    }
+                }
+            }
         }
     }
 

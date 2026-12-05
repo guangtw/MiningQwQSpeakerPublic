@@ -17,14 +17,55 @@ import org.joml.Vector3f;
 import org.joml.Vector3fc;
 import java.io.IOException;
 import java.io.Reader;
+import java.nio.ByteBuffer;
 import java.util.*;
 import java.util.function.Consumer;
 
 public final class FieldMesh implements ResourceManagerReloadListener {
     static final FieldMesh INSTANCE = new FieldMesh();
-    private record Mesh(List<Quad> solid, List<Quad> wires, float[] wireBounds, float[] bounds, Surface surface) {
+    record Mesh(List<Quad> solid, List<Quad> wires, float[] wireBounds, float[] bounds, Surface surface) {
         Mesh(List<Quad> solid, List<Quad> wires, float[] wireBounds, float[] bounds) {
             this(solid, wires, wireBounds, bounds, new Surface(solid));
+        }
+
+        int vertexCount() {
+            return Math.multiplyExact(4, Math.addExact(solid.size(), wires.size()));
+        }
+
+        void emitLocal(VertexConsumer out) {
+            var pose = new PoseStack().last();
+            var position = new Vector3f();
+            var normal = new Vector3f();
+            for (Quad q : solid) emit(q, pose, out, q.rgb, position, normal);
+            for (Quad q : wires) emit(q, pose, out, q.rgb, position, normal);
+        }
+
+        // One vec4 per authored quad. The shader uses its normal for diffuse lighting and
+        // the pigment's high byte to enable direct sunlight on framed solid faces only.
+        void writeFaceLighting(ByteBuffer bytes) {
+            writeFaceLighting(bytes, solid, true);
+            writeFaceLighting(bytes, wires, false);
+        }
+
+        private static void writeFaceLighting(ByteBuffer bytes, List<Quad> quads, boolean solid) {
+            for (Quad q : quads) {
+                var normal = q.light;
+                bytes.putFloat(normal == null ? q.side.x : normal.nx)
+                        .putFloat(normal == null ? q.side.y : normal.ny)
+                        .putFloat(normal == null ? q.side.z : normal.nz)
+                        .putInt(q.rgb | (solid && normal != null ? 0xff000000 : 0));
+            }
+        }
+
+        GpuBuffer uploadFaceLighting() {
+            var bytes = MemoryUtil.memAlloc(Math.multiplyExact(vertexCount(), Integer.BYTES));
+            try {
+                writeFaceLighting(bytes);
+                bytes.flip();
+                return RenderSystem.getDevice().createBuffer(() -> "FIELD shader face lighting", GpuBuffer.USAGE_VERTEX, bytes);
+            } finally {
+                MemoryUtil.memFree(bytes);
+            }
         }
     }
 
@@ -65,6 +106,7 @@ public final class FieldMesh implements ResourceManagerReloadListener {
     }
 
     void releaseGpuBuffers() {
+        IrisCabinetRenderer.release();
         for (var mesh : meshes.values()) mesh.surface.close();
     }
     private Map<String, Mesh> meshes = Map.of();
@@ -207,8 +249,7 @@ public final class FieldMesh implements ResourceManagerReloadListener {
             String path = id.getPath();
             String name = path.substring("field_meshes/".length(), path.length()-5);
             List<Quad> faces = List.copyOf(solid);
-            boolean speaker = name.endsWith("_speaker") || name.endsWith("/subwoofer") || name.endsWith("/tweeter");
-            if (speaker && manager.getResourceStack(id).size() == 1) driverParts.put(name, parts);
+            if (isCabinet(name) && manager.getResourceStack(id).size() == 1) driverParts.put(name, parts);
             loaded.put(name, new Mesh(faces, List.copyOf(wires), wireBounds(wires), wireBounds(faces)));
         });
         // Retain fine grilles, hardware and lettering while reducing the smallest curved facets.
@@ -240,14 +281,26 @@ public final class FieldMesh implements ResourceManagerReloadListener {
         }
     }
 
+    private static boolean isCabinet(String id) {
+        return id.endsWith("_speaker") || id.endsWith("/subwoofer") || id.endsWith("/tweeter");
+    }
+
+    Mesh selectMesh(String id) {
+        var mesh = meshes.get(id);
+        if (mesh == null && (id.startsWith("far/") || id.startsWith("mid/"))) return meshes.get(id.substring(4));
+        return mesh;
+    }
+
     void submit(String id, PoseStack matrices, SubmitNodeCollector collector, float[] diffuse,
                 float illumination, float direct, CameraRenderState camera) {
-        var selected = meshes.get(id);
-        if (selected == null && (id.startsWith("far/") || id.startsWith("mid/"))) selected = meshes.get(id.substring(4));
-        if (selected == null) return;
-        final Mesh mesh = selected;
+        final Mesh mesh = selectMesh(id);
+        if (mesh == null) return;
         var white = FieldSurfaces.WHITE;
-        boolean useWorldGeometry = camera != null && !WireCoverage.SHADER_PACK.getAsBoolean();
+        boolean pack = camera != null && WireCoverage.SHADER_PACK.getAsBoolean();
+        if (pack && isCabinet(id) && mesh.vertexCount() > 0 && IrisCabinetRenderer.trySubmit(collector, mesh,
+                mesh.vertexCount(), matrices.last().pose(), diffuse, illumination, direct,
+                mesh::uploadFaceLighting, mesh::emitLocal)) return;
+        boolean useWorldGeometry = camera != null && !pack;
         if (useWorldGeometry && !mesh.solid.isEmpty()) {
             FieldWorldGeometry.submit(collector, mesh.surface, matrices.last().pose(), diffuse, illumination, direct);
         }
