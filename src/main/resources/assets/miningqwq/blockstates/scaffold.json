@@ -1,0 +1,48 @@
+{
+  "multipart": [
+    {
+      "when": { "shape": "vertical", "up": "false", "down": "false" },
+      "apply": { "model": "miningqwq:block/scaffold_vertical" }
+    },
+    {
+      "when": { "shape": "vertical", "up": "true", "down": "true" },
+      "apply": { "model": "miningqwq:block/scaffold_vertical_mid" }
+    },
+    {
+      "when": { "shape": "vertical", "up": "false", "down": "true" },
+      "apply": { "model": "miningqwq:block/scaffold_vertical_bot" }
+    },
+    {
+      "when": { "shape": "vertical", "up": "true", "down": "false" },
+      "apply": { "model": "miningqwq:block/scaffold_vertical_top" }
+    },
+    {
+      "when": { "shape": "ns" },
+      "apply": { "model": "miningqwq:block/scaffold_ns" }
+    },
+    {
+      "when": { "shape": "ew" },
+      "apply": { "model": "miningqwq:block/scaffold_ew" }
+    },
+    {
+      "when": { "shape": "ne" },
+      "apply": { "model": "miningqwq:block/scaffold_ne" }
+    },
+    {
+      "when": { "shape": "nw" },
+      "apply": { "model": "miningqwq:block/scaffold_nw" }
+    },
+    {
+      "when": { "shape": "se" },
+      "apply": { "model": "miningqwq:block/scaffold_se" }
+    },
+    {
+      "when": { "shape": "sw" },
+      "apply": { "model": "miningqwq:block/scaffold_sw" }
+    },
+    {
+      "when": { "hang": "true" },
+      "apply": { "model": "miningqwq:block/scaffold_hang" }
+    }
+  ]
+}

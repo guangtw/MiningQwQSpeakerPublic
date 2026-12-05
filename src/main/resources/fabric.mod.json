@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "miningqwq",
+  "version": "${version}",
+  "name": "MiningQwQ Speaker",
+  "description": "Place speakers and web screens to build synchronized music venues with spatial audio.",
+  "authors": [
+    "MiningQwQ"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.example.MiningQwQMod"
+    ],
+    "client": [
+      "com.example.client.ClientModInitializer"
+    ]
+  },
+  "mixins": [
+    "miningqwq.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.10",
+    "fabric": ">=0.119.4+1.21.4",
+    "minecraft": "1.21.4",
+    "java": ">=21"
+  },
+  "contact": {
+    "homepage": "https://github.com/guangtw/MiningQwQSpeakerPublic",
+    "sources": "https://github.com/guangtw/MiningQwQSpeakerPublic",
+    "issues": "https://github.com/guangtw/MiningQwQSpeakerPublic/issues"
+  }
+}

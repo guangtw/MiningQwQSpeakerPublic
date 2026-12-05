@@ -1,0 +1,98 @@
+package com.example.audio;
+
+import org.junit.Test;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.junit.Assert.assertTrue;
+
+public class MultiplayerPlaybackRecoveryInvariantTest {
+    private static final Path CONSOLE = Path.of(
+            "src/main/java/com/example/block/MusicConsoleBlockEntity.java");
+    private static final Path MANAGER = Path.of(
+            "src/main/java/com/example/audio/ConcertAudioManager.java");
+    private static final Path NETEASE_API = Path.of(
+            "src/main/java/com/example/audio/NeteaseMusicAPI.java");
+    private static final Path AUDIO_PLAYER = Path.of(
+            "src/main/java/com/example/audio/AudioPlayer.java");
+
+    @Test
+    public void joiningPlayerReceivesPerSpeakerPlaybackInstructions() throws Exception {
+        String source = Files.readString(CONSOLE);
+        String method = methodBody(source,
+                "public void syncPlaybackToPlayer(ServerPlayerEntity player)");
+
+        assertTrue("AudioStatePacket alone cannot create client speaker voices",
+                method.contains("SpeakerPlayPacket.sendToPlayer("));
+    }
+
+    @Test
+    public void serverReplaysSharedUrlsBeforeJoinPlaybackState() throws Exception {
+        String source = Files.readString(MANAGER);
+        String method = methodBody(source,
+                "public static void onPlayerJoined(ServerPlayerEntity player)");
+
+        assertTrue("late join must receive retained shared URLs before speaker playback",
+                method.contains("syncSharedPlayUrlsTo(player)"));
+        assertTrue("late join must refresh a shared URL that expired during long playback",
+                method.contains("prepareSharedPlayUrlForPlayback(world, console.getSourceUrl())"));
+        assertTrue("shared URL preparation must happen before per-speaker playback sync",
+                method.indexOf("prepareSharedPlayUrlForPlayback(world, console.getSourceUrl())")
+                        < method.indexOf("console.syncPlaybackToPlayer(player)"));
+    }
+
+    @Test
+    public void startAndResumePrepareSharedPlaybackUrl() throws Exception {
+        String source = Files.readString(CONSOLE);
+        String start = methodBody(source, "public void startPlayback()");
+        String resume = methodBody(source, "public void resumePlayback()");
+
+        assertTrue("new playback must request or replay a shared full URL",
+                start.contains("prepareSharedPlayUrlForPlayback(serverWorld, sourceUrl)"));
+        assertTrue("resumed playback must request or replay a shared full URL",
+                resume.contains("prepareSharedPlayUrlForPlayback(serverWorld, sourceUrl)"));
+    }
+
+    @Test
+    public void circuitOpenAccountCacheStillAnswersShareRequest() throws Exception {
+        String source = Files.readString(NETEASE_API);
+        String method = methodBody(source,
+                "private static String fetchSongPlayUrlAccountBridge(String songId, NeteaseAudioSourceConfig config)");
+
+        assertTrue("a usable account cache must be shared even while fresh resolution is circuit-open",
+                method.contains("SharedPlayUrlPacket.share("));
+    }
+
+    @Test
+    public void peerWaitsForSharedFullUrlBeforeAcceptingAnUnverifiedCache() throws Exception {
+        String method = methodBody(Files.readString(AUDIO_PLAYER),
+                "public File resolveNeteaseToCacheFile()");
+        int fullCache = method.indexOf("return reuseNeteaseCache(fullCache, backoffKey)");
+        int sharedWait = method.indexOf("SharedPlayUrlCache.awaitExpected(");
+        int fullDownload = method.indexOf("downloadNeteaseToCache(shared.url(), songId, true)");
+        int anonymousCache = method.indexOf("policy.acceptCachedFile(false)");
+
+        assertTrue("a verified full cache must play without waiting for a URL",
+                fullCache >= 0 && sharedWait > fullCache);
+        assertTrue("a requested full URL must be tried before an unverified cache can play",
+                fullDownload > sharedWait && anonymousCache > fullDownload);
+    }
+
+    private static String methodBody(String source, String signature) {
+        int signatureStart = source.indexOf(signature);
+        assertTrue("missing method: " + signature, signatureStart >= 0);
+        int bodyStart = source.indexOf('{', signatureStart + signature.length());
+        assertTrue("missing method body: " + signature, bodyStart >= 0);
+        int depth = 0;
+        for (int i = bodyStart; i < source.length(); i++) {
+            char ch = source.charAt(i);
+            if (ch == '{') {
+                depth++;
+            } else if (ch == '}' && --depth == 0) {
+                return source.substring(bodyStart + 1, i);
+            }
+        }
+        throw new AssertionError("unterminated method body: " + signature);
+    }
+}

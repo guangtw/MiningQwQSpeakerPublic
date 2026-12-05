@@ -1,0 +1,22 @@
+[
+{"name": "corner column", "from": [2.5, 0.0, 2.5], "to": [4.5, 16.0, 4.5], "rgb": "4c5356", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "corner column", "from": [2.5, 0.0, 11.5], "to": [4.5, 16.0, 13.5], "rgb": "4c5356", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "corner column", "from": [11.5, 0.0, 2.5], "to": [13.5, 16.0, 4.5], "rgb": "4c5356", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "corner column", "from": [11.5, 0.0, 11.5], "to": [13.5, 16.0, 13.5], "rgb": "4c5356", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "return chord n", "from": [2.5, 2.5, 0.0], "to": [4.5, 4.5, 11.5], "rgb": "4c5356", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "return chord e", "from": [4.5, 2.5, 2.5], "to": [16.0, 4.5, 4.5], "rgb": "4c5356", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "return chord n", "from": [2.5, 11.5, 0.0], "to": [4.5, 13.5, 11.5], "rgb": "4c5356", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "return chord e", "from": [4.5, 11.5, 2.5], "to": [16.0, 13.5, 4.5], "rgb": "4c5356", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "return chord n", "from": [11.5, 2.5, 0.0], "to": [13.5, 4.5, 11.5], "rgb": "4c5356", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "return chord e", "from": [4.5, 2.5, 11.5], "to": [16.0, 4.5, 13.5], "rgb": "4c5356", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "return chord n", "from": [11.5, 11.5, 0.0], "to": [13.5, 13.5, 11.5], "rgb": "4c5356", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "return chord e", "from": [4.5, 11.5, 11.5], "to": [16.0, 13.5, 13.5], "rgb": "4c5356", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "gusset rail", "from": [4.5, 0.3, 3.0], "to": [11.5, 1.3, 3.9], "rgb": "3f4242", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "gusset rail", "from": [3.0, 0.3, 4.5], "to": [3.9, 1.3, 11.5], "rgb": "3f4242", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "gusset rail", "from": [4.5, 0.3, 12.1], "to": [11.5, 1.3, 13.0], "rgb": "3f4242", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "gusset rail", "from": [12.1, 0.3, 4.5], "to": [13.0, 1.3, 11.5], "rgb": "3f4242", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "gusset rail", "from": [4.5, 14.8, 3.0], "to": [11.5, 15.8, 3.9], "rgb": "3f4242", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "gusset rail", "from": [3.0, 14.8, 4.5], "to": [3.9, 15.8, 11.5], "rgb": "3f4242", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "gusset rail", "from": [4.5, 14.8, 12.1], "to": [11.5, 15.8, 13.0], "rgb": "3f4242", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "gusset rail", "from": [12.1, 14.8, 4.5], "to": [13.0, 15.8, 11.5], "rgb": "3f4242", "faces": ["north", "south", "west", "east", "down", "up"]}
+]

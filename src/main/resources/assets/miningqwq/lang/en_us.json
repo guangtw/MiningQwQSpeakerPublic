@@ -1,0 +1,19 @@
+{
+  "item.miningqwq.surround_speaker": "Surround Speaker",
+  "item.miningqwq.line_array_speaker": "Line Array Speaker",
+  "item.miningqwq.subwoofer": "Subwoofer",
+  "item.miningqwq.tweeter": "Tweeter",
+  "item.miningqwq.music_console": "Music Console",
+  "item.miningqwq.web_screen": "Web Screen",
+  "item.miningqwq.scaffold": "Concert Truss",
+  "item.miningqwq.remote_controller": "Remote Controller",
+  "block.miningqwq.surround_speaker": "Surround Speaker",
+  "block.miningqwq.line_array_speaker": "Line Array Speaker",
+  "block.miningqwq.subwoofer": "Subwoofer",
+  "block.miningqwq.tweeter": "Tweeter",
+  "block.miningqwq.music_console": "Music Console",
+  "block.miningqwq.web_screen": "Web Screen",
+  "block.miningqwq.scaffold": "Concert Truss",
+  "screen.miningqwq.netease_source": "Netease Audio Source",
+  "itemGroup.miningqwq.speakers": "MiningQwQ Speakers"
+}

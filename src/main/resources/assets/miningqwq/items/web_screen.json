@@ -1,0 +1,10 @@
+{
+  "model": {
+    "type": "minecraft:special",
+    "base": "miningqwq:block/web_screen",
+    "model": {
+      "type": "miningqwq:field",
+      "mesh": "block/web_screen"
+    }
+  }
+}

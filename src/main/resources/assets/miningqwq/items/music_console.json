@@ -1,0 +1,10 @@
+{
+  "model": {
+    "type": "minecraft:special",
+    "base": "miningqwq:block/music_console",
+    "model": {
+      "type": "miningqwq:field",
+      "mesh": "block/music_console"
+    }
+  }
+}

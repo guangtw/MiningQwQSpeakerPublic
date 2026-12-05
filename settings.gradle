@@ -1,0 +1,19 @@
+pluginManagement {
+    repositories {
+        maven {
+            name = 'Aliyun'
+            url = 'https://maven.aliyun.com/repository/gradle-plugin'
+        }
+        maven {
+            name = 'Fabric'
+            url = 'https://maven.fabricmc.net/'
+        }
+        maven {
+            name = 'FabricMirror'
+            url = 'https://bmclapi2.bangbang93.com/maven/'
+        }
+        gradlePluginPortal()
+    }
+}
+
+rootProject.name = "MiningQwQ"

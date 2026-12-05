@@ -1,0 +1,19 @@
+{
+  "item.miningqwq.surround_speaker": "环绕音响",
+  "item.miningqwq.line_array_speaker": "线阵音响",
+  "item.miningqwq.subwoofer": "低音炮",
+  "item.miningqwq.tweeter": "高音音箱",
+  "item.miningqwq.music_console": "音乐控制台",
+  "item.miningqwq.web_screen": "网页屏幕",
+  "item.miningqwq.scaffold": "演唱会脚手架",
+  "item.miningqwq.remote_controller": "遥控器",
+  "block.miningqwq.surround_speaker": "环绕音响",
+  "block.miningqwq.line_array_speaker": "线阵音响",
+  "block.miningqwq.subwoofer": "低音炮",
+  "block.miningqwq.tweeter": "高音单元",
+  "block.miningqwq.music_console": "音乐控制台",
+  "block.miningqwq.web_screen": "网页屏幕",
+  "block.miningqwq.scaffold": "演唱会脚手架",
+  "screen.miningqwq.netease_source": "网易云音源设置",
+  "itemGroup.miningqwq.speakers": "MiningQwQ 音响"
+}

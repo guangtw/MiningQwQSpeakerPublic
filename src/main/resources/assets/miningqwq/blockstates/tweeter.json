@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "miningqwq:block/tweeter"
+    },
+    "facing=east": {
+      "model": "miningqwq:block/tweeter",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "miningqwq:block/tweeter",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "miningqwq:block/tweeter",
+      "y": 270
+    }
+  }
+}

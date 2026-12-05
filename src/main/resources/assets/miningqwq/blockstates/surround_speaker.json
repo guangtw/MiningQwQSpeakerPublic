@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "miningqwq:block/surround_speaker"
+    },
+    "facing=east": {
+      "model": "miningqwq:block/surround_speaker",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "miningqwq:block/surround_speaker",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "miningqwq:block/surround_speaker",
+      "y": 270
+    }
+  }
+}

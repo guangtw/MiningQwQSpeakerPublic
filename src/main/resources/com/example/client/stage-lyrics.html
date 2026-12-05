@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MiningQwQ · 舞台歌词</title>
+<style>
+  @property --sung { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; height: 100vh; overflow: hidden; text-align: center;
+    font: 500 clamp(14px, 2vw, 22px)/1.4 "Microsoft YaHei", system-ui, sans-serif;
+    background: radial-gradient(ellipse at center, #182535, #0b101a 72%); color: #eff4f5;
+  }
+  header { position: absolute; inset: 7vh 5vw auto; color: #b6c9cd; }
+  #artist { font-size: .78em; opacity: .8; }
+  main { height: 100%; display: grid; place-items: center; padding: 0 6vw; }
+  article { width: 100%; }
+  p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #current {
+    display: inline-block; font-size: clamp(36px, 6.5vw, 92px); line-height: 1.2; font-weight: 750;
+    background: linear-gradient(90deg, #ffdb94 var(--sung), #eff4f5 var(--sung));
+    background-clip: text; -webkit-background-clip: text; color: transparent;
+  }
+  #translation { color: #c0d5db; font-size: clamp(18px, 2.6vw, 36px); margin-top: .45em; }
+  #next { color: #8eabb7; font-size: clamp(21px, 3.2vw, 46px); margin-top: .8em; }
+  #translation:empty, #next:empty { display: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    body.playing article { animation: breathe 6s ease-in-out infinite alternate; }
+    @keyframes breathe { to { transform: translateY(-.45vh); } }
+  }
+</style>
+<header><p id="title"></p><p id="artist"></p></header>
+<main><article><p id="current"></p><p id="translation"></p><p id="next"></p></article></main>
+<script id="score" type="application/json"><!--LYRIC_DATA--></script>
+<script>
+  const show = JSON.parse(document.getElementById('score').textContent);
+  const current = document.getElementById('current');
+  const translation = document.getElementById('translation');
+  const next = document.getElementById('next');
+  document.getElementById('title').textContent = show.title;
+  document.getElementById('artist').textContent = show.artist;
+  document.body.classList.toggle('playing', show.playing);
+
+  const opened = performance.now();
+  let timer, highlight;
+  let displayed = -1;
+
+  function cueAt(ms) {
+    let start = 0, end = show.cues.length;
+    while (start < end) {
+      const middle = Math.floor((start + end) / 2);
+      if (show.cues[middle].t * 1000 <= ms) start = middle + 1;
+      else end = middle;
+    }
+    return Math.max(0, start - 1);
+  }
+
+  function present() {
+    clearTimeout(timer);
+    if (highlight) highlight.cancel();
+    if (show.cues.length === 0) {
+      current.textContent = '暂无歌词';
+      translation.textContent = '纯音乐或未收录';
+      return;
+    }
+    const ms = show.position + (show.playing ? performance.now() - opened : 0);
+    const index = cueAt(ms);
+    const cue = show.cues[index], following = show.cues[index + 1];
+    if (displayed !== index) {
+      current.textContent = cue.text;
+      translation.textContent = cue.tr || '';
+      next.textContent = following ? following.text : '';
+      if (displayed >= 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        current.animate([{opacity: .55}, {opacity: 1}], {duration: 180});
+      }
+      displayed = index;
+    }
+    const begins = cue.t * 1000;
+    const ends = following ? following.t * 1000 : (show.duration || begins + 4800);
+    const span = Math.max(450, ends - begins);
+    highlight = current.animate([{'--sung': '0%'}, {'--sung': '100%'}], {duration: span, fill: 'both'});
+    highlight.pause();
+    highlight.currentTime = Math.min(span, Math.max(0, ms - begins));
+    if (!show.playing || document.hidden) return;
+    if (ms >= begins) highlight.play();
+    const boundary = ms < begins ? begins : following ? ends : null;
+    if (boundary !== null) timer = setTimeout(present, Math.min(2147483647, Math.max(1, Math.ceil(boundary - ms))));
+  }
+
+  document.addEventListener('visibilitychange', present);
+  window.addEventListener('pageshow', present);
+  present();
+</script>
+</html>

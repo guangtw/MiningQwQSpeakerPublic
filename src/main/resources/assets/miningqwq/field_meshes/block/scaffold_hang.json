@@ -1,0 +1,9 @@
+[
+{"name": "hanger tie", "from": [3.09, 1.02, 7.29], "to": [12.91, 2.06, 8.71], "rgb": "4c5356", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "clevis ear", "from": [5.68, 0.0, 7.38], "to": [6.36, 1.17, 7.68], "rgb": "3f4242", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "clevis ear", "from": [5.68, 0.0, 8.32], "to": [6.36, 1.17, 8.62], "rgb": "3f4242", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "captive clevis pin", "from": [5.8, 0.18, 7.19], "to": [6.24, 0.56, 8.81], "rgb": "575c5b", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "clevis ear", "from": [9.64, 0.0, 7.38], "to": [10.32, 1.17, 7.68], "rgb": "3f4242", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "clevis ear", "from": [9.64, 0.0, 8.32], "to": [10.32, 1.17, 8.62], "rgb": "3f4242", "faces": ["north", "south", "west", "east", "down", "up"]},
+{"name": "captive clevis pin", "from": [9.76, 0.18, 7.19], "to": [10.2, 0.56, 8.81], "rgb": "575c5b", "faces": ["north", "south", "west", "east", "down", "up"]}
+]

@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "miningqwq:block/music_console"
+    },
+    "facing=east": {
+      "model": "miningqwq:block/music_console",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "miningqwq:block/music_console",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "miningqwq:block/music_console",
+      "y": 270
+    }
+  }
+}

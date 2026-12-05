@@ -1,0 +1,10 @@
+{
+  "model": {
+    "type": "minecraft:special",
+    "base": "miningqwq:block/surround_speaker",
+    "model": {
+      "type": "miningqwq:field",
+      "mesh": "block/surround_speaker"
+    }
+  }
+}

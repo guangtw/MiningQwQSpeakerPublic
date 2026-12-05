@@ -1,0 +1,56 @@
+[
+  {
+    "coordinate": "com.googlecode.soundlibs:mp3spi:1.9.5.4",
+    "file": "mp3spi-1.9.5.4-sources.jar",
+    "url": "https://repo.maven.apache.org/maven2/com/googlecode/soundlibs/mp3spi/1.9.5.4/mp3spi-1.9.5.4-sources.jar",
+    "sha256": "8609ca1910eb46147a99e574239f3d09161aaae1c7177d70e1024176e57b4f6a"
+  },
+  {
+    "coordinate": "com.googlecode.soundlibs:tritonus-share:0.3.7.4",
+    "file": "tritonus-share-0.3.7.4-sources.jar",
+    "url": "https://repo.maven.apache.org/maven2/com/googlecode/soundlibs/tritonus-share/0.3.7.4/tritonus-share-0.3.7.4-sources.jar",
+    "sha256": "54ddf95a25cb4555365501b5994a8a548cecf758dcced80d07a4f4c68d79cda9"
+  },
+  {
+    "coordinate": "com.googlecode.soundlibs:jlayer:1.0.1.4",
+    "file": "jlayer-1.0.1.4-sources.jar",
+    "url": "https://repo.maven.apache.org/maven2/com/googlecode/soundlibs/jlayer/1.0.1.4/jlayer-1.0.1.4-sources.jar",
+    "sha256": "a02f1ff01ade473e5fd97810154838241f6e3930eafee414673bb474ae6969a2"
+  },
+  {
+    "coordinate": "org.jflac:jflac-codec:1.5.2",
+    "file": "jflac-codec-1.5.2-sources.jar",
+    "url": "https://repo.maven.apache.org/maven2/org/jflac/jflac-codec/1.5.2/jflac-codec-1.5.2-sources.jar",
+    "sha256": "4e4ca0e0c2b7eb3e18112fed2534c3b0a0d702455f6fae51ae47eccbc6b31b51"
+  },
+  {
+    "coordinate": "com.tianscar.javasound:javasound-aac:0.9.8",
+    "file": "javasound-aac-0.9.8-sources.jar",
+    "url": "https://repo.maven.apache.org/maven2/com/tianscar/javasound/javasound-aac/0.9.8/javasound-aac-0.9.8-sources.jar",
+    "sha256": "80064eed0a588acea25a814762d47352cca577dacd7159f7c88db7e80587a605"
+  },
+  {
+    "coordinate": "com.tianscar.javasound:javasound-resloader:0.1.3",
+    "file": "javasound-resloader-0.1.3-sources.jar",
+    "url": "https://repo.maven.apache.org/maven2/com/tianscar/javasound/javasound-resloader/0.1.3/javasound-resloader-0.1.3-sources.jar",
+    "sha256": "7b2740b2ff0417a3ff79d48b51a30b2c3de4414d18761e6b4ff85081050accf5"
+  },
+  {
+    "coordinate": "com.google.zxing:core:3.5.3",
+    "file": "core-3.5.3-sources.jar",
+    "url": "https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3-sources.jar",
+    "sha256": "f983454400d73652ad5236413ba7eba48072e042982a84b10e1468506f4b28ae"
+  },
+  {
+    "coordinate": "de.keksuccino:rinku-fabric:3.0.4-1.21.1",
+    "file": "rinku-fabric-3.0.4-1.21.1-sources.jar",
+    "url": "https://keksuccino.github.io/maven/de/keksuccino/rinku-fabric/3.0.4-1.21.1/rinku-fabric-3.0.4-1.21.1-sources.jar",
+    "sha256": "03eb19b693574c22f595a8651d969fd6016a164b074cff74b4a5a0f6e42e840e"
+  },
+  {
+    "coordinate": "io.github.llamalad7:mixinextras-fabric:0.4.1",
+    "file": "mixinextras-fabric-0.4.1-sources.jar",
+    "url": "https://repo.maven.apache.org/maven2/io/github/llamalad7/mixinextras-fabric/0.4.1/mixinextras-fabric-0.4.1-sources.jar",
+    "sha256": "a9089ee27109b8b1a5d35b40684dfdf790d6c65f9f8259269a9b154f95dd5b83"
+  }
+]

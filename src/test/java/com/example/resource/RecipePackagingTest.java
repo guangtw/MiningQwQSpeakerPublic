@@ -1,0 +1,54 @@
+package com.example.resource;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.junit.Test;
+
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.zip.ZipFile;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+public class RecipePackagingTest {
+    @Test
+    public void shapedRecipesUseMinecraft1214DatapackFormat() throws Exception {
+        Map<String, String> recipes = Map.of(
+                "line_array_speaker", "line_array_speaker",
+                "music_console", "music_console",
+                "scaffold", "scaffold",
+                "speaker", "surround_speaker",
+                "web_screen", "web_screen");
+
+        String packagedJar = System.getProperty("miningqwq.packagedJar");
+        assertNotNull("Gradle must provide the remapped mod JAR", packagedJar);
+        try (ZipFile jar = new ZipFile(packagedJar)) {
+            for (var recipe : recipes.entrySet()) {
+                String filename = recipe.getKey() + ".json";
+                String path = "data/miningqwq/recipe/" + filename;
+                var entry = jar.getEntry(path);
+                assertNotNull(path, entry);
+                assertNull(jar.getEntry("data/miningqwq/recipes/" + filename));
+                try (InputStream input = jar.getInputStream(entry);
+                     var reader = new InputStreamReader(input, StandardCharsets.UTF_8)) {
+                    JsonObject json = JsonParser.parseReader(reader).getAsJsonObject();
+                    assertEquals(path, "minecraft:crafting_shaped", json.get("type").getAsString());
+                    JsonObject result = json.getAsJsonObject("result");
+                    assertEquals(path, "miningqwq:" + recipe.getValue(), result.get("id").getAsString());
+                    assertEquals(path, recipe.getKey().equals("scaffold") ? 4 : 1, result.get("count").getAsInt());
+                    for (var ingredient : json.getAsJsonObject("key").entrySet()) {
+                        var value = ingredient.getValue();
+                        assertTrue(path + " ingredient " + ingredient.getKey(),
+                                value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()
+                                        && value.getAsString().startsWith("minecraft:"));
+                    }
+                }
+            }
+        }
+    }
+}

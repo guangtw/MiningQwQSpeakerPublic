@@ -1,0 +1,14 @@
+.gradle*/
+build/
+run/
+logs/
+*.log
+*.tmp
+.tmp-*/
+.idea/
+.vscode/
+__pycache__/
+/local.properties
+/config/
+/rinku-libraries/
+/saves/
