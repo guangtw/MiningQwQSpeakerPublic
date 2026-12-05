@@ -463,7 +463,7 @@ public class ConcertAudioManager {
                     console.getPos(), console.binderPlacementOrder()));
         }
 
-        BlockPos ownerPos = SpeakerConsoleBinder.pickNearest(speaker.getPos(), candidates);
+        BlockPos ownerPos = SpeakerConsoleBinder.pickNearestSpeaker(speaker.getPos(), candidates);
         if (ownerPos == null) {
             return;
         }

@@ -30,10 +30,10 @@ public class MusicConsoleNearestBindingInvariantTest {
         String manager = Files.readString(MANAGER);
         assertTrue(methodBody(console, "private List<SpeakerBlockEntity> getAutoConnectedSpeakers()")
                 .contains("ConcertAudioManager.getLoadedSpeakers(world)"));
-        assertTrue(methodBody(console, "private MusicConsoleBlockEntity pickSpeakerOwner(")
-                .contains("SpeakerConsoleBinder.pickNearest"));
+        assertTrue(methodBody(console, "private MusicConsoleBlockEntity pickDeviceOwner(")
+                .contains("SpeakerConsoleBinder.pickNearestSpeaker"));
         assertTrue(methodBody(manager, "private static void tryAttachSpeakerToActiveConsole(")
-                .contains("SpeakerConsoleBinder.pickNearest"));
+                .contains("SpeakerConsoleBinder.pickNearestSpeaker"));
         assertTrue("idle nearest console must block far playing hot-join",
                 methodBody(manager, "private static void tryAttachSpeakerToActiveConsole(")
                         .contains("nearestConsole.isPlaying()"));

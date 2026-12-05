@@ -941,7 +941,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
 
         List<WebScreenBlockEntity> result = new ArrayList<>();
         for (WebScreenBlockEntity screen : candidates) {
-            MusicConsoleBlockEntity owner = pickSpeakerOwner(screen.getPos(), nearbyConsoles);
+            MusicConsoleBlockEntity owner = pickDeviceOwner(screen.getPos(), nearbyConsoles, false);
             if (owner != null && owner.getPos().equals(pos)) {
                 result.add(screen);
             }
@@ -986,8 +986,9 @@ public class MusicConsoleBlockEntity extends BlockEntity
     }
 
     @Nullable
-    private MusicConsoleBlockEntity pickSpeakerOwner(BlockPos speakerPos, List<MusicConsoleBlockEntity> consoles) {
-        if (speakerPos == null || consoles == null || consoles.isEmpty()) {
+    private MusicConsoleBlockEntity pickDeviceOwner(BlockPos devicePos, List<MusicConsoleBlockEntity> consoles,
+            boolean speaker) {
+        if (devicePos == null || consoles == null || consoles.isEmpty()) {
             return null;
         }
         List<SpeakerConsoleBinder.Candidate> candidates = new ArrayList<>();
@@ -1001,7 +1002,9 @@ public class MusicConsoleBlockEntity extends BlockEntity
             candidates.add(new SpeakerConsoleBinder.Candidate(
                     candidatePos, candidate.binderPlacementOrder()));
         }
-        BlockPos ownerPos = SpeakerConsoleBinder.pickNearest(speakerPos, candidates);
+        BlockPos ownerPos = speaker
+                ? SpeakerConsoleBinder.pickNearestSpeaker(devicePos, candidates)
+                : SpeakerConsoleBinder.pickNearest(devicePos, candidates);
         return ownerPos != null ? byPos.get(ownerPos) : null;
     }
 
@@ -1022,7 +1025,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
             }
 
             BlockPos speakerPos = speaker.getPos();
-            MusicConsoleBlockEntity owner = pickSpeakerOwner(speakerPos, nearbyConsoles);
+            MusicConsoleBlockEntity owner = pickDeviceOwner(speakerPos, nearbyConsoles, true);
             if (owner != null && owner.getPos().equals(pos)) {
                 filtered.add(speaker);
             }
@@ -1184,7 +1187,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
 
         BlockPos speakerPos = speaker.getPos();
         List<MusicConsoleBlockEntity> nearbyConsoles = loadedConsolesForBinding();
-        MusicConsoleBlockEntity ownerConsole = pickSpeakerOwner(speakerPos, nearbyConsoles);
+        MusicConsoleBlockEntity ownerConsole = pickDeviceOwner(speakerPos, nearbyConsoles, true);
         if (ownerConsole == null || !ownerConsole.getPos().equals(pos)) {
             return false;
         }

@@ -5,7 +5,7 @@ import net.minecraft.util.math.BlockPos;
 import java.util.List;
 
 /**
- * 音箱/巨幕主权：同一维度已加载控制台里，水平距离最近者获胜。
+ * 同一维度已加载控制台中，音箱按三维距离选择，巨幕按水平距离选择。
  * 没有扫描半径，也不互斥禁播。
  */
 public final class SpeakerConsoleBinder {
@@ -20,7 +20,15 @@ public final class SpeakerConsoleBinder {
     private SpeakerConsoleBinder() {
     }
 
-    public static BlockPos pickNearest(BlockPos devicePos, List<Candidate> consoles) {
+    public static BlockPos pickNearest(BlockPos screenPos, List<Candidate> consoles) {
+        return pickNearest(screenPos, consoles, false);
+    }
+
+    public static BlockPos pickNearestSpeaker(BlockPos speakerPos, List<Candidate> consoles) {
+        return pickNearest(speakerPos, consoles, true);
+    }
+
+    private static BlockPos pickNearest(BlockPos devicePos, List<Candidate> consoles, boolean includeHeight) {
         if (devicePos == null || consoles == null || consoles.isEmpty()) {
             return null;
         }
@@ -31,7 +39,7 @@ public final class SpeakerConsoleBinder {
             if (candidate == null || candidate.pos == null) {
                 continue;
             }
-            long dist = horizontalDistanceSq(devicePos, candidate.pos);
+            long dist = distanceSq(devicePos, candidate.pos, includeHeight);
             if (owner == null || dist < ownerDist || (dist == ownerDist && compare(candidate, owner) < 0)) {
                 owner = candidate;
                 ownerDist = dist;
@@ -40,10 +48,11 @@ public final class SpeakerConsoleBinder {
         return owner != null ? owner.pos : null;
     }
 
-    private static long horizontalDistanceSq(BlockPos a, BlockPos b) {
+    private static long distanceSq(BlockPos a, BlockPos b, boolean includeHeight) {
         long dx = (long) a.getX() - b.getX();
         long dz = (long) a.getZ() - b.getZ();
-        return dx * dx + dz * dz;
+        long dy = includeHeight ? (long) a.getY() - b.getY() : 0L;
+        return dx * dx + dy * dy + dz * dz;
     }
 
     private static int compare(Candidate a, Candidate b) {

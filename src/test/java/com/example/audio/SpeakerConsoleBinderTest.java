@@ -20,8 +20,8 @@ public class SpeakerConsoleBinderTest {
                 new SpeakerConsoleBinder.Candidate(consoleA, 1L),
                 new SpeakerConsoleBinder.Candidate(consoleB, 2L));
 
-        assertEquals(consoleA, SpeakerConsoleBinder.pickNearest(speakerA, consoles));
-        assertEquals(consoleB, SpeakerConsoleBinder.pickNearest(speakerB, consoles));
+        assertEquals(consoleA, SpeakerConsoleBinder.pickNearestSpeaker(speakerA, consoles));
+        assertEquals(consoleB, SpeakerConsoleBinder.pickNearestSpeaker(speakerB, consoles));
     }
 
     @Test
@@ -33,12 +33,12 @@ public class SpeakerConsoleBinderTest {
                 new SpeakerConsoleBinder.Candidate(consoleB, 9L),
                 new SpeakerConsoleBinder.Candidate(consoleA, 3L));
 
-        assertEquals(consoleA, SpeakerConsoleBinder.pickNearest(midpoint, laterFirst));
+        assertEquals(consoleA, SpeakerConsoleBinder.pickNearestSpeaker(midpoint, laterFirst));
 
         List<SpeakerConsoleBinder.Candidate> sameOrder = List.of(
                 new SpeakerConsoleBinder.Candidate(consoleB, 1L),
                 new SpeakerConsoleBinder.Candidate(consoleA, 1L));
-        assertEquals(consoleA, SpeakerConsoleBinder.pickNearest(midpoint, sameOrder));
+        assertEquals(consoleA, SpeakerConsoleBinder.pickNearestSpeaker(midpoint, sameOrder));
     }
 
     @Test
@@ -50,11 +50,37 @@ public class SpeakerConsoleBinderTest {
                 new SpeakerConsoleBinder.Candidate(nearest, 1L),
                 new SpeakerConsoleBinder.Candidate(farther, 2L));
 
-        assertEquals(nearest, SpeakerConsoleBinder.pickNearest(speaker, consoles));
+        assertEquals(nearest, SpeakerConsoleBinder.pickNearestSpeaker(speaker, consoles));
+    }
+
+    @Test
+    public void verticallyAlignedConsolesEachOwnSpeakersOnTheirFloor() {
+        BlockPos lower = new BlockPos(0, 64, 0);
+        BlockPos upper = new BlockPos(0, 80, 0);
+        List<SpeakerConsoleBinder.Candidate> consoles = List.of(
+                new SpeakerConsoleBinder.Candidate(lower, 1L),
+                new SpeakerConsoleBinder.Candidate(upper, 2L));
+
+        assertEquals(lower, SpeakerConsoleBinder.pickNearestSpeaker(new BlockPos(2, 64, 0), consoles));
+        assertEquals(upper, SpeakerConsoleBinder.pickNearestSpeaker(new BlockPos(2, 80, 0), consoles));
+        assertEquals(lower, SpeakerConsoleBinder.pickNearestSpeaker(new BlockPos(2, 72, 0), consoles));
+    }
+
+    @Test
+    public void speakerComparesVerticalAndHorizontalOffsetsTogether() {
+        BlockPos directlyAbove = new BlockPos(0, 80, 0);
+        BlockPos sameFloor = new BlockPos(6, 64, 0);
+        BlockPos device = new BlockPos(0, 64, 0);
+        List<SpeakerConsoleBinder.Candidate> consoles = List.of(
+                new SpeakerConsoleBinder.Candidate(directlyAbove, 1L),
+                new SpeakerConsoleBinder.Candidate(sameFloor, 2L));
+
+        assertEquals(sameFloor, SpeakerConsoleBinder.pickNearestSpeaker(device, consoles));
+        assertEquals(directlyAbove, SpeakerConsoleBinder.pickNearest(device, consoles));
     }
 
     @Test
     public void emptyConsoleListYieldsNoOwner() {
-        assertNull(SpeakerConsoleBinder.pickNearest(BlockPos.ORIGIN, List.of()));
+        assertNull(SpeakerConsoleBinder.pickNearestSpeaker(BlockPos.ORIGIN, List.of()));
     }
 }
