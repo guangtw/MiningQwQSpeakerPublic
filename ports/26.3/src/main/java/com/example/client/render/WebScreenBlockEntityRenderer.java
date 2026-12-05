@@ -11,7 +11,6 @@ import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.core.Direction;
@@ -59,7 +58,7 @@ public final class WebScreenBlockEntityRenderer implements BlockEntityRenderer<W
         matrices.rotateDegrees(Axis.YP, 180 - state.facing.toYRot());
         float[] uv = state.uv;
         int tint = uv == null ? 0xff10141e : 0xffffffff;
-        collector.submitCustomGeometry(matrices, RenderTypes.beaconBeam(state.texture, false), (pose, buffer) -> {
+        collector.submitCustomGeometry(matrices, FieldSurfaces.display(state.texture), (pose, buffer) -> {
             float left = uv == null ? 0 : uv[0], right = uv == null ? 1 : uv[1];
             float bottom = uv == null ? 0 : uv[2], top = uv == null ? 1 : uv[3];
             buffer.addVertex(pose, .5f, -.5f, Z).setColor(tint).setUv(left, bottom).setLight(LightCoordsUtil.FULL_BRIGHT);

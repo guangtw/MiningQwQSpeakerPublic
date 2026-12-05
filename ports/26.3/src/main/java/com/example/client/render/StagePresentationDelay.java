@@ -19,6 +19,7 @@ public final class StagePresentationDelay {
     private int next;
     private GpuTexture source;
     private Identifier sourceId;
+    private Identifier displayedFrame;
     private static final long FRAME_PERIOD_NS = 1_000_000_000L / 60;
     private long nextCapture;
     private long lastCapture;
@@ -46,38 +47,26 @@ public final class StagePresentationDelay {
 
     public void captureFromStageBrowserIfNeeded() {
         var bridge = StageCefAudioBridge.get();
-        if (!bridge.isStreamLive() || bridge.getEstimatedPresentationDelayMs() < MIN_DELAY_MS) {
+        int delayMs = bridge.isStreamLive() ? bridge.getEstimatedPresentationDelayMs() : 0;
+        var browser = StageBrowserHub.peek();
+        var renderer = browser == null ? null : browser.getRenderer();
+        var texture = renderer == null ? null : renderer.getTexture();
+        if (delayMs < MIN_DELAY_MS || texture == null || texture.isClosed() || !renderer.isTextureReady()) {
             if (source != null) release();
             return;
         }
-        var browser = StageBrowserHub.peek();
-        if (browser == null || browser.getRenderer() == null) return;
-        var renderer = browser.getRenderer();
-        var texture = renderer.getTexture();
-        if (!renderer.isTextureReady() || texture == null || texture.isClosed()) return;
         long now = System.nanoTime();
-        if (now < nextCapture) return;
-        if (lastCapture != 0L && now - lastCapture > 500_000_000L) java.util.Arrays.fill(timestamps, 0L);
         try {
             if (source != texture) {
                 release();
                 source = texture;
                 sourceId = renderer.getTextureIdentifier();
             }
-            var manager = Minecraft.getInstance().getTextureManager();
-            if (frames[next] == null) {
-                var frame = new HistoryTexture(next, source, manager.getTexture(sourceId));
-                manager.register(frame.id, frame);
-                frames[next] = frame;
-            }
-            RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(source, frames[next].getTexture(),
-                    0, 0, 0, 0, 0, source.getWidth(0), source.getHeight(0));
-            timestamps[next] = now;
-            next = (next + 1) % SLOTS;
-            // The history must cover 220 ms even on high-refresh-rate displays.
-            nextCapture = Math.max(nextCapture + FRAME_PERIOD_NS, now + FRAME_PERIOD_NS / 2);
-            lastCapture = now;
+            if (now >= nextCapture) capture(texture, now);
+            int index = frameAtOrBefore(timestamps, now - Math.min(220, delayMs) * 1_000_000L);
+            displayedFrame = index >= 0 ? frames[index].id : null;
         } catch (RuntimeException failure) {
+            displayedFrame = null;
             if (now - lastError > 5_000_000_000L) {
                 lastError = now;
                 MiningQwQMod.LOGGER.warn("[StagePresentationDelay] GPU history copy failed", failure);
@@ -85,20 +74,42 @@ public final class StagePresentationDelay {
         }
     }
 
+    private void capture(GpuTexture texture, long now) {
+        if (lastCapture != 0L && now - lastCapture > 500_000_000L) java.util.Arrays.fill(timestamps, 0L);
+        var manager = Minecraft.getInstance().getTextureManager();
+        if (frames[next] == null) {
+            var frame = new HistoryTexture(next, texture, manager.getTexture(sourceId));
+            try {
+                manager.register(frame.id, frame);
+            } catch (RuntimeException failure) {
+                frame.close();
+                throw failure;
+            }
+            frames[next] = frame;
+        }
+        RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(texture, frames[next].getTexture(),
+                0, 0, 0, 0, 0, texture.getWidth(0), texture.getHeight(0));
+        timestamps[next] = now;
+        next = (next + 1) % SLOTS;
+        // Preserve the 220 ms window at high refresh rates without dropping every other jittery 60 Hz frame.
+        nextCapture = Math.max(nextCapture + FRAME_PERIOD_NS, now + FRAME_PERIOD_NS / 2);
+        lastCapture = now;
+    }
+
     public Identifier resolveWorldDisplayTexture(Identifier live) {
-        var bridge = StageCefAudioBridge.get();
-        int delay = bridge.getEstimatedPresentationDelayMs();
-        if (!live.equals(sourceId) || !bridge.isStreamLive() || delay < MIN_DELAY_MS) return live;
-        long target = System.nanoTime() - Math.min(220, delay) * 1_000_000L;
+        // Every tile in this extraction observes the same frame, even if the display deadline rolls over mid-wall.
+        return displayedFrame != null && live.equals(sourceId) ? displayedFrame : live;
+    }
+
+    static int frameAtOrBefore(long[] timestamps, long target) {
         int oldest = -1, best = -1;
-        for (int i = 0; i < SLOTS; i++) {
+        for (int i = 0; i < timestamps.length; i++) {
             long time = timestamps[i];
             if (time == 0) continue;
             if (oldest < 0 || time < timestamps[oldest]) oldest = i;
             if (time <= target && (best < 0 || time > timestamps[best])) best = i;
         }
-        int index = best >= 0 ? best : oldest;
-        return index >= 0 ? frames[index].id : live;
+        return best >= 0 ? best : oldest;
     }
 
     public void release() {
@@ -114,6 +125,7 @@ public final class StagePresentationDelay {
         }
         source = null;
         sourceId = null;
+        displayedFrame = null;
         next = 0;
         lastCapture = 0;
         nextCapture = 0;

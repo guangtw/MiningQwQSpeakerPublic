@@ -54,6 +54,38 @@ public class FieldMeshSubmissionTest {
         }
     }
 
+    @Test public void worldInstancesReuseGeometryAcrossLightAndPoseChangesUntilAssetReload() {
+        var info = new PackLocationInfo("miningqwq", Component.literal("FIELD"), PackSource.DEFAULT, Optional.empty());
+        var pack = new PathPackResources(info, Path.of("src/main/resources"));
+        var geometry = new FieldMesh();
+        var nodes = new ArrayList<FieldWorldGeometry.Instance>();
+        var collector = (SubmitNodeCollector) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[]{SubmitNodeCollector.class}, (proxy, method, args) -> {
+                    assertEquals("the world pass must not rewrite this solid cabinet into a CPU buffer", "submitCustom", method.getName());
+                    nodes.add((FieldWorldGeometry.Instance) args[1]);
+                    return null;
+                });
+        var matrices = new PoseStack();
+        var camera = new net.minecraft.client.renderer.state.level.CameraRenderState();
+        var scene = new float[]{1,1,1,1,1,1,1,1,1};
+        try (var resources = new MultiPackResourceManager(PackType.CLIENT_RESOURCES, List.of(pack))) {
+            geometry.onResourceManagerReload(resources);
+            geometry.submit("block/music_console", matrices, collector, scene, .2f, .4f, camera);
+            matrices.translate(3, 2, 1);
+            geometry.submit("block/music_console", matrices, collector, scene, .9f, .1f, camera);
+            assertSame(nodes.getFirst().geometry(), nodes.getLast().geometry());
+            assertNotEquals(nodes.getFirst().light(), nodes.getLast().light());
+            assertEquals(0, nodes.getFirst().model().m30(), 0);
+            assertEquals(3, nodes.getLast().model().m30(), 0);
+            var vertices = new AtomicInteger();
+            geometry.submit("block/music_console", matrices, vertexRecorder(vertices), scene, .2f, .4f, null);
+            assertEquals(vertices.get()/4*6, nodes.getFirst().geometry().indexCount());
+            geometry.onResourceManagerReload(resources);
+            geometry.submit("block/music_console", matrices, collector, scene, .2f, .4f, camera);
+            assertNotSame(nodes.getFirst().geometry(), nodes.getLast().geometry());
+        }
+    }
+
     private static SubmitNodeCollector vertexRecorder(AtomicInteger count) {
         return (SubmitNodeCollector) Proxy.newProxyInstance(FieldMeshSubmissionTest.class.getClassLoader(),
                 new Class<?>[]{SubmitNodeCollector.class}, (proxy, method, args) -> {

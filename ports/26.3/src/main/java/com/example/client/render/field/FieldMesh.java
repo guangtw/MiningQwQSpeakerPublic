@@ -3,6 +3,9 @@ package com.example.client.render.field;
 import com.example.client.render.FieldSurfaces;
 import com.google.gson.*;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import org.lwjgl.system.MemoryUtil;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
@@ -20,7 +23,51 @@ import java.util.function.Consumer;
 
 public final class FieldMesh implements ResourceManagerReloadListener {
     static final FieldMesh INSTANCE = new FieldMesh();
-    private record Mesh(List<Quad> solid, List<Quad> wires, float[] wireBounds, float[] bounds) {}
+    private record Mesh(List<Quad> solid, List<Quad> wires, float[] wireBounds, float[] bounds, Surface surface) {
+        Mesh(List<Quad> solid, List<Quad> wires, float[] wireBounds, float[] bounds) {
+            this(solid, wires, wireBounds, bounds, new Surface(solid));
+        }
+    }
+
+    static final class Surface {
+        private final List<Quad> faces;
+        GpuBuffer buffer;
+
+        Surface(List<Quad> faces) { this.faces = faces; }
+        int indexCount() { return faces.size() * 6; }
+
+        void upload() {
+            if (buffer != null) return;
+            var vertices = MemoryUtil.memAlloc(Math.multiplyExact(faces.size(), 4 * FieldWorldGeometry.FORMAT.getVertexSize()));
+            try {
+                for (Quad face : faces) {
+                    var normal = face.light;
+                    float x = normal == null ? face.side.x : normal.nx;
+                    float y = normal == null ? face.side.y : normal.ny;
+                    float z = normal == null ? face.side.z : normal.nz;
+                    for (int i = 0; i < 12; i += 3) {
+                        vertices.putFloat(face.vertices[i]).putFloat(face.vertices[i+1]).putFloat(face.vertices[i+2]);
+                        vertices.put((byte)(face.rgb >>> 16)).put((byte)(face.rgb >>> 8)).put((byte)face.rgb)
+                                .put((byte)(normal == null ? 0 : 255));
+                        vertices.putFloat(x).putFloat(y).putFloat(z);
+                    }
+                }
+                vertices.flip();
+                buffer = RenderSystem.getDevice().createBuffer(() -> "FIELD static mesh", GpuBuffer.USAGE_VERTEX, vertices);
+            } finally {
+                MemoryUtil.memFree(vertices);
+            }
+        }
+
+        void close() {
+            if (buffer != null) buffer.close();
+            buffer = null;
+        }
+    }
+
+    void releaseGpuBuffers() {
+        for (var mesh : meshes.values()) mesh.surface.close();
+    }
     private Map<String, Mesh> meshes = Map.of();
 
     private static float[] wireBounds(List<Quad> wires) {
@@ -45,10 +92,11 @@ public final class FieldMesh implements ResourceManagerReloadListener {
     }
 
     private enum Side {
-        NORTH(0,2,3,1), SOUTH(4,5,7,6), WEST(0,4,6,2),
-        EAST(1,3,7,5), DOWN(0,1,5,4), UP(2,6,7,3);
+        NORTH(0,0,-1, 0,2,3,1), SOUTH(0,0,1, 4,5,7,6), WEST(-1,0,0, 0,4,6,2),
+        EAST(1,0,0, 1,3,7,5), DOWN(0,-1,0, 0,1,5,4), UP(0,1,0, 2,6,7,3);
         final int[] corners;
-        Side(int... corners) { this.corners = corners; }
+        final int x, y, z;
+        Side(int x, int y, int z, int... corners) { this.x=x; this.y=y; this.z=z; this.corners = corners; }
     }
 
     private record Quad(float[] vertices, int rgb, Side side, FaceLight light) {}
@@ -175,6 +223,7 @@ public final class FieldMesh implements ResourceManagerReloadListener {
             if (!faces.isEmpty()) loaded.put("mid/" + name,
                     new Mesh(faces, fine.wires, fine.wireBounds, fine.bounds));
         }
+        releaseGpuBuffers();
         meshes = Map.copyOf(loaded);
     }
 
@@ -182,8 +231,8 @@ public final class FieldMesh implements ResourceManagerReloadListener {
     void extents(String id, Consumer<Vector3fc> accept) {
         Mesh mesh = meshes.get(id);
         if (mesh == null) {
-            accept.accept(new Vector3f());
-            accept.accept(new Vector3f(1));
+            for (int i = 0; i < 8; i++)
+                accept.accept(new Vector3f(i & 1, (i >>> 1) & 1, (i >>> 2) & 1));
             return;
         }
         for (float[] corners : List.of(mesh.bounds, mesh.wireBounds)) {
@@ -199,20 +248,30 @@ public final class FieldMesh implements ResourceManagerReloadListener {
         if (selected == null) return;
         final Mesh mesh = selected;
         var white = FieldSurfaces.WHITE;
-        WireCoverage coverage = camera != null && !mesh.wires.isEmpty() && !WireCoverage.SHADER_PACK.getAsBoolean()
+        boolean useWorldGeometry = camera != null && !WireCoverage.SHADER_PACK.getAsBoolean();
+        if (useWorldGeometry && !mesh.solid.isEmpty()) {
+            FieldWorldGeometry.submit(collector, mesh.surface, matrices.last().pose(), diffuse, illumination, direct);
+        }
+        WireCoverage coverage = useWorldGeometry && !mesh.wires.isEmpty()
                 ? WireCoverage.forCamera(camera, matrices.last().pose()) : null;
         boolean filtered = coverage != null && (coverage.inFront(mesh.wireBounds, .001f)
                 || mesh.wires.stream().allMatch(quad -> coverage.inFront(quad.vertices, .0001f)));
-        collector.submitCustomGeometry(matrices, FieldSurfaces.opaqueMesh(), (pose, out) -> {
-            for (Quad quad : mesh.solid) {
-                float shade = quad.light == null ? diffuse[quad.side.ordinal()] : quad.light.lit(diffuse, direct);
-                emit(quad, pose, out, color(quad.rgb, shade * illumination));
-            }
-            if (!filtered) for (Quad quad : mesh.wires) {
-                float shade = quad.light == null ? diffuse[quad.side.ordinal()] : quad.light.sample(diffuse);
-                emit(quad, pose, out, color(quad.rgb, shade * illumination));
-            }
-        });
+        if (!useWorldGeometry || (!filtered && !mesh.wires.isEmpty())) {
+            collector.submitCustomGeometry(matrices, FieldSurfaces.opaqueMesh(), (pose, out) -> {
+                if (!useWorldGeometry) {
+                    for (Quad quad : mesh.solid) {
+                        float shade = quad.light == null ? diffuse[quad.side.ordinal()] : quad.light.lit(diffuse, direct);
+                        emit(quad, pose, out, color(quad.rgb, shade * illumination));
+                    }
+                }
+                if (!filtered) {
+                    for (Quad quad : mesh.wires) {
+                        float shade = quad.light == null ? diffuse[quad.side.ordinal()] : quad.light.sample(diffuse);
+                        emit(quad, pose, out, color(quad.rgb, shade * illumination));
+                    }
+                }
+            });
+        }
         if (filtered) collector.submitCustomGeometry(matrices, RenderTypes.beaconBeam(white, true), (pose, out) -> {
             for (Quad quad : mesh.wires) {
                 float shade = quad.light == null ? diffuse[quad.side.ordinal()] : quad.light.sample(diffuse);

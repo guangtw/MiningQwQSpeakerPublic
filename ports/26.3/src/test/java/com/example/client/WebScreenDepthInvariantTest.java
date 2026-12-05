@@ -4,7 +4,7 @@ import com.example.client.render.FieldSurfaces;
 import com.google.gson.JsonParser;
 import com.mojang.renderpearl.api.pipeline.CompareOp;
 import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.resources.Identifier;
 import org.junit.Test;
 
 import java.awt.geom.Area;
@@ -31,7 +31,7 @@ public class WebScreenDepthInvariantTest {
     }
 
     @Test public void nativeBodyAndLiveFaceUseOpaqueWorldDepth() throws Exception {
-        var live = RenderTypes.beaconBeam(FieldSurfaces.WHITE, false);
+        var live = FieldSurfaces.display(Identifier.fromNamespaceAndPath("rinku", "test_browser"));
         var body = FieldSurfaces.opaqueMesh();
         for (var layer : new net.minecraft.client.renderer.rendertype.RenderType[]{body, live}) {
             assertSame(RenderPipelines.BEACON_BEAM_OPAQUE, layer.pipeline());
@@ -41,7 +41,7 @@ public class WebScreenDepthInvariantTest {
         }
         String renderer = Files.readString(Path.of("src/main/java/com/example/client/render/WebScreenBlockEntityRenderer.java"));
         assertTrue(renderer.contains("float Z = -.501f"));
-        assertTrue(renderer.contains("submitCustomGeometry(matrices, RenderTypes.beaconBeam(state.texture, false)"));
+        assertTrue(renderer.contains("submitCustomGeometry(matrices, FieldSurfaces.display(state.texture)"));
         assertTrue(renderer.contains("getTextureIdentifier()"));
         assertFalse(renderer.contains("getTextureID()") || renderer.contains("org.lwjgl.opengl"));
         assertFalse(renderer.contains("release(") || renderer.contains("registerTexture"));

@@ -28,6 +28,7 @@ import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.AABB;
@@ -42,6 +43,7 @@ public final class FieldRenderers {
     private FieldRenderers() {}
 
     public static void register() {
+        FieldWorldGeometry.register();
         FieldInstallations.register();
         ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloadListener(
                 Identifier.fromNamespaceAndPath("miningqwq", "field_meshes"), FieldMesh.INSTANCE);
@@ -130,22 +132,31 @@ public final class FieldRenderers {
         matrices.translate(-.5f, 0, -.5f);
     }
 
-    private record ItemDefinition(String mesh) implements SpecialModelRenderer.Unbaked<Void> {
+    private record ItemDefinition(String mesh) implements SpecialModelRenderer.Unbaked<ItemLight> {
         static final MapCodec<ItemDefinition> CODEC = Codec.STRING.fieldOf("mesh").xmap(ItemDefinition::new, ItemDefinition::mesh);
         @Override public MapCodec<ItemDefinition> type() { return CODEC; }
-        @Override public SpecialModelRenderer<Void> bake(SpecialModelRenderer.BakingContext context) { return new ItemSurface(mesh); }
+        @Override public SpecialModelRenderer<ItemLight> bake(SpecialModelRenderer.BakingContext context) { return new ItemSurface(mesh); }
     }
 
-    private record ItemSurface(String mesh) implements SpecialModelRenderer<Void> {
-        private static final float[] ITEM_LIGHT = {.92f,.78f,.73f,.86f,.53f,1f,.37f,.76f,-.53f};
-        @Override public Void extractArgument(ItemStack stack) { return null; }
-        @Override public void getExtents(Consumer<Vector3fc> output) { FieldMesh.INSTANCE.extents(mesh, output); }
-        @Override public void submit(Void data, PoseStack matrices, SubmitNodeCollector collector, int light, int overlay,
-                                     boolean glint, int outline) {
-            int level = Math.max(LightCoordsUtil.block(light), LightCoordsUtil.sky(light));
+    private record ItemLight(DimensionType dimension, int skyDarken) {
+        float illumination(int packedLight) {
+            int level = Math.max(LightCoordsUtil.block(packedLight), LightCoordsUtil.sky(packedLight) - skyDarken);
             float fraction = level / 15f;
-            float illumination = .06f + .94f * fraction/(4 - 3*fraction);
-            FieldMesh.INSTANCE.submit(mesh, matrices, collector, ITEM_LIGHT, illumination, 1f, null);
+            float brightness = dimension == null ? fraction / (4 - 3 * fraction) : Lightmap.getBrightness(dimension, level);
+            return .06f + .94f * brightness;
+        }
+    }
+
+    private record ItemSurface(String mesh) implements SpecialModelRenderer<ItemLight> {
+        private static final float[] ITEM_LIGHT = {.92f,.78f,.73f,.86f,.53f,1f,.37f,.76f,-.53f};
+        @Override public ItemLight extractArgument(ItemStack stack) {
+            var world = Minecraft.getInstance().level;
+            return world == null ? new ItemLight(null, 0) : new ItemLight(world.dimensionType(), world.getSkyDarken());
+        }
+        @Override public void getExtents(Consumer<Vector3fc> output) { FieldMesh.INSTANCE.extents(mesh, output); }
+        @Override public void submit(ItemLight data, PoseStack matrices, SubmitNodeCollector collector, int light, int overlay,
+                                     boolean glint, int outline) {
+            FieldMesh.INSTANCE.submit(mesh, matrices, collector, ITEM_LIGHT, data.illumination(light), 1f, null);
         }
     }
 }
