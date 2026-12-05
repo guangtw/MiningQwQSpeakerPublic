@@ -3,6 +3,9 @@ package com.example.audio;
 import com.example.block.MusicConsoleBlockEntity;
 import com.example.block.SpeakerBlockEntity;
 import com.example.util.LoadedWorldAccess;
+import com.example.network.SpeakerPlayPacket;
+import com.example.network.StopSpeakerPacket;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -76,6 +79,8 @@ public class ConcertAudioManager {
 
     // 服务器实例
     private static MinecraftServer server;
+    private static final Map<UUID, SpeakerDeliveryTracker<RegistryKey<World>, BlockPos>> listeners = new HashMap<>();
+    private static final int LISTENER_UPDATE_TICKS = 5;
 
     /** 在起始区块准备前重置上一局运行态。 */
     public static void onServerStarting(MinecraftServer minecraftServer) {
@@ -85,6 +90,7 @@ public class ConcertAudioManager {
         registeredSpeakers.clear();
         pendingSpeakerAttachments.clear();
         sharedPlayUrls.clear();
+        listeners.clear();
         LOGGER.info("[ConcertAudioManager] Server starting");
     }
 
@@ -140,6 +146,7 @@ public class ConcertAudioManager {
         registeredSpeakers.clear();
         pendingSpeakerAttachments.clear();
         sharedPlayUrls.clear();
+        listeners.clear();
         server = null;
         LOGGER.info("[ConcertAudioManager] Server stopping");
     }
@@ -155,6 +162,9 @@ public class ConcertAudioManager {
         processPendingSpeakerAttachments();
         updateAllConsoles();
         updateAllSpeakers();
+        if (minecraftServer.getTicks() % LISTENER_UPDATE_TICKS == 0) {
+            reconcileListeners(minecraftServer);
+        }
     }
 
     public static void onPlayerJoined(ServerPlayerEntity player) {
@@ -165,6 +175,7 @@ public class ConcertAudioManager {
         ServerWorld world = player.getServerWorld();
         syncSharedPlayUrlsTo(player);
         Set<BlockPos> consoles = activeConsoles.get(world.getRegistryKey());
+        listeners.remove(player.getUuid());
         if (consoles == null || consoles.isEmpty()) {
             return;
         }
@@ -185,10 +196,62 @@ public class ConcertAudioManager {
         }
     }
 
+    /** Play packets carry positions without a dimension. Stop old voices before sending any destination voice. */
+    public static SpeakerDeliveryTracker<RegistryKey<World>, BlockPos> listenerFor(ServerPlayerEntity player) {
+        var listener = listeners.computeIfAbsent(player.getUuid(), ignored -> new SpeakerDeliveryTracker<>());
+        for (BlockPos oldSpeaker : listener.enterDimension(player.getWorld().getRegistryKey())) {
+            StopSpeakerPacket.sendToPlayer(player, oldSpeaker);
+        }
+        return listener;
+    }
+
+    private static void reconcileListeners(MinecraftServer server) {
+        Set<UUID> online = new HashSet<>();
+        for (ServerWorld world : server.getWorlds()) {
+            if (world.getPlayers().isEmpty()) continue;
+            Map<BlockPos, MusicConsoleBlockEntity> playingConsoles = new HashMap<>();
+            for (MusicConsoleBlockEntity console : getLoadedConsoles(world)) {
+                if (console.isPlaying()) playingConsoles.put(console.getPos(), console);
+            }
+            List<SpeakerBlockEntity> speakers = playingConsoles.isEmpty() ? List.of() : getLoadedSpeakers(world);
+            for (ServerPlayerEntity player : world.getPlayers()) {
+                online.add(player.getUuid());
+                if (!ServerPlayNetworking.canSend(player, SpeakerPlayPacket.PACKET_ID)) continue;
+                var listener = listenerFor(player);
+                Set<BlockPos> visible = new HashSet<>();
+                Map<MusicConsoleBlockEntity, List<SpeakerBlockEntity>> missing = new HashMap<>();
+                for (SpeakerBlockEntity speaker : speakers) {
+                    MusicConsoleBlockEntity owner = playingConsoles.get(speaker.getConsolePos());
+                    if (owner == null || (!speaker.isPlaying() && !speaker.isScheduled())
+                            || !SpeakerPlayPacket.isWithinDeliveryRadius(player, speaker.getPos())) {
+                        continue;
+                    }
+                    visible.add(speaker.getPos());
+                    if (!listener.hasVoice(speaker.getPos(), owner.getPos(), owner.getActivePlaybackSyncEpoch())) {
+                        missing.computeIfAbsent(owner, ignored -> new ArrayList<>()).add(speaker);
+                    }
+                }
+                for (BlockPos oldSpeaker : listener.removeAbsent(visible)) {
+                    StopSpeakerPacket.sendToPlayer(player, oldSpeaker);
+                }
+                for (var entry : missing.entrySet()) {
+                    MusicConsoleBlockEntity console = entry.getKey();
+                    prepareSharedPlayUrlForListener(world, console.getSourceUrl(), player);
+                    console.syncSpeakersToPlayer(player, entry.getValue());
+                }
+            }
+        }
+        listeners.keySet().retainAll(online);
+    }
+
     /**
      * 播放/恢复前优先补发已知直链；没有可用条目时请求同服账号客户端解析。
      */
     public static void prepareSharedPlayUrlForPlayback(ServerWorld world, String sourceUrl) {
+        prepareSharedPlayUrlForListener(world, sourceUrl, null);
+    }
+
+    private static void prepareSharedPlayUrlForListener(ServerWorld world, String sourceUrl, ServerPlayerEntity listener) {
         if (world == null || sourceUrl == null || sourceUrl.isBlank()) {
             return;
         }
@@ -204,6 +267,10 @@ public class ConcertAudioManager {
         if (retained != null) {
             com.example.network.SharedPlayUrlPacket packet = new com.example.network.SharedPlayUrlPacket(
                     retained.songId(), retained.url(), retained.level(), retained.br());
+            if (listener != null) {
+                net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(listener, packet);
+                return;
+            }
             for (ServerPlayerEntity player : world.getPlayers()) {
                 net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, packet);
             }

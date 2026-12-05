@@ -24,7 +24,8 @@ public class MultiplayerPlaybackRecoveryInvariantTest {
                 "public void syncPlaybackToPlayer(ServerPlayerEntity player)");
 
         assertTrue("AudioStatePacket alone cannot create client speaker voices",
-                method.contains("SpeakerPlayPacket.sendToPlayer("));
+                method.contains("syncSpeakersToPlayer(player, playerSpeakers)")
+                        && methodBody(source, "public void syncSpeakersToPlayer(").contains("SpeakerPlayPacket.sendToPlayer("));
     }
 
     @Test

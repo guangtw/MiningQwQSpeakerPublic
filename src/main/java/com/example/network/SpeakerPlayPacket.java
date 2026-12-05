@@ -1,6 +1,7 @@
 package com.example.network;
 
 import com.example.MiningQwQMod;
+import com.example.audio.ConcertAudioManager;
 import com.example.audio.SoundProfile;
 import com.example.audio.SpeakerChannelMode;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -153,7 +154,7 @@ public record SpeakerPlayPacket(
             long scheduledStartTime, long timelineStartTime,
             long syncEpoch, int syncGroupSize, int volume, float pitch, int range,
             SoundProfile profile, SpeakerChannelMode channelMode) {
-        if (player == null) {
+        if (!isWithinDeliveryRadius(player, speakerPos) || !ServerPlayNetworking.canSend(player, PACKET_ID)) {
             return;
         }
         SpeakerPlayPacket packet = new SpeakerPlayPacket(
@@ -167,6 +168,8 @@ public record SpeakerPlayPacket(
                 range,
                 (profile != null ? profile : SoundProfile.FULL).name(),
                 channelMode != null ? channelMode.name() : SpeakerChannelMode.BOTH.name());
+        var listener = ConcertAudioManager.listenerFor(player);
         ServerPlayNetworking.send(player, packet);
+        listener.record(speakerPos, consolePos, syncEpoch);
     }
 }

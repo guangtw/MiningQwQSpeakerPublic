@@ -1,6 +1,7 @@
 package com.example.network;
 
 import com.example.MiningQwQMod;
+import com.example.audio.ConcertAudioManager;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.PacketByteBuf;
@@ -43,14 +44,17 @@ public record StopSpeakerPacket(BlockPos speakerPos) implements CustomPayload {
     }
 
     public static void sendToNearbyPlayers(ServerWorld world, BlockPos centerPos, BlockPos speakerPos) {
-        double radius = 128.0;
-        StopSpeakerPacket packet = new StopSpeakerPacket(speakerPos);
-
         for (ServerPlayerEntity player : world.getPlayers()) {
-            if (player.squaredDistanceTo(centerPos.getX() + 0.5, centerPos.getY() + 0.5,
-                    centerPos.getZ() + 0.5) <= radius * radius) {
-                ServerPlayNetworking.send(player, packet);
+            var listener = ConcertAudioManager.listenerFor(player);
+            if (listener.forget(speakerPos) || SpeakerPlayPacket.isWithinDeliveryRadius(player, centerPos)) {
+                sendToPlayer(player, speakerPos);
             }
+        }
+    }
+
+    public static void sendToPlayer(ServerPlayerEntity player, BlockPos speakerPos) {
+        if (ServerPlayNetworking.canSend(player, PACKET_ID)) {
+            ServerPlayNetworking.send(player, new StopSpeakerPacket(speakerPos));
         }
     }
 }
