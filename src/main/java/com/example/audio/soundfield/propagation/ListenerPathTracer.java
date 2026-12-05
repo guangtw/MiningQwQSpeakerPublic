@@ -21,7 +21,7 @@ import java.util.List;
  */
 public final class ListenerPathTracer {
     private static final Logger LOGGER = LoggerFactory.getLogger(ListenerPathTracer.class);
-    private static final double GOLDEN_ANGLE = Math.PI * (3.0 - Math.sqrt(5.0));
+    private static final double PHI = Math.PI * (3.0 - Math.sqrt(5.0));
 
     private final SoundfieldConfig config;
     private List<Vec3d> collisionDirections = List.of();
@@ -243,23 +243,16 @@ public final class ListenerPathTracer {
         }
     }
 
-    /** Samples equal-height bands, rotating the horizontal direction by one golden angle per band. */
-    public static List<Vec3d> generateFibonacci(int count, double offset) {
-        int samples = Math.max(1, count);
-        double lastBand = Math.max(1e-6, samples - 1.0 + offset);
-        double turnCos = Math.cos(GOLDEN_ANGLE);
-        double turnSin = Math.sin(GOLDEN_ANGLE);
-        double horizontalX = Math.cos(offset * GOLDEN_ANGLE);
-        double horizontalZ = Math.sin(offset * GOLDEN_ANGLE);
-        List<Vec3d> directions = new ArrayList<>(samples);
-        for (int band = 0; band < samples; band++) {
-            double height = 1.0 - 2.0 * (band + offset) / lastBand;
-            double radius = Math.sqrt(Math.max(0.0, (1.0 - height) * (1.0 + height)));
-            directions.add(new Vec3d(radius * horizontalX, height, radius * horizontalZ));
-            double rotatedX = horizontalX * turnCos - horizontalZ * turnSin;
-            horizontalZ = horizontalX * turnSin + horizontalZ * turnCos;
-            horizontalX = rotatedX;
+    public static List<Vec3d> generateFibonacci(int n, double offset) {
+        int N = Math.max(1, n);
+        List<Vec3d> rays = new ArrayList<>(N);
+        double denom = Math.max(1e-6, N - 1.0 + offset);
+        for (int i = 0; i < N; i++) {
+            double y = 1.0 - ((i + offset) / denom) * 2.0;
+            double r = Math.sqrt(Math.max(0.0, 1.0 - y * y));
+            double theta = PHI * (i + offset);
+            rays.add(new Vec3d(Math.cos(theta) * r, y, Math.sin(theta) * r));
         }
-        return directions;
+        return rays;
     }
 }
