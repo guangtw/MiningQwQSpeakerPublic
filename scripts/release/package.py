@@ -1,6 +1,7 @@
 """Assemble the mod with its license notices and matching dependency source archives."""
 import argparse
 import hashlib
+import io
 import json
 from pathlib import Path
 import urllib.request
@@ -43,12 +44,19 @@ def main():
     args = parser.parse_args()
     jar = args.jar.resolve()
     sources = jar.with_name(jar.stem + '-sources.jar')
-    manifest_path = ROOT / 'scripts/release/upstream-sources.json'
-    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
     with ZipFile(jar) as mod:
         metadata = json.loads(mod.read('fabric.mod.json'))
+        target = metadata['depends']['minecraft']
+        manifest_name = {'1.21.4': 'upstream-sources.json', '26.3': 'upstream-sources-26.3.json'}[target]
+        manifest_path = ROOT / 'scripts/release' / manifest_name
+        manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
         bundled = {Path(item['file']).name for item in metadata['jars']}
-        expected = {entry['file'].replace('-sources.jar', '.jar') for entry in manifest}
+        if target == '26.3':
+            for item in metadata['jars']:
+                with ZipFile(io.BytesIO(mod.read(item['file']))) as dependency:
+                    nested = json.loads(dependency.read('fabric.mod.json')).get('jars', [])
+                    bundled.update(Path(child['file']).name for child in nested)
+        expected = {entry.get('binary', entry['file'].replace('-sources.jar', '.jar')) for entry in manifest}
         if bundled != expected:
             raise ValueError(f'Dependency source manifest differs from the JAR: {bundled ^ expected}')
     cache = ROOT / 'build/upstream-sources'

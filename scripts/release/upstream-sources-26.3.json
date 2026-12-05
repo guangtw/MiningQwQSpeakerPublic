@@ -1,0 +1,82 @@
+[
+  {
+    "coordinate": "com.googlecode.soundlibs:mp3spi:1.9.5.4",
+    "file": "mp3spi-1.9.5.4-sources.jar",
+    "url": "https://repo.maven.apache.org/maven2/com/googlecode/soundlibs/mp3spi/1.9.5.4/mp3spi-1.9.5.4-sources.jar",
+    "sha256": "8609ca1910eb46147a99e574239f3d09161aaae1c7177d70e1024176e57b4f6a"
+  },
+  {
+    "coordinate": "com.googlecode.soundlibs:tritonus-share:0.3.7.4",
+    "file": "tritonus-share-0.3.7.4-sources.jar",
+    "url": "https://repo.maven.apache.org/maven2/com/googlecode/soundlibs/tritonus-share/0.3.7.4/tritonus-share-0.3.7.4-sources.jar",
+    "sha256": "54ddf95a25cb4555365501b5994a8a548cecf758dcced80d07a4f4c68d79cda9"
+  },
+  {
+    "coordinate": "com.googlecode.soundlibs:jlayer:1.0.1.4",
+    "file": "jlayer-1.0.1.4-sources.jar",
+    "url": "https://repo.maven.apache.org/maven2/com/googlecode/soundlibs/jlayer/1.0.1.4/jlayer-1.0.1.4-sources.jar",
+    "sha256": "a02f1ff01ade473e5fd97810154838241f6e3930eafee414673bb474ae6969a2"
+  },
+  {
+    "coordinate": "org.jflac:jflac-codec:1.5.2",
+    "file": "jflac-codec-1.5.2-sources.jar",
+    "url": "https://repo.maven.apache.org/maven2/org/jflac/jflac-codec/1.5.2/jflac-codec-1.5.2-sources.jar",
+    "sha256": "4e4ca0e0c2b7eb3e18112fed2534c3b0a0d702455f6fae51ae47eccbc6b31b51"
+  },
+  {
+    "coordinate": "com.tianscar.javasound:javasound-aac:0.9.8",
+    "file": "javasound-aac-0.9.8-sources.jar",
+    "url": "https://repo.maven.apache.org/maven2/com/tianscar/javasound/javasound-aac/0.9.8/javasound-aac-0.9.8-sources.jar",
+    "sha256": "80064eed0a588acea25a814762d47352cca577dacd7159f7c88db7e80587a605"
+  },
+  {
+    "coordinate": "com.tianscar.javasound:javasound-resloader:0.1.3",
+    "file": "javasound-resloader-0.1.3-sources.jar",
+    "url": "https://repo.maven.apache.org/maven2/com/tianscar/javasound/javasound-resloader/0.1.3/javasound-resloader-0.1.3-sources.jar",
+    "sha256": "7b2740b2ff0417a3ff79d48b51a30b2c3de4414d18761e6b4ff85081050accf5"
+  },
+  {
+    "coordinate": "com.google.zxing:core:3.5.3",
+    "file": "core-3.5.3-sources.jar",
+    "url": "https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3-sources.jar",
+    "sha256": "f983454400d73652ad5236413ba7eba48072e042982a84b10e1468506f4b28ae"
+  },
+  {
+    "coordinate": "org.apache.httpcomponents:httpclient:4.5.14",
+    "file": "httpclient-4.5.14-sources.jar",
+    "url": "https://repo.maven.apache.org/maven2/org/apache/httpcomponents/httpclient/4.5.14/httpclient-4.5.14-sources.jar",
+    "sha256": "55b01f9f4cbec9ac646866a4b64b176570d79e293a556796b5b0263d047ef8e6"
+  },
+  {
+    "coordinate": "org.apache.httpcomponents:httpcore:4.4.16",
+    "file": "httpcore-4.4.16-sources.jar",
+    "url": "https://repo.maven.apache.org/maven2/org/apache/httpcomponents/httpcore/4.4.16/httpcore-4.4.16-sources.jar",
+    "sha256": "705f8cf3671093b6c1db16bbf6971a7ef400e3819784f1af53e5bc3e67b5a9a0"
+  },
+  {
+    "coordinate": "commons-logging:commons-logging:1.2",
+    "file": "commons-logging-1.2-sources.jar",
+    "url": "https://repo.maven.apache.org/maven2/commons-logging/commons-logging/1.2/commons-logging-1.2-sources.jar",
+    "sha256": "44347acfe5860461728e9cb33251e97345be36f8a0dfd5c5130c172559455f41"
+  },
+  {
+    "coordinate": "io.github.llamalad7:mixinextras-fabric:0.5.4",
+    "file": "mixinextras-fabric-0.5.4-sources.jar",
+    "url": "https://repo.maven.apache.org/maven2/io/github/llamalad7/mixinextras-fabric/0.5.4/mixinextras-fabric-0.5.4-sources.jar",
+    "sha256": "cc5eba47bc9ba2134bf9673af0a48809ff4a78a2d16799c4180cfdffed970ef4"
+  },
+  {
+    "coordinate": "maven.modrinth:rinku:ndYZwoFD",
+    "file": "rinku-3.0.5-26.3-sources.zip",
+    "binary": "rinku-ndYZwoFD.jar",
+    "url": "https://api.github.com/repos/Keksuccino/Rinku/zipball/0d0340eb7502cc72cbbceb0034b1f5b65eaa929c",
+    "sha256": "d0c8641e3997e74e256be4411dc89c834c3fad1de4749c7cd0af4331f7ea1a0e"
+  },
+  {
+    "coordinate": "java-cef:jcef-rinku:2eb4ca2648bda91d1dfed81e9a37ba92e757aff9",
+    "file": "jcef-rinku-26.3-sources.jar",
+    "binary": "rinku-ndYZwoFD.jar",
+    "url": "https://github.com/Keksuccino/jcef-rinku/releases/download/java-cef-2eb4ca2648bda91d1dfed81e9a37ba92e757aff9/jcef-rinku-sources.jar",
+    "sha256": "a175fd375ae97673594529ee0101e68b390ff4feebd2ddb0ff298741e95903a6"
+  }
+]

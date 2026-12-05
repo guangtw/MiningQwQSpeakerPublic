@@ -1,0 +1,113 @@
+--- a/test/com/example/block/LineArrayColumnRefreshInvariantTest.java
++++ b/test/com/example/block/LineArrayColumnRefreshInvariantTest.java
+@@ -18,5 +18,5 @@
+         String source = Files.readString(SOURCE);
+         String refresh = methodBody(source,
+-                "public static void refreshColumnLayers(World world, BlockPos pos)");
++                "public static void refreshColumnLayers(Level world, BlockPos pos)");
+ 
+         assertFalse("onBlockAdded runs before the new BlockEntity is enumerable",
+@@ -27,5 +27,5 @@
+                 refresh.contains("world.getBlockState"));
+         assertTrue("layer changes must still invalidate the client chunk mesh",
+-                refresh.contains("Block.NOTIFY_LISTENERS"));
++                refresh.contains("Block.UPDATE_CLIENTS"));
+     }
+ 
+--- a/test/com/example/block/MusicConsoleAsyncWorldSafetyTest.java
++++ b/test/com/example/block/MusicConsoleAsyncWorldSafetyTest.java
+@@ -26,5 +26,5 @@
+         String play = methodBody(source, "public void playFromQueueAsync(int index, Runnable onComplete)");
+         String playlist = methodBody(source,
+-                "public void importPlaylistFromNeteaseShare(String shareInput, PlayerEntity player)");
++                "public void importPlaylistFromNeteaseShare(String shareInput, Player player)");
+ 
+         assertTrue("play URL callbacks need a lifecycle generation token",
+--- a/test/com/example/block/MusicConsoleChunkLoadSafetyTest.java
++++ b/test/com/example/block/MusicConsoleChunkLoadSafetyTest.java
+@@ -19,5 +19,5 @@
+         String source = Files.readString(SOURCE);
+ 
+-        String setWorld = methodBody(source, "public void setWorld(World world)");
++        String setWorld = methodBody(source, "public void setLevel(Level world)");
+         String serverTick = methodBody(source, "public void serverTick()");
+ 
+--- a/test/com/example/block/MusicConsoleNearestBindingInvariantTest.java
++++ b/test/com/example/block/MusicConsoleNearestBindingInvariantTest.java
+@@ -30,5 +30,5 @@
+         String manager = Files.readString(MANAGER);
+         assertTrue(methodBody(console, "private List<SpeakerBlockEntity> getAutoConnectedSpeakers()")
+-                .contains("ConcertAudioManager.getLoadedSpeakers(world)"));
++                .contains("ConcertAudioManager.getLoadedSpeakers(level)"));
+         assertTrue(methodBody(console, "private MusicConsoleBlockEntity pickSpeakerOwner(")
+                 .contains("SpeakerConsoleBinder.pickNearest"));
+--- a/test/com/example/block/MusicConsolePlaybackQueueIntegrationTest.java
++++ b/test/com/example/block/MusicConsolePlaybackQueueIntegrationTest.java
+@@ -21,5 +21,5 @@
+         assertTrue(source.contains("playbackQueue.previousManual()"));
+         assertTrue(source.contains("playbackQueue.onTrackCompleted()"));
+-        assertTrue(source.contains("playbackQueue.writeNbt(new NbtCompound())"));
++        assertTrue(source.contains("playbackQueue.writeNbt(new CompoundTag())"));
+         assertTrue(source.contains("ConsolePlaybackQueue.fromNbt("));
+     }
+--- a/test/com/example/util/FullSaveCorruptionSimulationTest.java
++++ b/test/com/example/util/FullSaveCorruptionSimulationTest.java
+@@ -301,7 +301,7 @@
+         Path console = Path.of("src/main/java/com/example/block/MusicConsoleBlockEntity.java");
+         String src = Files.readString(console, StandardCharsets.UTF_8);
+-        int writeIdx = src.indexOf("protected void writeNbt");
++        int writeIdx = src.indexOf("protected void saveAdditional");
+         assertTrue(writeIdx > 0);
+-        int nextMethod = src.indexOf("public void readNbt", writeIdx);
++        int nextMethod = src.indexOf("public void loadAdditional", writeIdx);
+         assertTrue(nextMethod > writeIdx);
+         String writeBody = src.substring(writeIdx, nextMethod);
+@@ -310,5 +310,5 @@
+                 writeBody.contains("saveSongInfoCache("));
+         assertTrue("writeNbt should still touch SongInfoCache key (empty list for compat)",
+-                writeBody.contains("SongInfoCache"));
++                writeBody.contains("nbt.childrenList(\"SongInfoCache\")"));
+     }
+ 
+@@ -358,5 +358,5 @@
+     /** Very small method-body scanner: from method name to next method-ish line. */
+     private static void assertMethodHasNoMarkDirty(String src, String methodName) {
+-        int idx = src.indexOf(methodName + "(");
++        int idx = src.indexOf("void " + methodName + "(");
+         assertTrue("method not found: " + methodName, idx >= 0);
+         // find opening brace of method
+@@ -379,6 +379,6 @@
+         String body = src.substring(brace, end + 1);
+         assertFalse(
+-                "method " + methodName + " must not call markDirty() (runtime dirty risk):\n" + body,
+-                body.contains("markDirty()"));
++                "method " + methodName + " must not call setChanged() (runtime dirty risk):\n" + body,
++                body.contains("setChanged()"));
+     }
+ }
+--- a/test/com/example/block/MusicConsoleBlockEntityLifecycleTest.java
++++ b/test/com/example/block/MusicConsoleBlockEntityLifecycleTest.java
+@@ -18,4 +18,5 @@
+     @Test
+     public void setWorldDoesNotMutatePersistentState() throws IOException {
++        AtomicBoolean visitedSetLevel = new AtomicBoolean(false);
+         AtomicBoolean mutatesPersistentState = new AtomicBoolean(false);
+         try (InputStream classBytes = MusicConsoleBlockEntity.class
+@@ -30,7 +31,8 @@
+                         String signature,
+                         String[] exceptions) {
+-                    if (!"setWorld".equals(name)) {
++                    if (!"setLevel".equals(name) || !"(Lnet/minecraft/world/level/Level;)V".equals(descriptor)) {
+                         return null;
+                     }
++                    visitedSetLevel.set(true);
+                     return new MethodVisitor(Opcodes.ASM9) {
+                         @Override
+@@ -52,5 +54,6 @@
+         }
+ 
+-        assertFalse("setWorld must not mark dirty while its chunk is still loading",
++        org.junit.Assert.assertTrue("BlockEntity.setLevel was not visited", visitedSetLevel.get());
++        assertFalse("setLevel must not mark dirty while its chunk is still loading",
+                 mutatesPersistentState.get());
+     }

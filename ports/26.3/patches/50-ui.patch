@@ -1,0 +1,1856 @@
+--- a/main/com/example/client/AlbumArtCache.java
++++ b/main/com/example/client/AlbumArtCache.java
+@@ -1,4 +1,6 @@
+ package com.example.client;
+ 
++import com.mojang.renderpearl.api.textures.FilterMode;
++import com.mojang.blaze3d.systems.RenderSystem;
+ import com.example.MiningQwQMod;
+ import com.mojang.blaze3d.platform.NativeImage;
+@@ -99,7 +101,6 @@
+                 int width = image.getWidth();
+                 int height = image.getHeight();
+-                DynamicTexture texture = new DynamicTexture(image);
++                DynamicTexture texture = new ArtworkTexture(image);
+                 image = null;
+-                texture.setFilter(true, false);
+                 ResourceLocation id = ResourceLocation.fromNamespaceAndPath(MiningQwQMod.MOD_ID,
+                         "album_art/" + Integer.toUnsignedString(key.hashCode(), 16));
+@@ -136,4 +137,12 @@
+     }
+ 
++    private static final class ArtworkTexture extends DynamicTexture {
++        private ArtworkTexture(NativeImage image) {
++            super(() -> "MiningQwQ album art", image);
++            sampler = RenderSystem.getSamplerCache()
++                    .getClampToEdge(FilterMode.LINEAR);
++        }
++    }
++
+     public record CachedTexture(ResourceLocation id, DynamicTexture texture, int width, int height) {
+     }
+--- a/main/com/example/client/CefInputMapper.java
++++ /dev/null
+@@ -1,130 +0,0 @@
+-package com.example.client;
+-
+-import org.lwjgl.glfw.GLFW;
+-import org.jetbrains.annotations.Nullable;
+-
+-/**
+- * GLFW 键码 → Windows VK（MCEF/JCEF 常用）与 DOM key 名。
+- * Esc 刻意不映射（由 GUI 独占关闭）。
+- */
+-public final class CefInputMapper {
+-
+-    private CefInputMapper() {
+-    }
+-
+-    /**
+-     * 将 GLFW keyCode 映射为 Windows Virtual-Key（0x00–0xFF 段）。
+-     * 无法映射时返回原 GLFW 码（尽力而为）。
+-     */
+-    public static int glfwToWindowsVk(int glfwKey) {
+-        // A–Z
+-        if (glfwKey >= GLFW.GLFW_KEY_A && glfwKey <= GLFW.GLFW_KEY_Z) {
+-            return glfwKey; // GLFW_KEY_A=65 == VK_A
+-        }
+-        // 0–9 主键盘
+-        if (glfwKey >= GLFW.GLFW_KEY_0 && glfwKey <= GLFW.GLFW_KEY_9) {
+-            return glfwKey; // VK_0..9
+-        }
+-        // 小键盘数字
+-        if (glfwKey >= GLFW.GLFW_KEY_KP_0 && glfwKey <= GLFW.GLFW_KEY_KP_9) {
+-            return 0x60 + (glfwKey - GLFW.GLFW_KEY_KP_0); // VK_NUMPAD0
+-        }
+-        return switch (glfwKey) {
+-            case GLFW.GLFW_KEY_SPACE -> 0x20;
+-            case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> 0x0D;
+-            case GLFW.GLFW_KEY_TAB -> 0x09;
+-            case GLFW.GLFW_KEY_BACKSPACE -> 0x08;
+-            case GLFW.GLFW_KEY_DELETE -> 0x2E;
+-            case GLFW.GLFW_KEY_INSERT -> 0x2D;
+-            case GLFW.GLFW_KEY_HOME -> 0x24;
+-            case GLFW.GLFW_KEY_END -> 0x23;
+-            case GLFW.GLFW_KEY_PAGE_UP -> 0x21;
+-            case GLFW.GLFW_KEY_PAGE_DOWN -> 0x22;
+-            case GLFW.GLFW_KEY_LEFT -> 0x25;
+-            case GLFW.GLFW_KEY_UP -> 0x26;
+-            case GLFW.GLFW_KEY_RIGHT -> 0x27;
+-            case GLFW.GLFW_KEY_DOWN -> 0x28;
+-            case GLFW.GLFW_KEY_LEFT_SHIFT, GLFW.GLFW_KEY_RIGHT_SHIFT -> 0x10;
+-            case GLFW.GLFW_KEY_LEFT_CONTROL, GLFW.GLFW_KEY_RIGHT_CONTROL -> 0x11;
+-            case GLFW.GLFW_KEY_LEFT_ALT, GLFW.GLFW_KEY_RIGHT_ALT -> 0x12;
+-            case GLFW.GLFW_KEY_CAPS_LOCK -> 0x14;
+-            case GLFW.GLFW_KEY_F1 -> 0x70;
+-            case GLFW.GLFW_KEY_F2 -> 0x71;
+-            case GLFW.GLFW_KEY_F3 -> 0x72;
+-            case GLFW.GLFW_KEY_F4 -> 0x73;
+-            case GLFW.GLFW_KEY_F5 -> 0x74;
+-            case GLFW.GLFW_KEY_F6 -> 0x75;
+-            case GLFW.GLFW_KEY_F7 -> 0x76;
+-            case GLFW.GLFW_KEY_F8 -> 0x77;
+-            case GLFW.GLFW_KEY_F9 -> 0x78;
+-            case GLFW.GLFW_KEY_F10 -> 0x79;
+-            case GLFW.GLFW_KEY_F11 -> 0x7A;
+-            case GLFW.GLFW_KEY_F12 -> 0x7B;
+-            case GLFW.GLFW_KEY_KP_DECIMAL -> 0x6E;
+-            case GLFW.GLFW_KEY_KP_DIVIDE -> 0x6F;
+-            case GLFW.GLFW_KEY_KP_MULTIPLY -> 0x6A;
+-            case GLFW.GLFW_KEY_KP_SUBTRACT -> 0x6D;
+-            case GLFW.GLFW_KEY_KP_ADD -> 0x6B;
+-            case GLFW.GLFW_KEY_MINUS -> 0xBD;
+-            case GLFW.GLFW_KEY_EQUAL -> 0xBB;
+-            case GLFW.GLFW_KEY_LEFT_BRACKET -> 0xDB;
+-            case GLFW.GLFW_KEY_RIGHT_BRACKET -> 0xDD;
+-            case GLFW.GLFW_KEY_BACKSLASH -> 0xDC;
+-            case GLFW.GLFW_KEY_SEMICOLON -> 0xBA;
+-            case GLFW.GLFW_KEY_APOSTROPHE -> 0xDE;
+-            case GLFW.GLFW_KEY_GRAVE_ACCENT -> 0xC0;
+-            case GLFW.GLFW_KEY_COMMA -> 0xBC;
+-            case GLFW.GLFW_KEY_PERIOD -> 0xBE;
+-            case GLFW.GLFW_KEY_SLASH -> 0xBF;
+-            case GLFW.GLFW_KEY_ESCAPE -> 0; // 不转发
+-            default -> glfwKey;
+-        };
+-    }
+-
+-    /**
+-     * DOM KeyboardEvent.key 名；Esc 返回 null。
+-     */
+-    @Nullable
+-    public static String glfwToDomKey(int glfwKey) {
+-        if (glfwKey == GLFW.GLFW_KEY_ESCAPE) {
+-            return null;
+-        }
+-        if (glfwKey >= GLFW.GLFW_KEY_A && glfwKey <= GLFW.GLFW_KEY_Z) {
+-            return String.valueOf((char) ('a' + (glfwKey - GLFW.GLFW_KEY_A)));
+-        }
+-        if (glfwKey >= GLFW.GLFW_KEY_0 && glfwKey <= GLFW.GLFW_KEY_9) {
+-            return String.valueOf((char) ('0' + (glfwKey - GLFW.GLFW_KEY_0)));
+-        }
+-        return switch (glfwKey) {
+-            case GLFW.GLFW_KEY_SPACE -> " ";
+-            case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> "Enter";
+-            case GLFW.GLFW_KEY_TAB -> "Tab";
+-            case GLFW.GLFW_KEY_BACKSPACE -> "Backspace";
+-            case GLFW.GLFW_KEY_DELETE -> "Delete";
+-            case GLFW.GLFW_KEY_INSERT -> "Insert";
+-            case GLFW.GLFW_KEY_HOME -> "Home";
+-            case GLFW.GLFW_KEY_END -> "End";
+-            case GLFW.GLFW_KEY_PAGE_UP -> "PageUp";
+-            case GLFW.GLFW_KEY_PAGE_DOWN -> "PageDown";
+-            case GLFW.GLFW_KEY_LEFT -> "ArrowLeft";
+-            case GLFW.GLFW_KEY_UP -> "ArrowUp";
+-            case GLFW.GLFW_KEY_RIGHT -> "ArrowRight";
+-            case GLFW.GLFW_KEY_DOWN -> "ArrowDown";
+-            case GLFW.GLFW_KEY_F5 -> "F5";
+-            default -> null;
+-        };
+-    }
+-
+-    /** 是否应作为「特殊键」走 JS keydown/keyup 兜底（可打印字靠 charTyped）。 */
+-    public static boolean isSpecialForwardKey(int glfwKey) {
+-        if (glfwKey == GLFW.GLFW_KEY_ESCAPE) {
+-            return false;
+-        }
+-        String k = glfwToDomKey(glfwKey);
+-        if (k == null) {
+-            return false;
+-        }
+-        // 单字符字母数字靠 charTyped，不必 JS 双发
+-        return k.length() > 1 || k.equals(" ");
+-    }
+-}
+--- a/main/com/example/client/CefMouseBridge.java
++++ b/main/com/example/client/CefMouseBridge.java
+@@ -1,172 +1,53 @@
+ package com.example.client;
+ 
++import com.mojang.blaze3d.platform.InputConstants;
+ import de.keksuccino.rinku.RinkuBrowser;
+-import com.example.MiningQwQMod;
+-import org.cef.event.CefMouseEvent;
+-import org.jetbrains.annotations.Nullable;
++import java.util.Map;
++import java.util.WeakHashMap;
+ 
+-import java.lang.reflect.Field;
+-import java.lang.reflect.Method;
++/** The screen protocol uses left/right/middle = 0/1/2. Rinku 26.3 takes SDL button IDs. */
++public final class CefMouseBridge {
++    private record Press(int x, int y) {}
++    private static final Map<RinkuBrowser, Press[]> pressed = new WeakHashMap<>();
+ 
+-/**
+- * 绕过 MCEF {@code sendMousePress/Release} 的按键编号陷阱。
+- * <p>
+- * 本 mod 依赖的 CinemaMod/java-cef 分叉中，原生层 {@code N_SendMouseEvent}
+- * 按 <strong>GLFW</strong> 编号解释 {@code getButton()}：
+- * {@code 0=左(MBT_LEFT), 1=中(MBT_MIDDLE), 2=右(MBT_RIGHT)}，
+- * 其它值一律丢弃事件（既不派发也不进入 btnMask 以外的任何通道）。
+- * MCEF 官方路径（{@code sendMousePress}）内部会把 MC 编号 1↔2 对调成 GLFW 编号。
+- * <p>
+- * 因此这里直接构造正确的 CefMouseEvent：type 用 GLFW_PRESS(1)/GLFW_RELEASE(0)，
+- * button 用 MC→GLFW 对调后的编号，modifiers 携带 AWT 按钮掩码（0x10/0x20/0x40，
+- * 原生层原样翻译为 EVENTFLAG_*_MOUSE_BUTTON）。
+- * <p>
+- * 历史教训：曾按上游 JCEF 的 AWT 编号（1=左,2=中,3=右）发送，导致
+- * 左键→中键（页面自动滚动）、右键→丢弃（完全失灵）、中键→右键。
+- */
+-public final class CefMouseBridge {
++    private CefMouseBridge() {}
+ 
+-    /** 与 MCEF / AWT 一致 */
+-    public static final int BUTTON1_MASK = 16; // 左
+-    public static final int BUTTON2_MASK = 32; // 中
+-    public static final int BUTTON3_MASK = 64; // 右
+-
+-    /**
+-     * MCEF 源码里 press/release 用的是 GLFW_PRESS=1 / GLFW_RELEASE=0
+-     * （move 仍用 AWT MOUSE_MOVED=503）。
+-     */
+-    private static final int EV_PRESS = 1;
+-    private static final int EV_RELEASE = 0;
+-
+-    private static Field btnMaskField;
+-    private static Method sendMouseEventMethod;
+-    private static boolean reflectReady;
+-    private static boolean reflectFailed;
+-
+-    private CefMouseBridge() {
++    public static int logicalButton(int nativeButton) {
++        if (nativeButton == InputConstants.MOUSE_BUTTON_LEFT) return 0;
++        if (nativeButton == InputConstants.MOUSE_BUTTON_RIGHT) return 1;
++        if (nativeButton == InputConstants.MOUSE_BUTTON_MIDDLE) return 2;
++        return -1;
+     }
+ 
+-    /**
+-     * @param glfwButton MC/GLFW：0=左, 1=右, 2=中
+-     */
+-    public static void press(RinkuBrowser browser, int x, int y, int glfwButton) {
+-        if (browser == null) {
+-            return;
+-        }
+-        if (sendDirect(browser, x, y, glfwButton, true)) {
+-            return;
+-        }
+-        // 反射失败时退回 MCEF（左键仍可能无效，至少不崩）
+-        try {
+-            browser.sendMousePress(x, y, glfwButton);
+-        } catch (Throwable t) {
+-            MiningQwQMod.LOGGER.debug("[CefMouse] press fallback: {}", t.toString());
+-        }
+-    }
+-
+-    /**
+-     * @param glfwButton MC/GLFW：0=左, 1=右, 2=中
+-     */
+-    public static void release(RinkuBrowser browser, int x, int y, int glfwButton) {
+-        if (browser == null) {
+-            return;
+-        }
+-        if (sendDirect(browser, x, y, glfwButton, false)) {
+-            return;
+-        }
+-        try {
+-            browser.sendMouseRelease(x, y, glfwButton);
+-        } catch (Throwable t) {
+-            MiningQwQMod.LOGGER.debug("[CefMouse] release fallback: {}", t.toString());
+-        }
+-    }
+-
+-    /** 清空 MCEF 内部 btnMask，避免上次未 release 导致后续点击失灵 */
+-    public static void clearButtonMask(@Nullable RinkuBrowser browser) {
+-        if (browser == null || !ensureReflect()) {
+-            return;
+-        }
+-        try {
+-            btnMaskField.setInt(browser, 0);
+-        } catch (Throwable ignored) {
+-        }
+-    }
+-
+-    private static boolean sendDirect(RinkuBrowser browser, int x, int y, int glfwButton, boolean press) {
+-        if (!ensureReflect()) {
+-            return false;
+-        }
+-        try {
+-            int nativeButton = toNativeGlfwButton(glfwButton);
+-            int bit = toMaskBit(glfwButton);
+-            int mask = btnMaskField.getInt(browser);
+-            if (press) {
+-                mask |= bit;
+-            } else if ((mask & bit) != 0) {
+-                mask ^= bit;
+-            }
+-            btnMaskField.setInt(browser, mask);
+-
+-            CefMouseEvent event = new CefMouseEvent(
+-                    press ? EV_PRESS : EV_RELEASE,
+-                    x, y,
+-                    1,
+-                    nativeButton,
+-                    mask);
+-            sendMouseEventMethod.invoke(browser, event);
+-            return true;
+-        } catch (Throwable t) {
+-            MiningQwQMod.LOGGER.debug("[CefMouse] sendDirect failed: {}", t.toString());
+-            return false;
+-        }
+-    }
+-
+-    /** MC/GLFW → 原生期望的 GLFW 编号（0=左, 1=中, 2=右）。与 MCEF 内部 1↔2 对调一致。 */
+-    private static int toNativeGlfwButton(int glfwButton) {
+-        return switch (glfwButton) {
+-            case 1 -> 2; // 右
+-            case 2 -> 1; // 中
+-            default -> 0; // 左
++    private static int nativeButton(int button) {
++        return switch (button) {
++            case 0 -> InputConstants.MOUSE_BUTTON_LEFT;
++            case 1 -> InputConstants.MOUSE_BUTTON_RIGHT;
++            case 2 -> InputConstants.MOUSE_BUTTON_MIDDLE;
++            default -> -1;
+         };
+     }
+ 
+-    private static int toMaskBit(int glfwButton) {
+-        return switch (glfwButton) {
+-            case 1 -> BUTTON3_MASK; // 右
+-            case 2 -> BUTTON2_MASK; // 中
+-            default -> BUTTON1_MASK; // 左
+-        };
++    public static void press(RinkuBrowser browser, int x, int y, int button) {
++        int id = nativeButton(button);
++        if (browser == null || id < 0) return;
++        browser.sendMousePress(x, y, id);
++        pressed.computeIfAbsent(browser, unused -> new Press[3])[button] = new Press(x, y);
+     }
+ 
+-    private static boolean ensureReflect() {
+-        if (reflectReady) {
+-            return true;
+-        }
+-        if (reflectFailed) {
+-            return false;
+-        }
+-        try {
+-            btnMaskField = RinkuBrowser.class.getDeclaredField("btnMask");
+-            btnMaskField.setAccessible(true);
+-            sendMouseEventMethod = null;
+-            Class<?> c = RinkuBrowser.class;
+-            while (c != null && sendMouseEventMethod == null) {
+-                try {
+-                    sendMouseEventMethod = c.getDeclaredMethod("sendMouseEvent", CefMouseEvent.class);
+-                } catch (NoSuchMethodException e) {
+-                    c = c.getSuperclass();
+-                }
+-            }
+-            if (sendMouseEventMethod == null) {
+-                throw new NoSuchMethodException("sendMouseEvent(CefMouseEvent)");
+-            }
+-            sendMouseEventMethod.setAccessible(true);
+-            reflectReady = true;
+-            return true;
+-        } catch (Throwable t) {
+-            reflectFailed = true;
+-            MiningQwQMod.LOGGER.warn("[CefMouse] reflect init failed, mouse may only work with middle button: {}",
+-                    t.toString());
+-            return false;
++    public static void release(RinkuBrowser browser, int x, int y, int button) {
++        int id = nativeButton(button);
++        if (browser == null || id < 0) return;
++        browser.sendMouseRelease(x, y, id);
++        Press[] buttons = pressed.get(browser);
++        if (buttons != null) buttons[button] = null;
++    }
++
++    public static void clearButtonMask(RinkuBrowser browser) {
++        Press[] buttons = pressed.remove(browser);
++        if (buttons == null) return;
++        for (int i = 0; i < buttons.length; i++) {
++            Press p = buttons[i];
++            if (p != null) browser.sendMouseRelease(p.x(), p.y(), nativeButton(i));
+         }
+     }
+--- a/main/com/example/client/ScreenClickModifierProbe.java
++++ b/main/com/example/client/ScreenClickModifierProbe.java
+@@ -6,5 +6,4 @@
+ import net.fabricmc.api.Environment;
+ import net.minecraft.client.Minecraft;
+-import org.lwjgl.glfw.GLFW;
+ 
+ /**
+@@ -26,13 +25,8 @@
+                 return InteractionKind.CLICK;
+             }
+-            long window = client.getWindow().getWindow();
+-            if (window == 0L) {
+-                return InteractionKind.CLICK;
+-            }
+-
+-            boolean shift = InputConstants.isKeyDown(window, GLFW.GLFW_KEY_LEFT_SHIFT)
+-                    || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_RIGHT_SHIFT);
+-            boolean ctrl = InputConstants.isKeyDown(window, GLFW.GLFW_KEY_LEFT_CONTROL)
+-                    || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_RIGHT_CONTROL);
++            boolean shift = InputConstants.isKeyDown(InputConstants.KEY_LSHIFT)
++                    || InputConstants.isKeyDown(InputConstants.KEY_RSHIFT);
++            boolean ctrl = InputConstants.isKeyDown(InputConstants.KEY_LCONTROL)
++                    || InputConstants.isKeyDown(InputConstants.KEY_RCONTROL);
+             if (ctrl) {
+                 return InteractionKind.DRAG;
+--- a/main/com/example/client/WebScreenClientHooks.java
++++ b/main/com/example/client/WebScreenClientHooks.java
+@@ -32,6 +32,6 @@
+                 seedUrl = screen.getUrl();
+             }
+-            Screen parent = client.screen;
+-            client.setScreen(new WebDesktopScreen(parent, targetPos, seedUrl, clusterW, clusterH));
++            Screen parent = client.gui.screen();
++            client.gui.setScreen(new WebDesktopScreen(parent, targetPos, seedUrl, clusterW, clusterH));
+         });
+     }
+--- a/main/com/example/screen/ModScreens.java
++++ b/main/com/example/screen/ModScreens.java
+@@ -1,5 +1,5 @@
+ package com.example.screen;
+ 
+-import net.fabricmc.fabric.api.screenhandler.v1.ExtendedScreenHandlerType;
++import net.fabricmc.fabric.api.menu.v1.ExtendedMenuType;
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.core.Registry;
+@@ -17,5 +17,5 @@
+                                 BuiltInRegistries.MENU,
+                                 ResourceLocation.fromNamespaceAndPath("miningqwq", "music_console"),
+-                                new ExtendedScreenHandlerType<>(
++                                new ExtendedMenuType<>(
+                                                 (syncId, inventory, pos) -> new MusicConsoleScreenHandler(syncId,
+                                                                 inventory, pos),
+@@ -25,5 +25,5 @@
+                                 BuiltInRegistries.MENU,
+                                 ResourceLocation.fromNamespaceAndPath("miningqwq", "remote_console"),
+-                                new ExtendedScreenHandlerType<>(
++                                new ExtendedMenuType<>(
+                                                 (syncId, inventory, pos) -> new MusicConsoleScreenHandler(syncId,
+                                                                 inventory, pos, true),
+@@ -34,5 +34,5 @@
+                                 BuiltInRegistries.MENU,
+                                 ResourceLocation.fromNamespaceAndPath("miningqwq", "speaker"),
+-                                new ExtendedScreenHandlerType<>(
++                                new ExtendedMenuType<>(
+                                                 (syncId, inventory, pos) -> new SpeakerScreenHandler(syncId, inventory,
+                                                                 pos),
+--- a/main/com/example/screen/MusicConsoleScreen.java
++++ b/main/com/example/screen/MusicConsoleScreen.java
+@@ -60,5 +65,4 @@
+ import net.minecraft.client.gui.components.events.GuiEventListener;
+ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+-import net.minecraft.client.renderer.RenderType;
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.network.chat.Component;
+@@ -244,8 +248,10 @@
+     private UiPage currentPage = UiPage.LIBRARY;
+ 
++    private int panelWidth, panelHeight;
++
+     public MusicConsoleScreen(MusicConsoleScreenHandler handler, Inventory inventory, Component title) {
+-        super(handler, inventory, title);
+-        this.imageWidth = GUI_WIDTH;
+-        this.imageHeight = GUI_HEIGHT;
++        super(handler, inventory, title, GUI_WIDTH, GUI_HEIGHT);
++        this.panelWidth = GUI_WIDTH;
++        this.panelHeight = GUI_HEIGHT;
+         // 音乐平台默认落在曲库，打开后立即看到自己的内容。
+         this.currentPage = UiPage.LIBRARY;
+@@ -262,6 +268,6 @@
+         int guiW = layout.windowWidth();
+         int guiH = layout.windowHeight();
+-        this.imageWidth = guiW;
+-        this.imageHeight = guiH;
++        this.panelWidth = guiW;
++        this.panelHeight = guiH;
+ 
+         int left = (width - guiW) / 2;
+@@ -802,5 +808,5 @@
+         }
+         if (minecraft != null) {
+-            minecraft.setScreen(new StagePreviewScreen(this, url, adopted -> {
++            minecraft.gui.setScreen(new StagePreviewScreen(this, url, adopted -> {
+                 if (stageUrlField != null && adopted != null && !adopted.isBlank()) {
+                     stageUrlField.setValue(adopted);
+@@ -1173,5 +1179,5 @@
+         refreshSourceModeDependentState();
+         if (minecraft != null) {
+-            minecraft.setScreen(new NeteaseQrLoginScreen(this));
++            minecraft.gui.setScreen(new NeteaseQrLoginScreen(this));
+         }
+     }
+@@ -1245,16 +1251,15 @@
+     }
+ 
+-    private void drawSectionFrame(GuiGraphics ctx, int x, int y, int width, int height, String title) {
++    private void drawSectionFrame(GuiGraphicsExtractor ctx, int x, int y, int width, int height, String title) {
+         ctx.fill(x, y, x + width, y + height, COLOR_PANEL);
+-        ctx.renderOutline(x, y, width, height, COLOR_BORDER);
++        ctx.outline(x, y, width, height, COLOR_BORDER);
+         if (title != null && !title.isEmpty()) {
+-            ctx.drawString(font, Component.literal(title), x + 6, y + 4, COLOR_TEXT_DIM, false);
+-        }
+-    }
+-
+-    @Override
+-    protected void renderBg(GuiGraphics ctx, float delta, int mouseX, int mouseY) {
+-        int guiW = this.imageWidth;
+-        int guiH = this.imageHeight;
++            ctx.text(font, Component.literal(title), x + 6, y + 4, COLOR_TEXT_DIM, false);
++        }
++    }
++
++    private void renderBg(GuiGraphicsExtractor ctx, float delta, int mouseX, int mouseY) {
++        int guiW = this.panelWidth;
++        int guiH = this.panelHeight;
+ 
+         int left = (width - guiW) / 2;
+@@ -1282,9 +1287,9 @@
+         ctx.fill(left, top + 2, left + sideW, top + guiH, ConsoleTheme.SIDEBAR);
+         ctx.fill(left + sideW, top + 2, left + sideW + 1, top + guiH, ConsoleTheme.BORDER_SOFT);
+-        ctx.drawString(font, Component.literal("控制台"), left + 10, top + 12, COLOR_TEXT_DIM, false);
++        ctx.text(font, Component.literal("控制台"), left + 10, top + 12, COLOR_TEXT_DIM, false);
+ 
+         // 顶栏标题（内容区）
+         String consoleTitle = getConsoleDisplayTitle();
+-        ctx.drawString(font, Component.literal(trimToPixelWidth(consoleTitle, contentW / 2)),
++        ctx.text(font, Component.literal(trimToPixelWidth(consoleTitle, contentW / 2)),
+                 contentX, top + 8, COLOR_TEXT, false);
+ 
+@@ -1308,8 +1313,8 @@
+                 drawSectionFrame(ctx, pageX, tipsBoxY, pageW, tipsBoxH, "提示");
+                 int tipsMax = Math.max(12, (pageW - 16) / 6);
+-                ctx.drawString(font, Component.literal(trim(TIP_LINE_1, tipsMax)), pageX + 6, tipsBoxY + 16,
++                ctx.text(font, Component.literal(trim(TIP_LINE_1, tipsMax)), pageX + 6, tipsBoxY + 16,
+                         COLOR_TEXT_DIM, false);
+                 if (tipsBoxH >= 40) {
+-                    ctx.drawString(font, Component.literal(trim(TIP_LINE_2, tipsMax)), pageX + 6, tipsBoxY + 28,
++                    ctx.text(font, Component.literal(trim(TIP_LINE_2, tipsMax)), pageX + 6, tipsBoxY + 28,
+                             COLOR_TEXT_DIM, false);
+                 }
+@@ -1332,8 +1337,8 @@
+                     ? "单击选中，双击进入"
+                     : (queueView ? "播放 / 移出 / 清空" : "播放 / 重命名 / 删除");
+-            ctx.drawString(font, Component.literal(hint), actionPaneX + 6, libraryY + 18, COLOR_TEXT_DIM, false);
++            ctx.text(font, Component.literal(hint), actionPaneX + 6, libraryY + 18, COLOR_TEXT_DIM, false);
+             if (librarySubView == LibrarySubView.PLAYLIST_SONGS) {
+                 String summary = buildSearchSummaryText();
+-                ctx.drawString(font, Component.literal(trimToPixelWidth(summary, actionPaneW - 12)), actionPaneX + 6,
++                ctx.text(font, Component.literal(trimToPixelWidth(summary, actionPaneW - 12)), actionPaneX + 6,
+                         libraryY + 30, COLOR_TEXT_DIM, false);
+             }
+@@ -1355,11 +1360,11 @@
+                 searchHint = "输入关键词后回车 · 双击结果直接播放 · Esc 退出控制台";
+             }
+-            ctx.drawString(font, Component.literal(trimToPixelWidth(searchHint, pageW - 20)),
++            ctx.text(font, Component.literal(trimToPixelWidth(searchHint, pageW - 20)),
+                     pageX + 8, pageY + pageH - 14, COLOR_TEXT_DIM, false);
+         } else if (currentPage == UiPage.IMPORT) {
+             drawSectionFrame(ctx, pageX, pageY, pageW, pageH, "导入");
+-            ctx.drawString(font, Component.literal("粘贴网易云链接或本地路径，导入后到曲库管理"),
++            ctx.text(font, Component.literal("粘贴网易云链接或本地路径，导入后到曲库管理"),
+                     pageX + 8, pageY + pageH - 28, COLOR_TEXT_DIM, false);
+-            ctx.drawString(font, Component.literal("搜歌请用侧栏「搜索」页"),
++            ctx.text(font, Component.literal("搜歌请用侧栏「搜索」页"),
+                     pageX + 8, pageY + pageH - 14, COLOR_TEXT_DIM, false);
+         } else if (currentPage == UiPage.STAGE) {
+@@ -1369,9 +1374,9 @@
+             int blocks = stageBeInfo != null ? stageBeInfo.getManagedScreenCount() : 0;
+             String discovery = "发现 " + origins + " 个巨幕 / " + blocks + " 块";
+-            ctx.drawString(font, Component.literal(trimToPixelWidth(discovery, pageW - 16)),
++            ctx.text(font, Component.literal(trimToPixelWidth(discovery, pageW - 16)),
+                     pageX + 8, pageY + pageH - 40, ConsoleTheme.CYAN, false);
+-            ctx.drawString(font, Component.literal("「远程操控」= 同一浏览器（登录/静音/点击巨幕页）"),
++            ctx.text(font, Component.literal("「远程操控」= 同一浏览器（登录/静音/点击巨幕页）"),
+                     pageX + 8, pageY + pageH - 28, COLOR_TEXT_DIM, false);
+-            ctx.drawString(font, Component.literal("采用当前页 → 推送到巨幕 · Esc 返回不断开会话"),
++            ctx.text(font, Component.literal("采用当前页 → 推送到巨幕 · Esc 返回不断开会话"),
+                     pageX + 8, pageY + pageH - 16, COLOR_TEXT_DIM, false);
+         } else if (currentPage == UiPage.SOURCE) {
+@@ -1395,9 +1400,9 @@
+                     ? ConsoleTheme.ACCENT
+                     : (cfg.isAccountBridge() ? ConsoleTheme.WARN : ConsoleTheme.TEXT_DIM);
+-            ctx.drawString(font, Component.literal(trimToPixelWidth(accountLine, pageW - 16)),
++            ctx.text(font, Component.literal(trimToPixelWidth(accountLine, pageW - 16)),
+                     pageX + 8, pageY + pageH - 52, accountColor, false);
+ 
+             if (sourceStatusMessage != null && !sourceStatusMessage.isBlank()) {
+-                ctx.drawString(font,
++                ctx.text(font,
+                         Component.literal(trimToPixelWidth(sourceStatusMessage, pageW - 16)),
+                         pageX + 8, pageY + pageH - 64, sourceStatusColor, false);
+@@ -1408,5 +1413,5 @@
+         int speakers = getSpeakerCount();
+         String connectedText = "音响 " + speakers;
+-        ctx.drawString(font, Component.literal(connectedText), left + 10, top + guiH - 16, COLOR_TEXT_DIM, false);
++        ctx.text(font, Component.literal(connectedText), left + 10, top + guiH - 16, COLOR_TEXT_DIM, false);
+ 
+         String topStatusText;
+@@ -1429,5 +1434,5 @@
+         String statusDisplay = trimToPixelWidth(topStatusText, maxStatusWidth);
+         int statusX = contentX + contentW - font.width(statusDisplay);
+-        ctx.drawString(font, Component.literal(statusDisplay), statusX, top + 8, topStatusColor, false);
++        ctx.text(font, Component.literal(statusDisplay), statusX, top + 8, topStatusColor, false);
+ 
+         drawPersistentPlayer(ctx, layout, left, top, guiW, guiH, be, mouseX, mouseY);
+@@ -1435,5 +1440,5 @@
+ 
+     @Override
+-    public void render(GuiGraphics ctx, int mouseX, int mouseY, float delta) {
++    public void extractRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
+         renderBg(ctx, delta, mouseX, mouseY);
+ 
+@@ -1441,5 +1446,5 @@
+         for (GuiEventListener child : children()) {
+             if (child instanceof AbstractWidget widget) {
+-                widget.render(ctx, mouseX, mouseY, delta);
++                widget.extractRenderState(ctx, mouseX, mouseY, delta);
+             }
+         }
+@@ -1452,5 +1457,5 @@
+     }
+ 
+-    private void drawPersistentPlayer(GuiGraphics ctx, MusicConsoleLayout layout, int left, int top,
++    private void drawPersistentPlayer(GuiGraphicsExtractor ctx, MusicConsoleLayout layout, int left, int top,
+             int guiW, int guiH, MusicConsoleBlockEntity be, int mouseX, int mouseY) {
+         int y = top + layout.playerTop();
+@@ -1469,7 +1474,7 @@
+         int metaX = artX + art + 8;
+         int metaW = layout.compact() ? 72 : 130;
+-        ctx.drawString(font, Component.literal(trimToPixelWidth(songName, metaW)), metaX, y + 12,
++        ctx.text(font, Component.literal(trimToPixelWidth(songName, metaW)), metaX, y + 12,
+                 ConsoleTheme.TEXT, false);
+-        ctx.drawString(font, Component.literal(trimToPixelWidth(artist, metaW)), metaX, y + 26,
++        ctx.text(font, Component.literal(trimToPixelWidth(artist, metaW)), metaX, y + 26,
+                 ConsoleTheme.TEXT_DIM, false);
+ 
+@@ -1497,5 +1502,5 @@
+         String favoriteLabel = favorite ? (layout.compact() ? "♥" : "♥ 已收藏")
+                 : (layout.compact() ? "♡" : "♡ 收藏");
+-        ctx.drawCenteredString(font, favoriteLabel,
++        ctx.centeredText(font, favoriteLabel,
+                 controls.favorite().centerX(), controls.favorite().centerY() - 4,
+                 favorite ? ConsoleTheme.FAVORITE : ConsoleTheme.TEXT_DIM);
+@@ -1505,5 +1510,5 @@
+                 controls.queue().contains(mouseX, mouseY) || queueDrawerOpen, true);
+         String queueLabel = "队列 " + queueRows.size();
+-        ctx.drawCenteredString(font, queueLabel,
++        ctx.centeredText(font, queueLabel,
+                 controls.queue().centerX(), controls.queue().centerY() - 4,
+                 queueDrawerOpen ? ConsoleTheme.ACCENT : ConsoleTheme.TEXT);
+@@ -1531,7 +1536,7 @@
+             String elapsed = formatTime(Math.max(0, progress));
+             String total = duration > 0 ? formatTime(duration) : "--:--";
+-            ctx.drawString(font, Component.literal(elapsed), progressBarX - 34, progressBarY - 4,
++            ctx.text(font, Component.literal(elapsed), progressBarX - 34, progressBarY - 4,
+                     ConsoleTheme.TEXT_DIM, false);
+-            ctx.drawString(font, Component.literal(total), progressBarX + progressBarWidth + 6,
++            ctx.text(font, Component.literal(total), progressBarX + progressBarWidth + 6,
+                     progressBarY - 4, ConsoleTheme.TEXT_DIM, false);
+         }
+@@ -1540,12 +1545,12 @@
+             PlaybackMode mode = currentPlaybackMode();
+             int rightMetaX = controls.queue().x() - 78;
+-            ctx.drawString(font, Component.literal(modeLabel(mode)), rightMetaX, y + 12,
++            ctx.text(font, Component.literal(modeLabel(mode)), rightMetaX, y + 12,
+                     mode == PlaybackMode.SEQUENTIAL ? ConsoleTheme.TEXT_DIM : ConsoleTheme.ACCENT, false);
+-            ctx.drawString(font, Component.literal("音量 " + (be != null ? be.getMasterVolume() : 0) + "%"),
++            ctx.text(font, Component.literal("音量 " + (be != null ? be.getMasterVolume() : 0) + "%"),
+                     rightMetaX, y + 27, ConsoleTheme.TEXT_DIM, false);
+         }
+     }
+ 
+-    private void drawPlayerButton(GuiGraphics ctx, Rect bounds, boolean primary, boolean hovered, boolean enabled) {
++    private void drawPlayerButton(GuiGraphicsExtractor ctx, Rect bounds, boolean primary, boolean hovered, boolean enabled) {
+         int fill = !enabled
+                 ? ConsoleTheme.PLAYER_BUTTON_DISABLED
+@@ -1554,13 +1559,13 @@
+                         : (hovered ? ConsoleTheme.PLAYER_BUTTON_HOVER : ConsoleTheme.PLAYER_BUTTON));
+         ctx.fill(bounds.x(), bounds.y(), bounds.right(), bounds.bottom(), fill);
+-        ctx.renderOutline(bounds.x(), bounds.y(), bounds.width(), bounds.height(),
++        ctx.outline(bounds.x(), bounds.y(), bounds.width(), bounds.height(),
+                 hovered && enabled ? ConsoleTheme.ACCENT : ConsoleTheme.BORDER);
+     }
+ 
+-    private void drawPlayIcon(GuiGraphics ctx, Rect bounds, int color) {
++    private void drawPlayIcon(GuiGraphicsExtractor ctx, Rect bounds, int color) {
+         drawPixelTriangle(ctx, bounds.centerX(), bounds.centerY(), true, color);
+     }
+ 
+-    private void drawPauseIcon(GuiGraphics ctx, Rect bounds, int color) {
++    private void drawPauseIcon(GuiGraphicsExtractor ctx, Rect bounds, int color) {
+         int x = bounds.centerX();
+         int y = bounds.centerY();
+@@ -1569,5 +1574,5 @@
+     }
+ 
+-    private void drawPreviousIcon(GuiGraphics ctx, Rect bounds, int color) {
++    private void drawPreviousIcon(GuiGraphicsExtractor ctx, Rect bounds, int color) {
+         int x = bounds.centerX();
+         int y = bounds.centerY();
+@@ -1576,5 +1581,5 @@
+     }
+ 
+-    private void drawNextIcon(GuiGraphics ctx, Rect bounds, int color) {
++    private void drawNextIcon(GuiGraphicsExtractor ctx, Rect bounds, int color) {
+         int x = bounds.centerX();
+         int y = bounds.centerY();
+@@ -1583,5 +1588,5 @@
+     }
+ 
+-    private void drawPixelTriangle(GuiGraphics ctx, int centerX, int centerY, boolean right, int color) {
++    private void drawPixelTriangle(GuiGraphicsExtractor ctx, int centerX, int centerY, boolean right, int color) {
+         for (int column = 0; column < 6; column++) {
+             int height = right ? 13 - column * 2 : 3 + column * 2;
+@@ -1591,5 +1596,5 @@
+     }
+ 
+-    private void drawQueueDrawer(GuiGraphics ctx, MusicConsoleLayout layout, int left, int top, int guiW) {
++    private void drawQueueDrawer(GuiGraphicsExtractor ctx, MusicConsoleLayout layout, int left, int top, int guiW) {
+         List<MusicPlayerPresentation.QueueRow> rows = currentQueueRows();
+         int drawerW = layout.queueDrawerWidth();
+@@ -1598,9 +1603,9 @@
+         int bottom = top + layout.playerTop() - 4;
+         ctx.fill(x, y, left + guiW, bottom, 0xFA1D1D21);
+-        ctx.renderOutline(x, y, drawerW, bottom - y, ConsoleTheme.BORDER);
+-        ctx.drawString(font, Component.literal("播放队列"), x + 10, y + 10, ConsoleTheme.TEXT, false);
+-        ctx.drawString(font, Component.literal("清空后续"), x + drawerW - 58, y + 10, ConsoleTheme.TEXT_DIM, false);
++        ctx.outline(x, y, drawerW, bottom - y, ConsoleTheme.BORDER);
++        ctx.text(font, Component.literal("播放队列"), x + 10, y + 10, ConsoleTheme.TEXT, false);
++        ctx.text(font, Component.literal("清空后续"), x + drawerW - 58, y + 10, ConsoleTheme.TEXT_DIM, false);
+         if (rows.isEmpty()) {
+-            ctx.drawCenteredString(font, "队列为空", x + drawerW / 2, y + 54, ConsoleTheme.TEXT_MUTED);
++            ctx.centeredText(font, "队列为空", x + drawerW / 2, y + 54, ConsoleTheme.TEXT_MUTED);
+             return;
+         }
+@@ -1616,8 +1621,8 @@
+             WorldSong song = findPlatformSong(entry.songId());
+             String name = song != null && !song.name().isBlank() ? song.name() : entry.songId();
+-            ctx.drawString(font, Component.literal(trimToPixelWidth(name, drawerW - 72)), x + 10, ry + 7,
++            ctx.text(font, Component.literal(trimToPixelWidth(name, drawerW - 72)), x + 10, ry + 7,
+                     current ? ConsoleTheme.TEXT : ConsoleTheme.TEXT_DIM, false);
+             if (!current && entry.editable()) {
+-                ctx.drawString(font, Component.literal("↑  ↓  ×"), x + drawerW - 52, ry + 7,
++                ctx.text(font, Component.literal("↑  ↓  ×"), x + drawerW - 52, ry + 7,
+                         ConsoleTheme.TEXT_MUTED, false);
+             }
+@@ -1651,14 +1656,14 @@
+     }
+ 
+-    private void drawAlbumArt(GuiGraphics ctx, String url, int x, int y, int size) {
++    private void drawAlbumArt(GuiGraphicsExtractor ctx, String url, int x, int y, int size) {
+         ctx.fill(x, y, x + size, y + size, 0xFF2D2D33);
+         AlbumArtCache.CachedTexture artwork = AlbumArtCache.getInstance().getOrLoad(url);
+         if (artwork != null) {
+-            ctx.blit(RenderType::guiTextured, artwork.id(), x, y, 0f, 0f,
++            ctx.blit(RenderPipelines.GUI_TEXTURED, artwork.id(), x, y, 0f, 0f,
+                     size, size, artwork.width(), artwork.height());
+             return;
+         }
+         ctx.fill(x + 4, y + 4, x + size - 4, y + size - 4, ConsoleTheme.ACCENT_SOFT);
+-        ctx.drawCenteredString(font, "♪", x + size / 2, y + size / 2 - 4, ConsoleTheme.TEXT_DIM);
++        ctx.centeredText(font, "♪", x + size / 2, y + size / 2 - 4, ConsoleTheme.TEXT_DIM);
+     }
+ 
+@@ -1696,5 +1701,7 @@
+ 
+     @Override
+-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
++    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
++        double mouseX = event.x(), mouseY = event.y();
++        int button = CefMouseBridge.logicalButton(event.button());
+         if (button == 0 && beginProgressDrag(mouseX, mouseY)) {
+             return true;
+@@ -1711,5 +1718,5 @@
+                 && playlistListWidget != null
+                 && playlistListWidget.visible
+-                && playlistListWidget.mouseClicked(mouseX, mouseY, button)) {
++                && playlistListWidget.mouseClicked(event, doubleClick)) {
+             return true;
+         }
+@@ -1718,5 +1725,5 @@
+                 && songListWidget != null
+                 && songListWidget.visible
+-                && songListWidget.mouseClicked(mouseX, mouseY, button)) {
++                && songListWidget.mouseClicked(event, doubleClick)) {
+             return true;
+         }
+@@ -1724,8 +1731,8 @@
+                 && onlineSearchListWidget != null
+                 && onlineSearchListWidget.visible
+-                && onlineSearchListWidget.mouseClicked(mouseX, mouseY, button)) {
++                && onlineSearchListWidget.mouseClicked(event, doubleClick)) {
+             return true;
+         }
+-        return super.mouseClicked(mouseX, mouseY, button);
++        return super.mouseClicked(event, doubleClick);
+     }
+ 
+@@ -1756,5 +1763,7 @@
+ 
+     @Override
+-    public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
++    public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
++        double mouseX = event.x(), mouseY = event.y();
++        int button = CefMouseBridge.logicalButton(event.button());
+         if (progressDragging && button == 0) {
+             MusicConsoleBlockEntity be = menu.getBlockEntity();
+@@ -1766,9 +1775,11 @@
+         }
+ 
+-        return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
++        return super.mouseDragged(event, deltaX, deltaY);
+     }
+ 
+     @Override
+-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
++    public boolean mouseReleased(MouseButtonEvent event) {
++        double mouseX = event.x(), mouseY = event.y();
++        int button = CefMouseBridge.logicalButton(event.button());
+         if (progressDragging && button == 0) {
+             commitProgressSeek();
+@@ -1776,5 +1787,5 @@
+             return true;
+         }
+-        return super.mouseReleased(mouseX, mouseY, button);
++        return super.mouseReleased(event);
+     }
+ 
+@@ -1894,8 +1905,9 @@
+ 
+     @Override
+-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
++    public boolean keyPressed(KeyEvent event) {
++        int keyCode = event.key();
+         // 先让聚焦的文本框处理（含输入字母 e）
+         GuiEventListener focused = getFocused();
+-        if (focused != null && focused.keyPressed(keyCode, scanCode, modifiers)) {
++        if (focused != null && focused.keyPressed(event)) {
+             return true;
+         }
+@@ -1904,5 +1916,5 @@
+                 && onlineSearchField != null
+                 && onlineSearchField.isFocused()
+-                && (keyCode == 257 || keyCode == 335)) {
++                && (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER)) {
+             submitOnlineSearch(false);
+             return true;
+@@ -1912,5 +1924,5 @@
+                 && songSearchField != null
+                 && songSearchField.isFocused()
+-                && (keyCode == 257 || keyCode == 335)) {
++                && (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER)) {
+             submitSongSearch();
+             return true;
+@@ -1921,5 +1933,5 @@
+                 && renameField != null
+                 && renameField.isFocused()
+-                && (keyCode == 257 || keyCode == 335)) {
++                && (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER)) {
+             handleRenameSelectedSong();
+             return true;
+@@ -1927,12 +1939,12 @@
+ 
+         // 屏蔽物品栏快捷键（默认 E），防止搜索时误关控制台；用 Esc 退出
+-        if (minecraft != null && minecraft.options.keyInventory.matches(keyCode, scanCode)) {
++        if (minecraft != null && minecraft.options.keyInventory.matches(event)) {
+             return true;
+         }
+-        if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_E) {
++        if (keyCode == InputConstants.KEY_E) {
+             return true;
+         }
+ 
+-        return super.keyPressed(keyCode, scanCode, modifiers);
++        return super.keyPressed(event);
+     }
+ 
+@@ -2166,5 +2178,5 @@
+     }
+ 
+-    private void drawNowPlayingDetails(GuiGraphics ctx, int x, int y, int maxWidth, int maxHeight,
++    private void drawNowPlayingDetails(GuiGraphicsExtractor ctx, int x, int y, int maxWidth, int maxHeight,
+             MusicConsoleBlockEntity be) {
+         WorldSong song = currentPlatformSong();
+@@ -2176,17 +2188,17 @@
+         String artist = song != null && !song.artist().isBlank() ? song.artist() : "未知歌手";
+         String album = song != null && !song.album().isBlank() ? song.album() : "未知专辑";
+-        ctx.drawString(font, Component.literal(trimToPixelWidth(songName, metaWidth)),
++        ctx.text(font, Component.literal(trimToPixelWidth(songName, metaWidth)),
+                 metaX, y + 2, COLOR_TEXT, false);
+-        ctx.drawString(font, Component.literal(trimToPixelWidth(artist, metaWidth)),
++        ctx.text(font, Component.literal(trimToPixelWidth(artist, metaWidth)),
+                 metaX, y + 18, COLOR_TEXT_DIM, false);
+-        ctx.drawString(font, Component.literal(trimToPixelWidth("专辑 · " + album, metaWidth)),
++        ctx.text(font, Component.literal(trimToPixelWidth("专辑 · " + album, metaWidth)),
+                 metaX, y + 32, ConsoleTheme.TEXT_MUTED, false);
+ 
+         if (be == null) {
+             if (menu.isRemoteControl()) {
+-                ctx.drawString(font, Component.literal("远程控制中 · 目标区块未加载"),
++                ctx.text(font, Component.literal("远程控制中 · 目标区块未加载"),
+                         metaX, y + 48, COLOR_ACCENT, false);
+             } else {
+-                ctx.drawString(font, Component.literal("控制台离线"), metaX, y + 48, COLOR_WARN, false);
++                ctx.text(font, Component.literal("控制台离线"), metaX, y + 48, COLOR_WARN, false);
+             }
+             return;
+@@ -2215,5 +2227,5 @@
+                 PlaybackQualityState.getDisplay(), cfg.isAccountBridge(), cfg.hasCookie());
+         String stateLine = "状态: " + state + " · 音质 " + quality;
+-        ctx.drawString(font, Component.literal(trimToPixelWidth(stateLine, metaWidth)),
++        ctx.text(font, Component.literal(trimToPixelWidth(stateLine, metaWidth)),
+                 metaX, y + 48, stateColor, false);
+         String accountLine = NeteaseAccountPresentation.accountLine(
+@@ -2222,9 +2234,9 @@
+                 ? ConsoleTheme.ACCENT
+                 : (cfg.isAccountBridge() ? ConsoleTheme.WARN : COLOR_TEXT_DIM);
+-        ctx.drawString(font, Component.literal(trimToPixelWidth(accountLine, metaWidth)),
++        ctx.text(font, Component.literal(trimToPixelWidth(accountLine, metaWidth)),
+                 metaX, y + 64, accountColor, false);
+         String timeAndSpeakers = formatProgressText(progressMs, durationMs)
+                 + " · 音响 " + be.getTotalSpeakerCount();
+-        ctx.drawString(font, Component.literal(trimToPixelWidth(timeAndSpeakers, metaWidth)),
++        ctx.text(font, Component.literal(trimToPixelWidth(timeAndSpeakers, metaWidth)),
+                 metaX, y + 80, COLOR_TEXT_DIM, false);
+     }
+@@ -4446,5 +4458,5 @@
+ 
+         @Override
+-        protected void renderWidget(GuiGraphics ctx, int mouseX, int mouseY, float delta) {
++        protected void extractWidgetRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
+             ctx.fill(getX() + 1, getY() + 1, getX() + getWidth() - 1, getY() + getHeight() - 1, 0x33000000);
+ 
+@@ -4453,5 +4465,5 @@
+                         ? (onlineSearching ? "搜索中…" : "输入关键词搜索网易云")
+                         : "暂无音乐";
+-                ctx.drawString(font, Component.literal(empty), getX() + 8, getY() + 8, COLOR_TEXT_DIM, false);
++                ctx.text(font, Component.literal(empty), getX() + 8, getY() + 8, COLOR_TEXT_DIM, false);
+                 return;
+             }
+@@ -4483,6 +4495,6 @@
+                 String name = song.name != null ? song.name : "未知";
+                 String meta = buildSongMeta(song);
+-                ctx.drawString(font, Component.literal(trim(name, nameMax)), getX() + 30, y + 2, COLOR_TEXT, false);
+-                ctx.drawString(font, Component.literal(trim(meta, metaMax)), getX() + 30, y + 13, COLOR_TEXT_DIM,
++                ctx.text(font, Component.literal(trim(name, nameMax)), getX() + 30, y + 2, COLOR_TEXT, false);
++                ctx.text(font, Component.literal(trim(meta, metaMax)), getX() + 30, y + 13, COLOR_TEXT_DIM,
+                         false);
+             }
+@@ -4500,5 +4512,7 @@
+ 
+         @Override
+-        public boolean mouseClicked(double mouseX, double mouseY, int button) {
++        public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
++            double mouseX = event.x(), mouseY = event.y();
++            int button = CefMouseBridge.logicalButton(event.button());
+             if (!isMouseOver(mouseX, mouseY)) {
+                 return false;
+@@ -4619,9 +4633,9 @@
+ 
+         @Override
+-        protected void renderWidget(GuiGraphics ctx, int mouseX, int mouseY, float delta) {
++        protected void extractWidgetRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
+             ctx.fill(getX() + 1, getY() + 1, getX() + getWidth() - 1, getY() + getHeight() - 1, 0x33000000);
+ 
+             if (playlists.isEmpty()) {
+-                ctx.drawString(font, Component.literal("暂无歌单"), getX() + 8, getY() + 8, COLOR_TEXT_DIM, false);
++                ctx.text(font, Component.literal("暂无歌单"), getX() + 8, getY() + 8, COLOR_TEXT_DIM, false);
+                 return;
+             }
+@@ -4656,6 +4670,6 @@
+                 String meta = trimToPixelWidth("[" + source + "] " + trackCount + " 首" + (current ? "  当前" : ""),
+                         Math.max(10, getWidth() - 12));
+-                ctx.drawString(font, Component.literal(title), getX() + 6, y + 2, COLOR_TEXT, false);
+-                ctx.drawString(font, Component.literal(meta), getX() + 6, y + 13, COLOR_TEXT_DIM, false);
++                ctx.text(font, Component.literal(title), getX() + 6, y + 2, COLOR_TEXT, false);
++                ctx.text(font, Component.literal(meta), getX() + 6, y + 13, COLOR_TEXT_DIM, false);
+             }
+ 
+@@ -4672,5 +4686,7 @@
+ 
+         @Override
+-        public boolean mouseClicked(double mouseX, double mouseY, int button) {
++        public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
++            double mouseX = event.x(), mouseY = event.y();
++            int button = CefMouseBridge.logicalButton(event.button());
+             if (!isMouseOver(mouseX, mouseY)) {
+                 return false;
+--- a/main/com/example/screen/NeteaseQrLoginScreen.java
++++ b/main/com/example/screen/NeteaseQrLoginScreen.java
+@@ -1,4 +1,6 @@
+ package com.example.screen;
+ 
++import net.minecraft.client.renderer.RenderPipelines;
++import net.minecraft.client.input.KeyEvent;
+ import com.example.MiningQwQMod;
+ import com.example.audio.NeteaseAudioSourceConfig;
+@@ -12,5 +14,5 @@
+ import com.example.screen.console.NeteaseQrLoginLayout.Rect;
+ import com.mojang.blaze3d.platform.NativeImage;
+-import org.lwjgl.glfw.GLFW;
++import com.mojang.blaze3d.platform.InputConstants;
+ 
+ import java.io.ByteArrayInputStream;
+@@ -18,8 +20,7 @@
+ import java.util.concurrent.atomic.AtomicBoolean;
+ import net.minecraft.client.Minecraft;
+-import net.minecraft.client.gui.GuiGraphics;
++import net.minecraft.client.gui.GuiGraphicsExtractor;
+ import net.minecraft.client.gui.components.Button;
+ import net.minecraft.client.gui.screens.Screen;
+-import net.minecraft.client.renderer.RenderType;
+ import net.minecraft.client.renderer.texture.DynamicTexture;
+ import net.minecraft.network.chat.Component;
+@@ -148,16 +149,8 @@
+         textureW = image.getWidth();
+         textureH = image.getHeight();
+-        texture = new DynamicTexture(image);
++        texture = new DynamicTexture(() -> "MiningQwQ QR code", image);
+         // 最近邻采样：二维码是像素块，线性过滤会像「高斯糊」
+-        try {
+-            texture.setFilter(false, false);
+-        } catch (Throwable ignored) {
+-        }
+         boundTextureId = QR_TEXTURE_ID;
+         Minecraft.getInstance().getTextureManager().register(boundTextureId, texture);
+-        try {
+-            texture.setFilter(false, false);
+-        } catch (Throwable ignored) {
+-        }
+     }
+ 
+@@ -280,5 +273,5 @@
+         clearTexture();
+         if (minecraft != null) {
+-            minecraft.setScreen(parent);
++            minecraft.gui.setScreen(parent);
+         }
+     }
+@@ -292,10 +285,11 @@
+ 
+     @Override
+-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+-        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
++    public boolean keyPressed(KeyEvent event) {
++        int keyCode = event.key();
++        if (keyCode == InputConstants.KEY_ESCAPE) {
+             onClose();
+             return true;
+         }
+-        return super.keyPressed(keyCode, scanCode, modifiers);
++        return super.keyPressed(event);
+     }
+ 
+@@ -306,15 +300,15 @@
+      */
+     @Override
+-    public void renderBackground(GuiGraphics context, int mouseX, int mouseY, float delta) {
++    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+         context.fill(0, 0, width, height, 0xFF0D1117);
+     }
+ 
+     @Override
+-    protected void renderBlurredBackground() {
++    protected void extractBlurredBackground(GuiGraphicsExtractor context) {
+         // no-op：二维码与说明文字必须保持锐利
+     }
+ 
+     @Override
+-    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
++    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+         // 不调用会 blur 的 renderBackground 链；纯色底 + 面板
+         context.fill(0, 0, width, height, 0xFF0D1117);
+@@ -334,25 +328,21 @@
+ 
+         if (boundTextureId != null && texture != null && textureW > 0 && textureH > 0) {
+-            try {
+-                texture.setFilter(false, false);
+-            } catch (Throwable ignored) {
+-            }
+             // textureWidth/Height = 贴图真实像素；width/height = 屏幕绘制区域
+-            context.blit(RenderType::guiTextured, boundTextureId,
++            context.blit(RenderPipelines.GUI_TEXTURED, boundTextureId,
+                     qr.x(), qr.y(), 0f, 0f, qr.width(), qr.height(), textureW, textureH);
+         } else {
+-            context.drawCenteredString(font, Component.literal("…"),
++            context.centeredText(font, Component.literal("…"),
+                     width / 2, qr.y() + qr.height() / 2 - 4, ConsoleTheme.TEXT_MUTED);
+         }
+ 
+-        context.drawCenteredString(font, Component.literal(statusText),
++        context.centeredText(font, Component.literal(statusText),
+                 width / 2, layout.statusY(), statusColor);
+ 
+-        context.drawCenteredString(font,
++        context.centeredText(font,
+                 Component.literal("成功后自动写入 Cookie 并启用「账号桥接」"),
+                 width / 2, layout.hintY(), ConsoleTheme.TEXT_DIM);
+ 
+         if (success) {
+-            context.drawCenteredString(font,
++            context.centeredText(font,
+                     Component.literal("可以点击返回继续使用"),
+                     width / 2, layout.successY(), ConsoleTheme.ACCENT);
+@@ -362,5 +352,5 @@
+         for (var child : this.children()) {
+             if (child instanceof net.minecraft.client.gui.components.Renderable drawable) {
+-                drawable.render(context, mouseX, mouseY, delta);
++                drawable.extractRenderState(context, mouseX, mouseY, delta);
+             }
+         }
+--- a/main/com/example/screen/NeteaseSourceSettingsScreen.java
++++ b/main/com/example/screen/NeteaseSourceSettingsScreen.java
+@@ -1,12 +1,13 @@
+ package com.example.screen;
+ 
++import net.minecraft.client.input.KeyEvent;
+ import com.example.audio.NeteaseAudioSourceConfig;
+ import com.example.audio.NeteaseSourceMode;
+-import net.minecraft.client.gui.GuiGraphics;
++import net.minecraft.client.gui.GuiGraphicsExtractor;
+ import net.minecraft.client.gui.components.Button;
+ import net.minecraft.client.gui.components.EditBox;
+ import net.minecraft.client.gui.screens.Screen;
+ import net.minecraft.network.chat.Component;
+-import org.lwjgl.glfw.GLFW;
++import com.mojang.blaze3d.platform.InputConstants;
+ 
+ /**
+@@ -133,5 +134,5 @@
+         NeteaseAudioSourceConfig.save(config);
+         if (minecraft != null) {
+-            minecraft.setScreen(new NeteaseQrLoginScreen(this));
++            minecraft.gui.setScreen(new NeteaseQrLoginScreen(this));
+         }
+     }
+@@ -244,20 +245,21 @@
+     public void onClose() {
+         if (minecraft != null) {
+-            minecraft.setScreen(parent);
+-        }
+-    }
+-
+-    @Override
+-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+-        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
++            minecraft.gui.setScreen(parent);
++        }
++    }
++
++    @Override
++    public boolean keyPressed(KeyEvent event) {
++        int keyCode = event.key();
++        if (keyCode == InputConstants.KEY_ESCAPE) {
+             onClose();
+             return true;
+         }
+-        return super.keyPressed(keyCode, scanCode, modifiers);
+-    }
+-
+-    @Override
+-    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
+-        renderBackground(context, mouseX, mouseY, delta);
++        return super.keyPressed(event);
++    }
++
++    @Override
++    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
++        extractBackground(context, mouseX, mouseY, delta);
+ 
+         int panelW = Math.min(440, width - 16);
+--- a/main/com/example/screen/RemoteConsolePickerScreen.java
++++ b/main/com/example/screen/RemoteConsolePickerScreen.java
+@@ -1,9 +1,11 @@
+ package com.example.screen;
+ 
++import com.example.client.CefMouseBridge;
++import net.minecraft.client.input.MouseButtonEvent;
+ import com.example.network.OpenRemoteConsolePacket;
+ import com.example.network.RemoteConsoleListPacket;
+ import java.util.ArrayList;
+ import java.util.List;
+-import net.minecraft.client.gui.GuiGraphics;
++import net.minecraft.client.gui.GuiGraphicsExtractor;
+ import net.minecraft.client.gui.components.AbstractWidget;
+ import net.minecraft.client.gui.components.Button;
+@@ -83,16 +85,16 @@
+     }
+ 
+-    private void drawBase(GuiGraphics context, int mouseX, int mouseY) {
+-        context.fill(0, 0, width, height, 0, COLOR_BACKDROP);
++    private void drawBase(GuiGraphicsExtractor context, int mouseX, int mouseY) {
++        context.fill(0, 0, width, height, COLOR_BACKDROP);
+         context.fillGradient(panelX, panelY, panelX + panelW, panelY + panelH, COLOR_BG, COLOR_BG);
+-        context.renderOutline(panelX, panelY, panelW, panelH, COLOR_BORDER);
++        context.outline(panelX, panelY, panelW, panelH, COLOR_BORDER);
+ 
+         String title = "遥控器 - 选择控制台";
+         int titleX = panelX + Math.max(8, (panelW - font.width(title)) / 2);
+-        context.drawString(font, Component.literal(title), titleX, panelY + 6, COLOR_TEXT, false);
++        context.text(font, Component.literal(title), titleX, panelY + 6, COLOR_TEXT, false);
+ 
+         String countText = "可用控制台: " + consoles.size();
+         int countX = panelX + panelW - font.width(countText) - 10;
+-        context.drawString(font, Component.literal(countText), countX, panelY + 6, COLOR_TEXT_DIM, false);
++        context.text(font, Component.literal(countText), countX, panelY + 6, COLOR_TEXT_DIM, false);
+ 
+         int contentX = panelX + 10;
+@@ -100,12 +102,12 @@
+         int contentW = panelW - 20;
+         int contentH = panelH - 34;
+-        context.fill(contentX, contentY, contentX + contentW, contentY + contentH, 0, COLOR_PANEL);
+-        context.renderOutline(contentX, contentY, contentW, contentH, COLOR_BORDER);
+-
+-        context.fill(listX, listY, listX + listW, listY + listH, 0, COLOR_SECTION);
+-        context.renderOutline(listX, listY, listW, listH, COLOR_BORDER);
++        context.fill(contentX, contentY, contentX + contentW, contentY + contentH, COLOR_PANEL);
++        context.outline(contentX, contentY, contentW, contentH, COLOR_BORDER);
++
++        context.fill(listX, listY, listX + listW, listY + listH, COLOR_SECTION);
++        context.outline(listX, listY, listW, listH, COLOR_BORDER);
+ 
+         if (consoles.isEmpty()) {
+-            context.drawString(font, Component.literal("当前世界没有已加载控制台"), listX + 8, listY + 8, COLOR_WARN, false);
++            context.text(font, Component.literal("当前世界没有已加载控制台"), listX + 8, listY + 8, COLOR_WARN, false);
+             return;
+         }
+@@ -123,9 +125,9 @@
+             if (selected || hovered) {
+                 context.fill(listX + 1, rowY + 1, listX + listW - 1, rowY + ROW_HEIGHT - 1,
+-                        0, selected ? 0xFF2F5E50 : 0xFF2A473D);
++                        selected ? 0xFF2F5E50 : 0xFF2A473D);
+             }
+ 
+-            context.drawString(font, Component.literal(entry.name()), listX + 8, rowY + 6, COLOR_TEXT, false);
+-            context.drawString(font, Component.literal(entry.pos().toShortString()), listX + listW - 94, rowY + 6,
++            context.text(font, Component.literal(entry.name()), listX + 8, rowY + 6, COLOR_TEXT, false);
++            context.text(font, Component.literal(entry.pos().toShortString()), listX + listW - 94, rowY + 6,
+                     COLOR_TEXT_DIM, false);
+         }
+@@ -137,13 +139,13 @@
+             int thumbY = listY + 2 + (barH - thumbH) * scrollOffset / maxScroll;
+             int barX = listX + listW - 4;
+-            context.fill(barX, listY + 2, barX + 2, listY + 2 + barH, 0, 0x66585866);
+-            context.fill(barX, thumbY, barX + 2, thumbY + thumbH, 0, 0xCCACACBA);
++            context.fill(barX, listY + 2, barX + 2, listY + 2 + barH, 0x66585866);
++            context.fill(barX, thumbY, barX + 2, thumbY + thumbH, 0xCCACACBA);
+         }
+ 
+         if (selectedIndex >= 0 && selectedIndex < consoles.size()) {
+-            context.drawString(font, Component.literal("状态: 已选择"), contentX + 8, panelY + panelH - 38, COLOR_ACCENT,
++            context.text(font, Component.literal("状态: 已选择"), contentX + 8, panelY + panelH - 38, COLOR_ACCENT,
+                     false);
+         } else {
+-            context.drawString(font, Component.literal("状态: 未选择"), contentX + 8, panelY + panelH - 38, COLOR_TEXT_DIM,
++            context.text(font, Component.literal("状态: 未选择"), contentX + 8, panelY + panelH - 38, COLOR_TEXT_DIM,
+                     false);
+         }
+@@ -151,5 +153,5 @@
+ 
+     @Override
+-    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
++    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+         drawBase(context, mouseX, mouseY);
+ 
+@@ -157,5 +159,5 @@
+         for (GuiEventListener child : children()) {
+             if (child instanceof AbstractWidget widget) {
+-                widget.render(context, mouseX, mouseY, delta);
++                widget.extractRenderState(context, mouseX, mouseY, delta);
+             }
+         }
+@@ -163,5 +165,7 @@
+ 
+     @Override
+-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
++    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
++        double mouseX = event.x(), mouseY = event.y();
++        int button = CefMouseBridge.logicalButton(event.button());
+         if (button == 0 && mouseX >= listX && mouseX <= listX + listW && mouseY >= listY && mouseY <= listY + listH
+                 && !consoles.isEmpty()) {
+@@ -175,5 +179,5 @@
+         }
+ 
+-        return super.mouseClicked(mouseX, mouseY, button);
++        return super.mouseClicked(event, doubleClick);
+     }
+ 
+--- a/main/com/example/screen/SpeakerScreen.java
++++ b/main/com/example/screen/SpeakerScreen.java
+@@ -7,5 +7,5 @@
+ import com.example.network.SaveSettingsPacket;
+ import com.example.screen.console.ConsoleTheme;
+-import net.minecraft.client.gui.GuiGraphics;
++import net.minecraft.client.gui.GuiGraphicsExtractor;
+ import net.minecraft.client.gui.components.AbstractSliderButton;
+ import net.minecraft.client.gui.components.Button;
+@@ -54,7 +54,5 @@
+ 
+     public SpeakerScreen(SpeakerScreenHandler handler, Inventory inventory, Component title) {
+-        super(handler, inventory, title);
+-        this.imageWidth = GUI_WIDTH;
+-        this.imageHeight = GUI_HEIGHT;
++        super(handler, inventory, title, GUI_WIDTH, GUI_HEIGHT);
+ 
+         if (handler.hasSpeaker()) {
+@@ -90,6 +88,4 @@
+         int minGuiHeight = lineArray ? 222 : 198;
+         int guiH = Math.max(minGuiHeight, Math.min(targetGuiHeight, height - 8));
+-        this.imageWidth = guiW;
+-        this.imageHeight = guiH;
+ 
+         int left = (width - guiW) / 2;
+@@ -204,6 +200,5 @@
+     }
+ 
+-    @Override
+-    protected void renderBg(GuiGraphics ctx, float delta, int mouseX, int mouseY) {
++    private void renderBg(GuiGraphicsExtractor ctx, float delta, int mouseX, int mouseY) {
+         int guiW = Math.max(228, Math.min(GUI_WIDTH, width - 8));
+         SpeakerType type = menu.getSpeakerType();
+@@ -223,9 +218,9 @@
+         // 顶部类型区
+         ctx.fill(left + 8, top + 8, left + guiW - 8, top + 58, COLOR_PANEL);
+-        ctx.renderOutline(left + 8, top + 8, guiW - 16, 50, typeColor);
++        ctx.outline(left + 8, top + 8, guiW - 16, 50, typeColor);
+ 
+         String title = getTypeIcon(type) + " " + type.getDisplayName() + " 音响";
+-        ctx.drawString(font, Component.literal(title), left + 14, top + 13, COLOR_TEXT, false);
+-        ctx.drawString(font,
++        ctx.text(font, Component.literal(title), left + 14, top + 13, COLOR_TEXT, false);
++        ctx.text(font,
+                 Component.literal(ellipsize(type.getDescription(), guiW - 120)),
+                 left + 14, top + 26, COLOR_TEXT_DIM, false);
+@@ -233,5 +228,5 @@
+         String connectedText = menu.isAutoConnected() ? "已连接" : "未连接";
+         int connectedColor = menu.isAutoConnected() ? COLOR_OK : 0xFFF59E0B;
+-        ctx.drawString(font, Component.literal("状态: " + connectedText), left + guiW - 86, top + 13,
++        ctx.text(font, Component.literal("状态: " + connectedText), left + guiW - 86, top + 13,
+                 connectedColor, false);
+ 
+@@ -240,5 +235,5 @@
+             consoleText = "控制台: " + menu.getSpeaker().getConsolePos().toShortString();
+         }
+-        ctx.drawString(font, Component.literal(ellipsize(consoleText, guiW - 28)),
++        ctx.text(font, Component.literal(ellipsize(consoleText, guiW - 28)),
+                 left + 14, top + 40, COLOR_TEXT_DIM, false);
+ 
+@@ -250,19 +245,19 @@
+ 
+         // 参数区
+-        ctx.fill(left + 8, top + 58, left + guiW - 8, panelBottom, 0, COLOR_PANEL_ALT);
+-        ctx.renderOutline(left + 8, top + 58, guiW - 16, panelHeight, COLOR_BORDER);
++        ctx.fill(left + 8, top + 58, left + guiW - 8, panelBottom, COLOR_PANEL_ALT);
++        ctx.outline(left + 8, top + 58, guiW - 16, panelHeight, COLOR_BORDER);
+ 
+         // 实时反馈区
+-        ctx.fill(left + 8, feedbackTop, left + guiW - 8, feedbackBottom, 0, COLOR_PANEL);
+-        ctx.renderOutline(left + 8, feedbackTop, guiW - 16, 16, COLOR_BORDER);
++        ctx.fill(left + 8, feedbackTop, left + guiW - 8, feedbackBottom, COLOR_PANEL);
++        ctx.outline(left + 8, feedbackTop, guiW - 16, 16, COLOR_BORDER);
+ 
+         drawRealtimeFeedback(ctx, left + 12, feedbackTextY, guiW - 24);
+ 
+         if (statusTicks > 0) {
+-            ctx.drawString(font, Component.literal(statusText), left + 100, top + guiH - 36, COLOR_OK, false);
+-        }
+-    }
+-
+-    private void drawRealtimeFeedback(GuiGraphics ctx, int x, int y, int width) {
++            ctx.text(font, Component.literal(statusText), left + 100, top + guiH - 36, COLOR_OK, false);
++        }
++    }
++
++    private void drawRealtimeFeedback(GuiGraphicsExtractor ctx, int x, int y, int width) {
+         int barW = Math.max(24, Math.min(38, width / 6));
+         int gap = 8;
+@@ -274,21 +269,21 @@
+ 
+         String profileHint = getProfileHint(currentProfile);
+-        ctx.drawString(font, Component.literal(profileHint + " · " + getChannelModeLabel(currentChannelMode)),
++        ctx.text(font, Component.literal(profileHint + " · " + getChannelModeLabel(currentChannelMode)),
+                 x + (barW + gap) * infoOffset + 2, y, COLOR_TEXT, false);
+     }
+ 
+-    private void drawMiniBar(GuiGraphics ctx, int x, int y, int width, float value, int color, String label) {
++    private void drawMiniBar(GuiGraphicsExtractor ctx, int x, int y, int width, float value, int color, String label) {
+         int h = 9;
+         int fill = (int) (Math.max(0.0f, Math.min(1.0f, value)) * width);
+-        ctx.fill(x, y, x + width, y + h, 0, 0xFF3F3F46);
+-        ctx.fill(x, y, x + fill, y + h, 0, color);
+-        ctx.renderOutline(x, y, width, h, COLOR_BORDER);
+-        ctx.drawString(font, Component.literal(label), x - 8, y + 1, COLOR_TEXT_DIM, false);
++        ctx.fill(x, y, x + width, y + h, 0xFF3F3F46);
++        ctx.fill(x, y, x + fill, y + h, color);
++        ctx.outline(x, y, width, h, COLOR_BORDER);
++        ctx.text(font, Component.literal(label), x - 8, y + 1, COLOR_TEXT_DIM, false);
+     }
+ 
+     @Override
+-    public void render(GuiGraphics ctx, int mouseX, int mouseY, float delta) {
++    public void extractRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
+         renderBg(ctx, delta, mouseX, mouseY);
+-        super.render(ctx, mouseX, mouseY, delta);
++        super.extractRenderState(ctx, mouseX, mouseY, delta);
+     }
+ 
+--- a/main/com/example/screen/StagePreviewScreen.java
++++ b/main/com/example/screen/StagePreviewScreen.java
+@@ -1,28 +1,23 @@
+ package com.example.screen;
+ 
++import org.lwjgl.sdl.SDLKeyboard;
++import com.example.client.CefMouseBridge;
++import net.minecraft.client.input.CharacterEvent;
++import net.minecraft.client.input.MouseButtonEvent;
++import net.minecraft.client.input.KeyEvent;
+ import de.keksuccino.rinku.RinkuBrowser;
+ import com.example.MiningQwQMod;
+ import com.example.audio.StageCefAudioBridge;
+-import com.example.client.CefInputMapper;
+-import com.example.client.CefMouseBridge;
+ import com.example.client.LiveWebUrlSync;
+ import com.example.client.StageBrowserHub;
+ import com.example.screen.console.ConsoleTheme;
+-import com.mojang.blaze3d.systems.RenderSystem;
+-import com.mojang.blaze3d.vertex.BufferBuilder;
+-import com.mojang.blaze3d.vertex.BufferUploader;
+-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+-import com.mojang.blaze3d.vertex.Tesselator;
+-import com.mojang.blaze3d.vertex.VertexFormat;
+-import org.lwjgl.glfw.GLFW;
+-import org.lwjgl.opengl.GL11;
++import com.mojang.blaze3d.platform.InputConstants;
+ 
+ import java.util.function.Consumer;
+ import net.minecraft.client.Minecraft;
+-import net.minecraft.client.gui.GuiGraphics;
++import net.minecraft.client.gui.GuiGraphicsExtractor;
+ import net.minecraft.client.gui.components.Button;
+ import net.minecraft.client.gui.components.EditBox;
+ import net.minecraft.client.gui.screens.Screen;
+-import net.minecraft.client.renderer.CoreShaders;
+ import net.minecraft.network.chat.Component;
+ 
+@@ -302,20 +297,20 @@
+ 
+     @Override
+-    public void resize(Minecraft client, int width, int height) {
+-        super.resize(client, width, height);
++    public void resize(int width, int height) {
++        super.resize(width, height);
+         recomputeViewRect();
+     }
+ 
+     @Override
+-    public void renderBackground(GuiGraphics context, int mouseX, int mouseY, float delta) {
++    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+         context.fill(0, 0, width, height, 0xFF0D1117);
+     }
+ 
+     @Override
+-    protected void renderBlurredBackground() {
+-    }
+-
+-    @Override
+-    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
++    protected void extractBlurredBackground(GuiGraphicsExtractor context) {
++    }
++
++    @Override
++    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+         context.fill(0, 0, width, height, 0xFF0D1117);
+         context.fill(0, 0, width, BAR_H, ConsoleTheme.BG);
+@@ -327,39 +322,16 @@
+         syncPixelSize();
+         recomputeViewRect();
+-        context.flush();
+ 
+         if (browser != null) {
+             try {
+-                int tex = browser.getRenderer() != null ? browser.getRenderer().getTextureID() : 0;
+-                if (tex > 0) {
++                var texture = browser.getTextureIdentifier();
++                if (texture != null && browser.isTextureReady()) {
+                     // 必须用实时 CEF 贴图：音画补偿只作用于世界巨幕，操控画面不能高延迟
+                     status = "远程 " + browserPixelW + "×" + browserPixelH
+                             + " · 实时操控 · 巨幕可延迟对齐音箱 · Esc 返回";
+-                    RenderSystem.disableDepthTest();
+-                    RenderSystem.enableBlend();
+-                    RenderSystem.defaultBlendFunc();
+-                    RenderSystem.setShader(CoreShaders.POSITION_TEX_COLOR);
+-                    RenderSystem.setShaderTexture(0, tex);
+-                    try {
+-                        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+-                        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+-                    } catch (Throwable ignored) {
+-                    }
+-                    RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+-                    var matrix = context.pose().last().pose();
+-                    BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS,
+-                            DefaultVertexFormat.POSITION_TEX_COLOR);
+-                    // 16:9 画布按比例放进内容区 → 桌面站完整可见（含右上角），不横向拉伸
+-                    float x0 = contentX0, y0 = contentY0, x1 = contentX1, y1 = contentY1;
+-                    buffer.addVertex(matrix, x0, y1, 0).setUv(0, 1).setColor(255, 255, 255, 255);
+-                    buffer.addVertex(matrix, x1, y1, 0).setUv(1, 1).setColor(255, 255, 255, 255);
+-                    buffer.addVertex(matrix, x1, y0, 0).setUv(1, 0).setColor(255, 255, 255, 255);
+-                    buffer.addVertex(matrix, x0, y0, 0).setUv(0, 0).setColor(255, 255, 255, 255);
+-                    BufferUploader.drawWithShader(buffer.buildOrThrow());
+-                    RenderSystem.disableBlend();
+-                    RenderSystem.enableDepthTest();
++                    context.blit(texture, contentX0, contentY0, contentX1, contentY1, 0f, 1f, 0f, 1f);
+                 } else {
+                     status = "页面加载中…";
+-                    context.drawCenteredString(font, Component.literal("页面加载中…"),
++                    context.centeredText(font, Component.literal("页面加载中…"),
+                             width / 2, height / 2, ConsoleTheme.WARN);
+                 }
+@@ -369,13 +341,13 @@
+             }
+         } else {
+-            context.drawCenteredString(font, Component.literal(status),
++            context.centeredText(font, Component.literal(status),
+                     width / 2, height / 2, ConsoleTheme.ERROR);
+         }
+ 
+-        context.drawString(font, Component.literal(status), PAD, height - 14, ConsoleTheme.TEXT_DIM, false);
++        context.text(font, Component.literal(status), PAD, height - 14, ConsoleTheme.TEXT_DIM, false);
+ 
+         for (var child : this.children()) {
+             if (child instanceof net.minecraft.client.gui.components.Renderable drawable) {
+-                drawable.render(context, mouseX, mouseY, delta);
++                drawable.extractRenderState(context, mouseX, mouseY, delta);
+             }
+         }
+@@ -411,17 +383,4 @@
+     }
+ 
+-    private int mapModifiers(int modifiers) {
+-        int m = 0;
+-        if ((modifiers & 0x1) != 0) {
+-            m |= 0x1; // shift
+-        }
+-        if ((modifiers & 0x2) != 0) {
+-            m |= 0x2; // ctrl
+-        }
+-        if ((modifiers & 0x4) != 0) {
+-            m |= 0x4; // alt
+-        }
+-        return m;
+-    }
+ 
+     /**
+@@ -474,9 +433,10 @@
+ 
+     @Override
+-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
++    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
++        double mouseX = event.x(), mouseY = event.y();
++        int button = CefMouseBridge.logicalButton(event.button());
+         ensureBrowserRef();
+         // 画面区优先：按下只 press，松开再 release（真实时序）
+-        // button 保持 MC/GLFW 编号（0左 1右 2中），由 CefMouseBridge 做 AWT 映射
+-        if (browser != null && inView(mouseX, mouseY)) {
++        if (button >= 0 && !mouseDown && browser != null && inView(mouseX, mouseY)) {
+             try {
+                 int[] p = mapToBrowserPixel(mouseX, mouseY);
+@@ -504,10 +464,12 @@
+             }
+         }
+-        return super.mouseClicked(mouseX, mouseY, button);
+-    }
+-
+-    @Override
+-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+-        if (mouseDown) {
++        return super.mouseClicked(event, doubleClick);
++    }
++
++    @Override
++    public boolean mouseReleased(MouseButtonEvent event) {
++        double mouseX = event.x(), mouseY = event.y();
++        int button = CefMouseBridge.logicalButton(event.button());
++        if (mouseDown && button == mouseButton) {
+             ensureBrowserRef();
+             if (browser != null) {
+@@ -536,5 +498,5 @@
+             return true;
+         }
+-        return super.mouseReleased(mouseX, mouseY, button);
++        return super.mouseReleased(event);
+     }
+ 
+@@ -553,7 +515,9 @@
+ 
+     @Override
+-    public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
+-        ensureBrowserRef();
+-        if (browser != null && mouseDown) {
++    public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
++        double mouseX = event.x(), mouseY = event.y();
++        int button = CefMouseBridge.logicalButton(event.button());
++        ensureBrowserRef();
++        if (browser != null && mouseDown && button == mouseButton) {
+             try {
+                 // 拖出内容区仍跟踪最后映射点（钳在内容区边界）
+@@ -566,5 +530,5 @@
+             }
+         }
+-        return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
++        return super.mouseDragged(event, deltaX, deltaY);
+     }
+ 
+@@ -606,7 +570,8 @@
+ 
+     @Override
+-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
++    public boolean keyPressed(KeyEvent event) {
++        int keyCode = event.key();
+         // Esc：只关 GUI，绝不进页面
+-        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
++        if (keyCode == InputConstants.KEY_ESCAPE) {
+             onClose();
+             return true;
+@@ -614,9 +579,9 @@
+ 
+         if (urlField != null && urlField.isFocused()) {
+-            if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
++            if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) {
+                 navigate(urlField.getValue());
+                 return true;
+             }
+-            if (getFocused() != null && getFocused().keyPressed(keyCode, scanCode, modifiers)) {
++            if (getFocused() != null && getFocused().keyPressed(event)) {
+                 return true;
+             }
+@@ -624,5 +589,5 @@
+ 
+         // 吞掉物品栏键，防止误关
+-        if (minecraft != null && minecraft.options.keyInventory.matches(keyCode, scanCode)) {
++        if (minecraft != null && minecraft.options.keyInventory.matches(event)) {
+             return true;
+         }
+@@ -635,14 +600,5 @@
+                 liveUrlSync.arm(System.currentTimeMillis());
+                 focusBrowser();
+-                int mods = mapModifiers(modifiers);
+-                int vk = CefInputMapper.glfwToWindowsVk(keyCode);
+-                if (vk != 0) {
+-                    browser.sendKeyPress(vk, scanCode, mods);
+-                }
+-                // 空格：CEF 需要 char 事件才能被部分视频站识别为暂停；只 Typed 一次，不再 JS
+-                if (keyCode == GLFW.GLFW_KEY_SPACE) {
+-                    browser.sendKeyTyped(' ', mods);
+-                }
+-                MiningQwQMod.LOGGER.debug("[StageRemote] keyPress vk={} glfw={}", vk, keyCode);
++                browser.sendKeyPress(event);
+                 return true;
+             } catch (Throwable t) {
+@@ -650,47 +606,44 @@
+             }
+         }
+-        return super.keyPressed(keyCode, scanCode, modifiers);
+-    }
+-
+-    @Override
+-    public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
+-        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
++        return super.keyPressed(event);
++    }
++
++    @Override
++    public boolean keyReleased(KeyEvent event) {
++        int keyCode = event.key();
++        if (keyCode == InputConstants.KEY_ESCAPE) {
+             return true;
+         }
+         if (urlField != null && urlField.isFocused()) {
+-            return super.keyReleased(keyCode, scanCode, modifiers);
++            return super.keyReleased(event);
+         }
+         ensureBrowserRef();
+         if (browser != null) {
+             try {
+-                int mods = mapModifiers(modifiers);
+-                int vk = CefInputMapper.glfwToWindowsVk(keyCode);
+-                if (vk != 0) {
+-                    browser.sendKeyRelease(vk, scanCode, mods);
+-                }
++                browser.sendKeyRelease(event);
+                 return true;
+             } catch (Throwable ignored) {
+             }
+         }
+-        return super.keyReleased(keyCode, scanCode, modifiers);
+-    }
+-
+-    @Override
+-    public boolean charTyped(char chr, int modifiers) {
++        return super.keyReleased(event);
++    }
++
++    @Override
++    public boolean charTyped(CharacterEvent event) {
+         if (urlField != null && urlField.isFocused()) {
+-            return super.charTyped(chr, modifiers);
+-        }
+-        ensureBrowserRef();
+-        if (browser != null && chr >= 32) {
++            return super.charTyped(event);
++        }
++        ensureBrowserRef();
++        if (browser != null) {
+             try {
+                 StageCefAudioBridge.get().recordUserGesture();
+                 liveUrlSync.arm(System.currentTimeMillis());
+                 focusBrowser();
+-                browser.sendKeyTyped(chr, mapModifiers(modifiers));
+-                return true;
++                int modifiers = SDLKeyboard.SDL_GetModState();
++                return StageTextInput.forward(event, modifiers, browser::sendKeyTyped);
+             } catch (Throwable ignored) {
+             }
+         }
+-        return super.charTyped(chr, modifiers);
++        return super.charTyped(event);
+     }
+ 
+@@ -751,5 +704,5 @@
+         browser = null;
+         if (minecraft != null) {
+-            minecraft.setScreen(parent);
++            minecraft.gui.setScreen(parent);
+             // 若回到游戏（无 GUI），立刻重新抓鼠
+             if (parent == null) {
+@@ -774,5 +727,5 @@
+         try {
+             Minecraft mc = Minecraft.getInstance();
+-            if (mc != null && mc.screen == null && mc.mouseHandler != null) {
++            if (mc != null && mc.gui.screen() == null && mc.mouseHandler != null) {
+                 mc.mouseHandler.grabMouse();
+             }
+--- a/main/com/example/screen/WebDesktopScreen.java
++++ b/main/com/example/screen/WebDesktopScreen.java
+@@ -1,6 +1,7 @@
+ package com.example.screen;
+ 
++import net.minecraft.client.input.KeyEvent;
+ import com.example.util.LoadedWorldAccess;
+-import net.minecraft.client.gui.GuiGraphics;
++import net.minecraft.client.gui.GuiGraphicsExtractor;
+ import net.minecraft.client.gui.components.Button;
+ import net.minecraft.client.gui.components.EditBox;
+@@ -10,5 +11,5 @@
+ import com.example.network.SetWebScreenUrlPacket;
+ import com.example.screen.console.ConsoleTheme;
+-import org.lwjgl.glfw.GLFW;
++import com.mojang.blaze3d.platform.InputConstants;
+ 
+ /**
+@@ -107,14 +108,15 @@
+ 
+     @Override
+-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+-        if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
++    public boolean keyPressed(KeyEvent event) {
++        int keyCode = event.key();
++        if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) {
+             submitUrl(urlField != null ? urlField.getValue() : "", "已发送加载请求");
+             return true;
+         }
+-        return super.keyPressed(keyCode, scanCode, modifiers);
++        return super.keyPressed(event);
+     }
+ 
+     @Override
+-    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
++    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+         ConsoleTheme.fillScrim(context, width, height);
+ 
+@@ -126,17 +128,17 @@
+         ConsoleTheme.window(context, panelX, panelY, panelWidth, panelHeight);
+ 
+-        context.drawCenteredString(font, title, width / 2, panelY + 8, ConsoleTheme.TEXT);
++        context.centeredText(font, title, width / 2, panelY + 8, ConsoleTheme.TEXT);
+         String cluster = clusterW + "×" + clusterH + "  @ ["
+                 + targetOriginPos.getX() + "," + targetOriginPos.getY() + "," + targetOriginPos.getZ() + "]";
+-        context.drawString(font, Component.literal(cluster), panelX + 12, panelY + 24, ConsoleTheme.TEXT_DIM, false);
++        context.text(font, Component.literal(cluster), panelX + 12, panelY + 24, ConsoleTheme.TEXT_DIM, false);
+ 
+-        context.drawString(font, Component.literal("状态: " + statusLine),
++        context.text(font, Component.literal("状态: " + statusLine),
+                 panelX + 12, panelY + 118, ConsoleTheme.ACCENT, false);
+-        context.drawString(font, Component.literal("主路径：音乐控制台 → 舞台页 → 推送到巨幕"),
++        context.text(font, Component.literal("主路径：音乐控制台 → 舞台页 → 推送到巨幕"),
+                 panelX + 12, panelY + 132, ConsoleTheme.TEXT_MUTED, false);
+-        context.drawString(font, Component.literal("潜行+右键：网页交互（需 CONCERT 模式）"),
++        context.text(font, Component.literal("潜行+右键：网页交互（需 CONCERT 模式）"),
+                 panelX + 12, panelY + 144, ConsoleTheme.TEXT_MUTED, false);
+ 
+-        super.render(context, mouseX, mouseY, delta);
++        super.extractRenderState(context, mouseX, mouseY, delta);
+     }
+ 
+@@ -144,5 +146,5 @@
+     public void onClose() {
+         if (minecraft != null) {
+-            minecraft.setScreen(parent);
++            minecraft.gui.setScreen(parent);
+         } else {
+             super.onClose();
+--- a/main/com/example/screen/console/ConsoleTheme.java
++++ b/main/com/example/screen/console/ConsoleTheme.java
+@@ -2,5 +2,5 @@
+ 
+ import net.minecraft.client.gui.Font;
+-import net.minecraft.client.gui.GuiGraphics;
++import net.minecraft.client.gui.GuiGraphicsExtractor;
+ import net.minecraft.network.chat.Component;
+ 
+@@ -47,28 +47,28 @@
+     public static final int ROW_SELECTED = 0x444A9EFF;
+ 
+-    public static void fillScrim(GuiGraphics ctx, int width, int height) {
++    public static void fillScrim(GuiGraphicsExtractor ctx, int width, int height) {
+         ctx.fill(0, 0, width, height, SCRIM);
+     }
+ 
+-    public static void panel(GuiGraphics ctx, int x, int y, int w, int h) {
++    public static void panel(GuiGraphicsExtractor ctx, int x, int y, int w, int h) {
+         ctx.fill(x, y, x + w, y + h, PANEL);
+-        ctx.renderOutline(x, y, w, h, BORDER);
++        ctx.outline(x, y, w, h, BORDER);
+     }
+ 
+-    public static void window(GuiGraphics ctx, int x, int y, int w, int h) {
++    public static void window(GuiGraphicsExtractor ctx, int x, int y, int w, int h) {
+         ctx.fill(x, y, x + w, y + h, BG);
+-        ctx.renderOutline(x, y, w, h, BORDER);
++        ctx.outline(x, y, w, h, BORDER);
+         // 顶栏强调线
+         ctx.fill(x, y, x + w, y + 2, CYAN_FILL);
+     }
+ 
+-    public static void label(GuiGraphics ctx, Font tr, String text, int x, int y, int color) {
+-        ctx.drawString(tr, Component.literal(text), x, y, color, false);
++    public static void label(GuiGraphicsExtractor ctx, Font tr, String text, int x, int y, int color) {
++        ctx.text(tr, Component.literal(text), x, y, color, false);
+     }
+ 
+-    public static void badge(GuiGraphics ctx, Font tr, String text, int x, int y, int bg, int fg) {
++    public static void badge(GuiGraphicsExtractor ctx, Font tr, String text, int x, int y, int bg, int fg) {
+         int tw = tr.width(text);
+         ctx.fill(x, y, x + tw + 10, y + 12, bg);
+-        ctx.drawString(tr, Component.literal(text), x + 5, y + 2, fg, false);
++        ctx.text(tr, Component.literal(text), x + 5, y + 2, fg, false);
+     }
+ }

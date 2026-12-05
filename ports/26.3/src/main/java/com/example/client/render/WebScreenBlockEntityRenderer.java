@@ -1,0 +1,74 @@
+package com.example.client.render;
+
+import com.example.block.WebScreenBlock;
+import com.example.block.WebScreenBlockEntity;
+import com.example.block.WebScreenProjection;
+import com.example.client.ClientPerformanceConfig;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
+import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
+import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.Vec3;
+
+/** Each tile submits an opaque, depth-tested face at the physical position of its display. */
+public final class WebScreenBlockEntityRenderer implements BlockEntityRenderer<WebScreenBlockEntity, WebScreenBlockEntityRenderer.State> {
+    private static final float Z = -.501f;
+
+    public static final class State extends BlockEntityRenderState {
+        Direction facing;
+        Identifier texture;
+        float[] uv;
+    }
+
+    public WebScreenBlockEntityRenderer(BlockEntityRendererProvider.Context context) {}
+    @Override public State createRenderState() { return new State(); }
+
+    @Override public void extractRenderState(WebScreenBlockEntity tile, State state, float partialTick, Vec3 eye,
+                                              ModelFeatureRenderer.CrumblingOverlay crumbling) {
+        BlockEntityRenderer.super.extractRenderState(tile, state, partialTick, eye, crumbling);
+        state.facing = tile.getBlockState().getValueOrElse(WebScreenBlock.FACING, Direction.NORTH);
+        state.texture = FieldSurfaces.WHITE;
+        state.uv = null;
+        var origin = tile.resolveClientOriginEntity();
+        if (origin == null || origin.getUrl().isEmpty()) return;
+        var browser = origin.getClientBrowser();
+        if (browser == null || tile == origin) browser = origin.getOrCreateBrowser();
+        var display = origin.getClientDisplayState();
+        if (browser == null || display == WebScreenBlockEntity.ClientDisplayState.EMPTY
+                || display == WebScreenBlockEntity.ClientDisplayState.CREATING
+                || display == WebScreenBlockEntity.ClientDisplayState.FAILED
+                || browser.getRenderer() == null || !browser.getRenderer().isTextureReady()) return;
+        int width = Math.max(1, origin.getClusterW()), height = Math.max(1, origin.getClusterH());
+        state.uv = WebScreenProjection.coverCroppedCellUv(width, height, Math.clamp(tile.getCellX(), 0, width - 1),
+                Math.clamp(tile.getCellY(), 0, height - 1),
+                origin.getBrowserPixelWidth() / (float) Math.max(1, origin.getBrowserPixelHeight()), origin.getClientVideoCrop());
+        state.texture = StagePresentationDelay.get().resolveWorldDisplayTexture(browser.getRenderer().getTextureIdentifier());
+    }
+
+    @Override public void submit(State state, PoseStack matrices, SubmitNodeCollector collector, CameraRenderState camera) {
+        matrices.pushPose();
+        matrices.translate(.5f, .5f, .5f);
+        matrices.rotateDegrees(Axis.YP, 180 - state.facing.toYRot());
+        float[] uv = state.uv;
+        int tint = uv == null ? 0xff10141e : 0xffffffff;
+        collector.submitCustomGeometry(matrices, RenderTypes.beaconBeam(state.texture, false), (pose, buffer) -> {
+            float left = uv == null ? 0 : uv[0], right = uv == null ? 1 : uv[1];
+            float bottom = uv == null ? 0 : uv[2], top = uv == null ? 1 : uv[3];
+            buffer.addVertex(pose, .5f, -.5f, Z).setColor(tint).setUv(left, bottom).setLight(LightCoordsUtil.FULL_BRIGHT);
+            buffer.addVertex(pose, -.5f, -.5f, Z).setColor(tint).setUv(right, bottom).setLight(LightCoordsUtil.FULL_BRIGHT);
+            buffer.addVertex(pose, -.5f, .5f, Z).setColor(tint).setUv(right, top).setLight(LightCoordsUtil.FULL_BRIGHT);
+            buffer.addVertex(pose, .5f, .5f, Z).setColor(tint).setUv(left, top).setLight(LightCoordsUtil.FULL_BRIGHT);
+        });
+        matrices.popPose();
+    }
+
+    @Override public int getViewDistance() { return ClientPerformanceConfig.mode().webScreenRenderDistance(); }
+}

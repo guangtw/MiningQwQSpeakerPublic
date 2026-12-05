@@ -1,0 +1,48 @@
+--- a/test/com/example/client/LiveWebUrlSyncInvariantTest.java
++++ b/test/com/example/client/LiveWebUrlSyncInvariantTest.java
+@@ -33,3 +33,3 @@
+         String source = Files.readString(WEB_SCREEN);
+-        String interaction = methodBody(source, "public void clientHandleUseHit(Vec3d hitPos, InteractionKind kind)");
++        String interaction = methodBody(source, "public void clientHandleUseHit(Vec3 hitPos, InteractionKind kind)");
+         String lifecycle = methodBody(source, "public RinkuBrowser getOrCreateBrowser()");
+@@ -39,3 +39,3 @@
+         assertTrue(lifecycle.contains("reportLiveNavigationIfNeeded(live)"));
+-        assertTrue(report.contains("SetWebScreenUrlPacket.send(pos, candidate)"));
++        assertTrue(report.contains("SetWebScreenUrlPacket.send(worldPosition, candidate)"));
+     }
+--- a/test/com/example/audio/MultiplayerPlaybackRecoveryInvariantTest.java
++++ b/test/com/example/audio/MultiplayerPlaybackRecoveryInvariantTest.java
+@@ -23,3 +23,3 @@
+         String method = methodBody(source,
+-                "public void syncPlaybackToPlayer(ServerPlayerEntity player)");
++                "public void syncPlaybackToPlayer(ServerPlayer player)");
+ 
+@@ -33,3 +33,3 @@
+         String method = methodBody(source,
+-                "public static void onPlayerJoined(ServerPlayerEntity player)");
++                "public static void onPlayerJoined(ServerPlayer player)");
+ 
+--- a/test/com/example/client/StageLyricsMultiplayerTest.java
++++ b/test/com/example/client/StageLyricsMultiplayerTest.java
+@@ -74,3 +74,3 @@
+                 "src/main/java/com/example/block/MusicConsoleBlockEntity.java"), StandardCharsets.UTF_8);
+-        String join = methodBody(console, "public void syncPlaybackToPlayer(ServerPlayerEntity player)");
++        String join = methodBody(console, "public void syncPlaybackToPlayer(ServerPlayer player)");
+         assertTrue("late join must receive the current lyrics page, not only speaker audio",
+--- a/test/com/example/audio/ConcertAudioManagerWorldAccessSafetyTest.java
++++ b/test/com/example/audio/ConcertAudioManagerWorldAccessSafetyTest.java
+@@ -48,5 +48,5 @@
+         assertTrue("BlockPos alone is ambiguous across dimensions",
+-                source.contains("Map<RegistryKey<World>, Set<BlockPos>> activeConsoles"));
++                source.contains("Map<ResourceKey<Level>, Set<BlockPos>> activeConsoles"));
+         assertTrue("BlockPos alone is ambiguous across dimensions",
+-                source.contains("Map<RegistryKey<World>, Set<BlockPos>> registeredSpeakers"));
++                source.contains("Map<ResourceKey<Level>, Set<BlockPos>> registeredSpeakers"));
+     }
+--- a/test/com/example/audio/soundfield/SoundfieldWorldThreadSafetyTest.java
++++ b/test/com/example/audio/soundfield/SoundfieldWorldThreadSafetyTest.java
+@@ -26,3 +26,3 @@
+         assertTrue("defense-in-depth must reject accidental off-thread calls",
+-                run.contains("!client.isOnThread()"));
++                run.contains("!client.isSameThread()"));
+     }

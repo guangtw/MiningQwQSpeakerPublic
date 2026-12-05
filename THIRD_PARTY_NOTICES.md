@@ -17,6 +17,8 @@
 
 ## 参考关系
 
+Minecraft 26.3 构建使用 Rinku 3.0.5、其固定的 JCEF 源码与内嵌的 MixinExtras 0.5.4。音源所需的 Apache HttpClient 4.5.14、HttpCore 4.4.16、Commons Logging 1.2 以独立嵌套 JAR 随包提供，各自保留 Apache-2.0 许可和相关声明。26.3 公开发行 ZIP 的完整源码地址、Rinku 和 JCEF 的 Git 提交及 SHA-256 见 [26.3 源码清单](scripts/release/upstream-sources-26.3.json)。
+
 - 网易协议和音质策略曾参考 [Mineradio Bridge](https://addons.mozilla.org/en-US/firefox/addon/mineradio-bridge/) 与 [NeteaseCloudMusicApi](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced/blob/main/LICENSE)。Bridge 作者发布的 1.4.2 标记为 MIT。旧 1.3.1 ZIP 的许可依据详见来源审计。此项目独立于两者。
 - 舞台歌词的旧稿曾参考 [Mineradio 桌面版](https://github.com/oirge/Mineradio/blob/v1.3.1/LICENSE)。发行树使用后续独立实现的歌词解析及页面。
 - 巨幕设计曾查阅 [WebDisplays](https://github.com/Montoyo/WebDisplays)。早期世界贴图适配参考了 [WaterFrames](https://github.com/SrRapero720/waterframes/) 的渲染方式。当前渲染层直接使用 Minecraft 的缓冲与渲染阶段，引用的是 Rinku 浏览器纹理。

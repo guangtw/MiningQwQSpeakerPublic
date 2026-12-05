@@ -1,0 +1,466 @@
+--- a/main/com/example/network/AddSongPacket.java
++++ b/main/com/example/network/AddSongPacket.java
+@@ -85,5 +85,5 @@
+             context.server().execute(() -> {
+                 LOGGER.info("[AddSongPacket] 服务器收到歌曲添加请求，位置: " + packet.consolePos());
+-                var world = context.player().serverLevel();
++                var world = context.player().level();
+                 var blockEntity = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
+                 if (blockEntity instanceof MusicConsoleBlockEntity console) {
+@@ -141,5 +141,5 @@
+         }
+         var client = net.minecraft.client.Minecraft.getInstance();
+-        if (client.screen instanceof com.example.screen.MusicConsoleScreen screen) {
++        if (client.gui.screen() instanceof com.example.screen.MusicConsoleScreen screen) {
+             BlockPos pos = screen.getMenu().getConsolePos();
+             send(pos, song);
+--- a/main/com/example/network/ConsoleControlPacket.java
++++ b/main/com/example/network/ConsoleControlPacket.java
+@@ -82,5 +82,5 @@
+         ServerPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) -> {
+             context.server().execute(() -> {
+-                var world = context.player().serverLevel();
++                var world = context.player().level();
+                 var be = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
+                 if (!(be instanceof MusicConsoleBlockEntity console)) {
+--- a/main/com/example/network/ConsoleQueueCommandPacket.java
++++ b/main/com/example/network/ConsoleQueueCommandPacket.java
+@@ -98,5 +98,5 @@
+         ServerPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) ->
+                 context.server().execute(() -> {
+-                    var world = context.player().serverLevel();
++                    var world = context.player().level();
+                     var blockEntity = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
+                     if (!(blockEntity instanceof MusicConsoleBlockEntity console)
+--- a/main/com/example/network/ConsoleQueueStatePacket.java
++++ b/main/com/example/network/ConsoleQueueStatePacket.java
+@@ -84,5 +84,5 @@
+         }
+         ConsoleQueueStatePacket packet = fromConsole(console);
+-        for (ServerPlayer player : net.fabricmc.fabric.api.networking.v1.PlayerLookup.world(
++        for (ServerPlayer player : net.fabricmc.fabric.api.networking.v1.PlayerLookup.level(
+                 (net.minecraft.server.level.ServerLevel) console.getLevel())) {
+             ServerPlayNetworking.send(player, packet);
+--- a/main/com/example/network/ImportNeteasePlaylistPacket.java
++++ b/main/com/example/network/ImportNeteasePlaylistPacket.java
+@@ -44,5 +44,5 @@
+         ServerPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) -> {
+             context.server().execute(() -> {
+-                var world = context.player().serverLevel();
++                var world = context.player().level();
+                 var be = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
+                 if (!(be instanceof MusicConsoleBlockEntity console)) {
+--- a/main/com/example/network/OpenRemoteConsolePacket.java
++++ b/main/com/example/network/OpenRemoteConsolePacket.java
+@@ -8,5 +8,5 @@
+ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+-import net.fabricmc.fabric.api.screenhandler.v1.ExtendedScreenHandlerFactory;
++import net.fabricmc.fabric.api.menu.v1.ExtendedMenuProvider;
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.network.FriendlyByteBuf;
+@@ -52,12 +52,12 @@
+                 ServerPlayer player = context.player();
+                 if (!ConsoleAccessControl.hasRemoteControllerInHand(player)) {
+-                    player.displayClientMessage(Component.literal("请手持遥控器后再操作"), true);
++                    player.sendOverlayMessage(Component.literal("请手持遥控器后再操作"));
+                     return;
+                 }
+ 
+-                var world = player.serverLevel();
++                var world = player.level();
+                 var be = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
+                 if (!(be instanceof MusicConsoleBlockEntity console)) {
+-                    player.displayClientMessage(Component.literal("目标控制台不可用"), true);
++                    player.sendOverlayMessage(Component.literal("目标控制台不可用"));
+                     return;
+                 }
+@@ -76,5 +76,5 @@
+ 
+     private record RemoteConsoleFactory(MusicConsoleBlockEntity console)
+-            implements ExtendedScreenHandlerFactory<BlockPos> {
++            implements ExtendedMenuProvider<BlockPos> {
+ 
+         @Override
+--- a/main/com/example/network/RequestSongListPacket.java
++++ b/main/com/example/network/RequestSongListPacket.java
+@@ -45,5 +45,5 @@
+         ServerPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) -> {
+             context.server().execute(() -> {
+-                var world = context.player().serverLevel();
++                var world = context.player().level();
+                 var be = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
+                 if (!(be instanceof MusicConsoleBlockEntity console)) {
+--- a/main/com/example/network/SaveSettingsPacket.java
++++ b/main/com/example/network/SaveSettingsPacket.java
+@@ -22,5 +22,5 @@
+  * 客户端 -> 服务器
+  */
+-public record SaveSettingsPacket(BlockPos pos, SettingsType type, int volume, int range,
++public record SaveSettingsPacket(BlockPos pos, SettingsType settingsType, int volume, int range,
+         int delay, SoundProfile profile, SpeakerChannelMode channelMode,
+         boolean autoSave, boolean loopPlayback) implements CustomPacketPayload {
+@@ -41,5 +41,5 @@
+     public void write(FriendlyByteBuf buf) {
+         buf.writeBlockPos(pos);
+-        buf.writeEnum(type);
++        buf.writeEnum(settingsType);
+         buf.writeInt(volume);
+         buf.writeInt(range);
+@@ -78,5 +78,5 @@
+         ServerPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) -> {
+             context.server().execute(() -> {
+-                var world = context.player().serverLevel();
++                var world = context.player().level();
+                 var blockEntity = LoadedWorldAccess.getBlockEntity(world, packet.pos());
+                 if (blockEntity == null) {
+@@ -85,5 +85,5 @@
+                 }
+ 
+-                if (packet.type() == SettingsType.SPEAKER && blockEntity instanceof SpeakerBlockEntity speaker) {
++                if (packet.settingsType() == SettingsType.SPEAKER && blockEntity instanceof SpeakerBlockEntity speaker) {
+                     SpeakerBlockEntity targetSpeaker = speaker.resolveLineArrayRootEntityOrSelf();
+                     int oldVolume = targetSpeaker.getVolume();
+@@ -193,5 +193,5 @@
+                             + ", channelMode=" + appliedChannelMode
+                             + (requestedProfile != appliedProfile ? " (requested=" + requestedProfile + ")" : ""));
+-                } else if (packet.type() == SettingsType.CONSOLE
++                } else if (packet.settingsType() == SettingsType.CONSOLE
+                         && blockEntity instanceof MusicConsoleBlockEntity console) {
+                     // 控制台设置
+@@ -202,5 +202,5 @@
+                             + ", loopPlayback=" + packet.loopPlayback());
+                 } else {
+-                    LOGGER.error("[SaveSettingsPacket] 错误: 类型不匹配 - 期望 " + packet.type()
++                    LOGGER.error("[SaveSettingsPacket] 错误: 类型不匹配 - 期望 " + packet.settingsType()
+                             + " 但找到 " + blockEntity.getClass().getName());
+                 }
+--- a/main/com/example/network/ScreenInputPacket.java
++++ b/main/com/example/network/ScreenInputPacket.java
+@@ -90,5 +90,5 @@
+                 LAST_SENT_AT.put(sender.getUUID(), now);
+ 
+-                Level world = sender.serverLevel();
++                Level world = sender.level();
+                 if (world == null) {
+                     return;
+@@ -112,6 +112,6 @@
+ 
+                 // 广播给同维度所有玩家：他们各自客户端如果碰巧加载了 origin 方块就会执行 JS。
+-                for (ServerPlayer p : sender.getServer().getPlayerList().getPlayers()) {
+-                    if (p.serverLevel() != world) {
++                for (ServerPlayer p : context.server().getPlayerList().getPlayers()) {
++                    if (p.level() != world) {
+                         continue;
+                     }
+--- a/main/com/example/network/ScreenMediaDiscoveredPacket.java
++++ b/main/com/example/network/ScreenMediaDiscoveredPacket.java
+@@ -83,5 +83,5 @@
+                 THROTTLE.put(originPos, new ThrottleEntry(url, now));
+ 
+-                Level world = context.player().serverLevel();
++                Level world = context.player().level();
+                 if (world == null) {
+                     return;
+--- a/main/com/example/network/SetMasterVolumePacket.java
++++ b/main/com/example/network/SetMasterVolumePacket.java
+@@ -54,5 +54,5 @@
+         ServerPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) -> {
+             context.server().execute(() -> {
+-                var world = context.player().serverLevel();
++                var world = context.player().level();
+                 var blockEntity = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
+                 if (blockEntity == null) {
+--- a/main/com/example/network/SetWebScreenUrlPacket.java
++++ b/main/com/example/network/SetWebScreenUrlPacket.java
+@@ -43,5 +43,5 @@
+             context.server().execute(() -> {
+                 var player = context.player();
+-                var world = player.serverLevel();
++                var world = player.level();
+ 
+                 if (player.distanceToSqr(
+--- a/main/com/example/network/SongListUpdatePacket.java
++++ b/main/com/example/network/SongListUpdatePacket.java
+@@ -163,5 +163,5 @@
+         SongListUpdatePacket packet = buildFromConsole(console);
+         ConsoleQueueStatePacket queuePacket = ConsoleQueueStatePacket.fromConsole(console);
+-        for (var player : net.fabricmc.fabric.api.networking.v1.PlayerLookup.world(
++        for (var player : net.fabricmc.fabric.api.networking.v1.PlayerLookup.level(
+                 (net.minecraft.server.level.ServerLevel) console.getLevel())) {
+             ServerPlayNetworking.send(player, packet);
+@@ -173,5 +173,5 @@
+                         && handler.getConsolePos() != null) {
+                     ServerPlayNetworking.send(player, WorldLibrarySnapshotPacket.fromState(
+-                            handler.getConsolePos(), WorldMusicLibraryService.get(player.serverLevel())));
++                            handler.getConsolePos(), WorldMusicLibraryService.get(player.level())));
+                 }
+             }
+--- a/main/com/example/network/StageLyricsSyncPacket.java
++++ b/main/com/example/network/StageLyricsSyncPacket.java
+@@ -83,5 +83,5 @@
+             return;
+         }
+-        for (ServerPlayer player : PlayerLookup.world(world)) {
++        for (ServerPlayer player : PlayerLookup.level(world)) {
+             sendToPlayer(player, packet);
+         }
+--- a/main/com/example/network/StagePlaybackReportPacket.java
++++ b/main/com/example/network/StagePlaybackReportPacket.java
+@@ -58,5 +58,5 @@
+             context.server().execute(() -> {
+                 var player = context.player();
+-                var world = player.serverLevel();
++                var world = player.level();
+                 if (packet.consolePos() == null) {
+                     return;
+--- a/main/com/example/network/StagePlaybackSyncPacket.java
++++ b/main/com/example/network/StagePlaybackSyncPacket.java
+@@ -64,5 +64,5 @@
+             return;
+         }
+-        for (ServerPlayer player : PlayerLookup.world(world)) {
++        for (ServerPlayer player : PlayerLookup.level(world)) {
+             ServerPlayNetworking.send(player, packet);
+         }
+--- a/main/com/example/network/WorldLibraryCommandPacket.java
++++ b/main/com/example/network/WorldLibraryCommandPacket.java
+@@ -69,5 +69,5 @@
+ 
+     private static void handle(WorldLibraryCommandPacket packet, ServerPlayer player) {
+-        var world = player.serverLevel();
++        var world = player.level();
+         var blockEntity = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
+         if (!(blockEntity instanceof MusicConsoleBlockEntity console)
+--- a/main/com/example/network/WorldLibraryRequestPacket.java
++++ b/main/com/example/network/WorldLibraryRequestPacket.java
+@@ -33,5 +33,5 @@
+         ServerPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) ->
+                 context.server().execute(() -> {
+-                    var world = context.player().serverLevel();
++                    var world = context.player().level();
+                     var blockEntity = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
+                     if (!(blockEntity instanceof MusicConsoleBlockEntity console)
+--- a/main/com/example/audio/ConcertAudioManager.java
++++ b/main/com/example/audio/ConcertAudioManager.java
+@@ -159,9 +159,9 @@
+ 
+     public static void onPlayerJoined(ServerPlayer player) {
+-        if (player == null || player.serverLevel() == null) {
+-            return;
+-        }
+-
+-        ServerLevel world = player.serverLevel();
++        if (player == null || player.level() == null) {
++            return;
++        }
++
++        ServerLevel world = player.level();
+         syncSharedPlayUrlsTo(player);
+         Set<BlockPos> consoles = activeConsoles.get(world.dimension());
+--- a/main/com/example/client/ClientModInitializer.java
++++ b/main/com/example/client/ClientModInitializer.java
+@@ -9,5 +9,4 @@
+ import com.example.block.ModBlocks;
+ import com.example.util.SaveSafety;
+-import com.example.client.render.LineArrayModelPlugin;
+ import com.example.client.render.StagePresentationDelay;
+ import com.example.client.render.WebScreenBlockEntityRenderer;
+@@ -34,5 +33,5 @@
+ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
++import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents;
+ import net.minecraft.client.gui.screens.MenuScreens;
+ import java.util.Objects;
+@@ -56,5 +55,4 @@
+         com.example.client.render.field.FieldRenderers.register();
+         registerWebScreenRenderer();
+-        LineArrayModelPlugin.register();
+         registerClientPacketHandlers();
+ 
+@@ -82,5 +80,5 @@
+             // 不在远程操控界面时，仅在仍占焦点时释放（防每 tick 刷 setFocus(false)）
+             try {
+-                boolean onRemote = client.screen instanceof com.example.screen.StagePreviewScreen;
++                boolean onRemote = client.gui.screen() instanceof com.example.screen.StagePreviewScreen;
+                 if (!onRemote && StageBrowserHub.isInteractiveFocus()) {
+                     StageBrowserHub.setInteractiveFocus(false);
+@@ -161,5 +159,5 @@
+     private void registerWorldRenderHook() {
+         try {
+-            WorldRenderEvents.START.register(context -> {
++            LevelExtractionEvents.END_EXTRACTION.register(context -> {
+                 try {
+                     ClientConcertAudioManager.getInstance().renderTick();
+@@ -171,5 +169,5 @@
+                 }
+             });
+-            MiningQwQMod.LOGGER.info("[MiningQwQ] Registered render hook via WorldRenderEvents.START");
++            MiningQwQMod.LOGGER.info("[MiningQwQ] Registered render hook via LevelExtractionEvents.END_EXTRACTION");
+         } catch (Throwable t) {
+             MiningQwQMod.LOGGER.warn("[MiningQwQ] Failed to register render hook, falling back to END_CLIENT_TICK.", t);
+@@ -268,5 +266,5 @@
+                 }
+ 
+-                if (context.client().screen instanceof MusicConsoleScreen screen) {
++                if (context.client().gui.screen() instanceof MusicConsoleScreen screen) {
+                     MusicConsoleScreenHandler handler = screen.getMenu();
+                     if (Objects.equals(packet.consolePos(), handler.getConsolePos())) {
+@@ -285,5 +283,5 @@
+                     handler.updateWorldLibrary(packet);
+                 }
+-                if (context.client().screen instanceof MusicConsoleScreen screen
++                if (context.client().gui.screen() instanceof MusicConsoleScreen screen
+                         && Objects.equals(packet.consolePos(), screen.getMenu().getConsolePos())) {
+                     screen.getMenu().updateWorldLibrary(packet);
+@@ -300,5 +298,5 @@
+                     handler.updateQueueState(packet);
+                 }
+-                if (context.client().screen instanceof MusicConsoleScreen screen
++                if (context.client().gui.screen() instanceof MusicConsoleScreen screen
+                         && Objects.equals(packet.consolePos(), screen.getMenu().getConsolePos())) {
+                     screen.getMenu().updateQueueState(packet);
+@@ -310,5 +308,5 @@
+         ClientPlayNetworking.registerGlobalReceiver(PlaylistImportProgressPacket.PACKET_ID, (packet, context) -> {
+             context.client().execute(() -> {
+-                if (context.client().screen instanceof MusicConsoleScreen screen) {
++                if (context.client().gui.screen() instanceof MusicConsoleScreen screen) {
+                     screen.onPlaylistImportProgress(packet);
+                 }
+@@ -318,5 +316,5 @@
+         ClientPlayNetworking.registerGlobalReceiver(RemoteConsoleListPacket.PACKET_ID, (packet, context) -> {
+             context.client()
+-                    .execute(() -> context.client().setScreen(new RemoteConsolePickerScreen(packet.consoles())));
++                    .execute(() -> context.client().gui.setScreen(new RemoteConsolePickerScreen(packet.consoles())));
+         });
+     }
+--- a/main/com/example/client/SoundfieldClientCommands.java
++++ b/main/com/example/client/SoundfieldClientCommands.java
+@@ -5,5 +5,5 @@
+ import com.example.audio.soundfield.debug.RayDebugSnapshot;
+ import com.mojang.brigadier.CommandDispatcher;
+-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
++import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+ import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
+@@ -20,6 +20,6 @@
+ 
+     private static void register(CommandDispatcher<FabricClientCommandSource> dispatcher) {
+-        dispatcher.register(ClientCommandManager.literal("mqsf")
+-                .then(ClientCommandManager.literal("hud")
++        dispatcher.register(ClientCommands.literal("mqsf")
++                .then(ClientCommands.literal("hud")
+                         .executes(ctx -> {
+                             boolean on = SoundfieldDebugHud.toggle();
+@@ -28,5 +28,5 @@
+                             return 1;
+                         }))
+-                .then(ClientCommandManager.literal("info")
++                .then(ClientCommands.literal("info")
+                         .executes(ctx -> {
+                             ctx.getSource().sendFeedback(Component.literal(
+@@ -34,15 +34,15 @@
+                             return 1;
+                         }))
+-                .then(ClientCommandManager.literal("performance")
++                .then(ClientCommands.literal("performance")
+                         .executes(ctx -> setPerformanceMode(ctx.getSource(), ClientPerformanceConfig.mode().next()))
+-                        .then(ClientCommandManager.literal("balanced")
++                        .then(ClientCommands.literal("balanced")
+                                 .executes(ctx -> setPerformanceMode(ctx.getSource(), ClientPerformanceMode.BALANCED)))
+-                        .then(ClientCommandManager.literal("fast")
++                        .then(ClientCommands.literal("fast")
+                                 .executes(ctx -> setPerformanceMode(ctx.getSource(), ClientPerformanceMode.PERFORMANCE)))
+-                        .then(ClientCommandManager.literal("ultra")
++                        .then(ClientCommands.literal("ultra")
+                                 .executes(ctx -> setPerformanceMode(ctx.getSource(), ClientPerformanceMode.ULTRA)))
+-                        .then(ClientCommandManager.literal("quality")
++                        .then(ClientCommands.literal("quality")
+                                 .executes(ctx -> setPerformanceMode(ctx.getSource(), ClientPerformanceMode.QUALITY)))
+-                        .then(ClientCommandManager.literal("status").executes(ctx -> {
++                        .then(ClientCommands.literal("status").executes(ctx -> {
+                             ctx.getSource().sendFeedback(Component.literal(
+                                     "[MiningQwQ] client performance: "
+@@ -50,5 +50,5 @@
+                             return 1;
+                         })))
+-                .then(ClientCommandManager.literal("rays")
++                .then(ClientCommands.literal("rays")
+                         .executes(ctx -> {
+                             boolean on = RayDebugFlags.toggle();
+@@ -61,5 +61,5 @@
+                             return 1;
+                         })
+-                        .then(ClientCommandManager.literal("on").executes(ctx -> {
++                        .then(ClientCommands.literal("on").executes(ctx -> {
+                             RayDebugFlags.setEnabled(true);
+                             ctx.getSource().sendFeedback(Component.literal(
+@@ -68,5 +68,5 @@
+                             return 1;
+                         }))
+-                        .then(ClientCommandManager.literal("off").executes(ctx -> {
++                        .then(ClientCommands.literal("off").executes(ctx -> {
+                             RayDebugFlags.setEnabled(false);
+                             SoundfieldEngine.get().clearRayDebug();
+@@ -74,5 +74,5 @@
+                             return 1;
+                         }))
+-                        .then(ClientCommandManager.literal("sparse").executes(ctx -> {
++                        .then(ClientCommands.literal("sparse").executes(ctx -> {
+                             RayDebugFlags.setDensity(RayDebugFlags.Density.SPARSE);
+                             ctx.getSource().sendFeedback(Component.literal(
+@@ -80,5 +80,5 @@
+                             return 1;
+                         }))
+-                        .then(ClientCommandManager.literal("full").executes(ctx -> {
++                        .then(ClientCommands.literal("full").executes(ctx -> {
+                             RayDebugFlags.setDensity(RayDebugFlags.Density.FULL);
+                             ctx.getSource().sendFeedback(Component.literal(
+@@ -86,5 +86,5 @@
+                             return 1;
+                         }))
+-                        .then(ClientCommandManager.literal("status").executes(ctx -> {
++                        .then(ClientCommands.literal("status").executes(ctx -> {
+                             RayDebugSnapshot s = SoundfieldEngine.get().rayDebugSnapshot();
+                             int n = s != null ? s.size() : 0;
+--- a/main/com/example/client/SoundfieldDebugHud.java
++++ b/main/com/example/client/SoundfieldDebugHud.java
+@@ -2,8 +2,8 @@
+ 
+ import com.example.audio.soundfield.SoundfieldEngine;
+-import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
++import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+ import net.minecraft.client.DeltaTracker;
+ import net.minecraft.client.Minecraft;
+-import net.minecraft.client.gui.GuiGraphics;
++import net.minecraft.client.gui.GuiGraphicsExtractor;
+ 
+ /** 声场调试 HUD：{@code /mqsf hud} */
+@@ -15,5 +15,5 @@
+ 
+     public static void register() {
+-        HudRenderCallback.EVENT.register(SoundfieldDebugHud::render);
++        HudElementRegistry.addLast(net.minecraft.resources.Identifier.fromNamespaceAndPath("miningqwq", "soundfield_debug"), SoundfieldDebugHud::render);
+     }
+ 
+@@ -23,10 +23,10 @@
+     }
+ 
+-    private static void render(GuiGraphics context, DeltaTracker tickCounter) {
++    private static void render(GuiGraphicsExtractor context, DeltaTracker tickCounter) {
+         if (!enabled) {
+             return;
+         }
+         Minecraft client = Minecraft.getInstance();
+-        if (client == null || client.options.hideGui || client.getDebugOverlay().showDebugScreen()) {
++        if (client == null || client.gui.hud.isHidden() || client.debugEntries.isOverlayVisible()) {
+             return;
+         }
+@@ -40,5 +40,5 @@
+         int y = 4;
+         context.fill(x - 2, y - 2, x + client.font.width(line) + 4, y + 12, 0x80000000);
+-        context.drawString(client.font, line, x, y, 0xFFA0E0FF);
++        context.text(client.font, line, x, y, 0xFFA0E0FF);
+     }
+ }

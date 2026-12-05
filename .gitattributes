@@ -6,3 +6,8 @@
 /THIRD_PARTY_NOTICES.md -text
 /README.md -text
 /scripts/release/upstream-sources.json -text
+/scripts/release/upstream-sources-26.3.json text eol=lf
+/ports/26.3/**/*.patch text eol=lf
+/ports/26.3/src/**/*.java text eol=lf
+/ports/26.3/src/**/*.json text eol=lf
+/ports/26.3/gradlew text eol=lf

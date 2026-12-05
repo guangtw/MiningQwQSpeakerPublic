@@ -1,0 +1,74 @@
+--- a/main/com/example/screen/MusicConsoleScreen.java
++++ b/main/com/example/screen/MusicConsoleScreen.java
+@@ -1,4 +1,9 @@
+ package com.example.screen;
+ 
++import com.example.client.CefMouseBridge;
++import net.minecraft.client.renderer.RenderPipelines;
++import com.mojang.blaze3d.platform.InputConstants;
++import net.minecraft.client.input.MouseButtonEvent;
++import net.minecraft.client.input.KeyEvent;
+ import com.ibm.icu.text.Transliterator;
+ import java.text.Normalizer;
+@@ -53,5 +58,5 @@
+ import java.util.concurrent.TimeoutException;
+ import java.util.regex.Pattern;
+-import net.minecraft.client.gui.GuiGraphics;
++import net.minecraft.client.gui.GuiGraphicsExtractor;
+ import net.minecraft.client.gui.components.AbstractSliderButton;
+ import net.minecraft.client.gui.components.AbstractWidget;
+@@ -1381,10 +1386,10 @@
+             int pathColor = account ? ConsoleTheme.PATH_DIRECT : ConsoleTheme.PATH_REMOTE;
+             String pathLabel = account ? "路径B · 网易账号直连" : "路径A · 自定义中转";
+-            ctx.drawString(font, Component.literal(pathLabel), pageX + 8, pageY + pageH - 28, pathColor, false);
++            ctx.text(font, Component.literal(pathLabel), pageX + 8, pageY + pageH - 28, pathColor, false);
+ 
+             String hint = account
+                     ? "Cookie 只发往网易；扫码即可，无需 Node/中转"
+                     : "仅访问下方 API（匿名 standard），不带 Cookie";
+-            ctx.drawString(font, Component.literal(trimToPixelWidth(hint, pageW - 16)),
++            ctx.text(font, Component.literal(trimToPixelWidth(hint, pageW - 16)),
+                     pageX + 8, pageY + pageH - 16, COLOR_TEXT_DIM, false);
+ 
+--- a/main/com/example/screen/NeteaseQrLoginScreen.java
++++ b/main/com/example/screen/NeteaseQrLoginScreen.java
+@@ -320,6 +320,6 @@
+         ConsoleTheme.window(context, panel.x(), panel.y(), panel.width(), panel.height());
+ 
+-        context.drawCenteredString(font, title, width / 2, panel.y() + 10, ConsoleTheme.TEXT);
+-        context.drawCenteredString(font,
++        context.centeredText(font, title, width / 2, panel.y() + 10, ConsoleTheme.TEXT);
++        context.centeredText(font,
+                 Component.literal("网易账号登录 · 使用网易云音乐 App 扫码"),
+                 width / 2, panel.y() + 26, ConsoleTheme.TEXT_DIM);
+--- a/main/com/example/screen/NeteaseSourceSettingsScreen.java
++++ b/main/com/example/screen/NeteaseSourceSettingsScreen.java
+@@ -269,8 +269,8 @@
+ 
+         context.fill(panelX, panelY, panelX + panelW, panelY + panelH, 0xE018181E);
+-        context.renderOutline(panelX, panelY, panelW, panelH, 0xFF5A5A66);
+-
+-        context.drawCenteredString(font, title, width / 2, panelY + 8, 0xFFE8E8EE);
+-        context.drawCenteredString(font,
++        context.outline(panelX, panelY, panelW, panelH, 0xFF5A5A66);
++
++        context.centeredText(font, title, width / 2, panelY + 8, 0xFFE8E8EE);
++        context.centeredText(font,
+                 Component.literal("两套方案可随时切换 · 配置写入 config/miningqwq/netease_source_public.json"),
+                 width / 2, panelY + 22, 0xFF8FA0B5);
+@@ -279,12 +279,12 @@
+                 ? "路径B 网易账号直连：模组内 eapi/weapi → 网易；扫码即可，无需配置中转。"
+                 : "路径A 远程中转：只访问下方 API；匿名 standard，不带 Cookie。";
+-        context.drawCenteredString(font, Component.literal(hint), width / 2, panelY + 36, 0xFFB8B8C7);
++        context.centeredText(font, Component.literal(hint), width / 2, panelY + 36, 0xFFB8B8C7);
+ 
+         if (statusMessage != null && !statusMessage.isBlank()) {
+-            context.drawCenteredString(font, Component.literal(statusMessage),
++            context.centeredText(font, Component.literal(statusMessage),
+                     width / 2, panelY + panelH - 16, statusColor);
+         }
+ 
+-        super.render(context, mouseX, mouseY, delta);
++        super.extractRenderState(context, mouseX, mouseY, delta);
+     }
+ 

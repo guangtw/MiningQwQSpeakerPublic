@@ -1,0 +1,235 @@
+package com.example.client.render.field;
+
+import com.example.client.render.FieldSurfaces;
+import com.google.gson.*;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+import org.joml.Vector3fc;
+import java.io.IOException;
+import java.io.Reader;
+import java.util.*;
+import java.util.function.Consumer;
+
+public final class FieldMesh implements ResourceManagerReloadListener {
+    static final FieldMesh INSTANCE = new FieldMesh();
+    private record Mesh(List<Quad> solid, List<Quad> wires, float[] wireBounds, float[] bounds) {}
+    private Map<String, Mesh> meshes = Map.of();
+
+    private static float[] wireBounds(List<Quad> wires) {
+        if (wires.isEmpty()) return new float[0];
+        var min = new Vector3f(Float.POSITIVE_INFINITY);
+        var max = new Vector3f(Float.NEGATIVE_INFINITY);
+        for (Quad quad : wires) {
+            float[] v = quad.vertices;
+            for (int j = 0; j < v.length; j += 3) {
+                min.x = Math.min(min.x, v[j]);     max.x = Math.max(max.x, v[j]);
+                min.y = Math.min(min.y, v[j + 1]); max.y = Math.max(max.y, v[j + 1]);
+                min.z = Math.min(min.z, v[j + 2]); max.z = Math.max(max.z, v[j + 2]);
+            }
+        }
+        float[] corners = new float[24];
+        for (int i = 0; i < 8; i++) {
+            corners[3 * i] = (i & 1) == 0 ? min.x : max.x;
+            corners[3 * i + 1] = (i & 2) == 0 ? min.y : max.y;
+            corners[3 * i + 2] = (i & 4) == 0 ? min.z : max.z;
+        }
+        return corners;
+    }
+
+    private enum Side {
+        NORTH(0,2,3,1), SOUTH(4,5,7,6), WEST(0,4,6,2),
+        EAST(1,3,7,5), DOWN(0,1,5,4), UP(2,6,7,3);
+        final int[] corners;
+        Side(int... corners) { this.corners = corners; }
+    }
+
+    private record Quad(float[] vertices, int rgb, Side side, FaceLight light) {}
+
+    /** Face normals come from the authored cuboid axes, independent of its pigment. */
+    private record FaceLight(int x, int y, int z, float wx, float wy, float wz, float nx, float ny, float nz) {
+        static FaceLight from(Vector3f normal) {
+            return new FaceLight((normal.x < 0 ? Side.WEST : Side.EAST).ordinal(),
+                    (normal.y < 0 ? Side.DOWN : Side.UP).ordinal(),
+                    (normal.z < 0 ? Side.NORTH : Side.SOUTH).ordinal(),
+                    normal.x * normal.x, normal.y * normal.y, normal.z * normal.z, normal.x, normal.y, normal.z);
+        }
+        float lit(float[] scene,float sun) {
+            float diffuse = sample(scene);
+            float incidence = Math.max(0f, nx*scene[6]+ny*scene[7]+nz*scene[8]);
+            return Math.min(1.28f, diffuse*(1-.27f*sun)+.68f*sun*incidence);
+        }
+        float sample(float[] scene) { return wx * scene[x] + wy * scene[y] + wz * scene[z]; }
+    }
+
+    private record Frame(Vector3f at, Vector3f x, Vector3f y, Vector3f z) {
+        static Vector3f vector(JsonElement data) {
+            var v = data.getAsJsonArray();
+            return new Vector3f(v.get(0).getAsFloat(), v.get(1).getAsFloat(), v.get(2).getAsFloat());
+        }
+        static Frame read(JsonArray data) {
+            var x = vector(data.get(1));
+            var y = vector(data.get(2));
+            return new Frame(vector(data.get(0)).div(16), x, y, x.cross(y, new Vector3f()));
+        }
+        Vector3f normal(Side side) {
+            return switch (side) {
+                case EAST -> x;
+                case WEST -> new Vector3f(x).negate();
+                case UP -> y;
+                case DOWN -> new Vector3f(y).negate();
+                case SOUTH -> z;
+                case NORTH -> new Vector3f(z).negate();
+            };
+        }
+        void transform(float[] vertices) {
+            for (int i = 0; i < vertices.length; i += 3) {
+                float u = vertices[i], v = vertices[i+1], w = vertices[i+2];
+                vertices[i]   = at.x + u*x.x + v*y.x + w*z.x;
+                vertices[i+1] = at.y + u*x.y + v*y.y + w*z.y;
+                vertices[i+2] = at.z + u*x.z + v*y.z + w*z.z;
+            }
+        }
+    }
+
+    @Override
+    public void onResourceManagerReload(ResourceManager manager) {
+        Map<String, Mesh> loaded = new HashMap<>();
+        Map<String, CabinetDriverParts> driverParts = new HashMap<>();
+        var resources = manager.listResources("field_meshes",
+                id -> id.getNamespace().equals("miningqwq") && id.getPath().endsWith(".json"));
+        resources.forEach((id, resource) -> {
+            List<Quad> solid = new ArrayList<>(), wires = new ArrayList<>();
+            var parts = new CabinetDriverParts();
+            try (Reader reader = resource.openAsReader()) {
+                for (JsonElement entry : JsonParser.parseReader(reader).getAsJsonArray()) {
+                    JsonObject box = entry.getAsJsonObject();
+                    String partName = box.get("name").getAsString();
+                    var faces = partName.startsWith("cloth ") ? wires : solid;
+                    if (faces == solid) parts.mark(partName, solid.size());
+                    JsonArray lo = box.getAsJsonArray("from");
+                    JsonArray hi = box.getAsJsonArray("to");
+                    int color = Integer.parseInt(box.get("rgb").getAsString(),16);
+                    Frame frame = box.has("frame") ? Frame.read(box.getAsJsonArray("frame")) : null;
+                    for (JsonElement direction : box.getAsJsonArray("faces")) {
+                        Side side = Side.valueOf(direction.getAsString().toUpperCase(java.util.Locale.ROOT));
+                        float[] vertices = new float[12];
+                        int index = 0;
+                        for (int corner : side.corners) {
+                            for (int axis = 0; axis < 3; axis++) {
+                                vertices[index++] = ((corner & (1 << axis)) == 0 ? lo : hi)
+                                        .get(axis).getAsFloat() / 16f;
+                            }
+                        }
+                        if (box.has("rotation")) {
+                            JsonObject rotation = box.getAsJsonObject("rotation");
+                            var origin = rotation.getAsJsonArray("origin");
+                            Vector3f pivot = new Vector3f(origin.get(0).getAsFloat()/16,
+                                    origin.get(1).getAsFloat()/16,origin.get(2).getAsFloat()/16);
+                            float angle = (float)Math.toRadians(rotation.get("angle").getAsFloat());
+                            for (int i=0;i<12;i+=3) {
+                                var point = new Vector3f(vertices[i],vertices[i+1],vertices[i+2]).sub(pivot);
+                                switch (rotation.get("axis").getAsString()) {
+                                    case "x" -> point.rotateX(angle);
+                                    case "y" -> point.rotateY(angle);
+                                    case "z" -> point.rotateZ(angle);
+                                    default -> throw new IllegalArgumentException("Unknown tube axis");
+                                }
+                                point.add(pivot);
+                                vertices[i]=point.x; vertices[i+1]=point.y; vertices[i+2]=point.z;
+                            }
+                        }
+                        FaceLight faceLight = null;
+                        if (frame != null) {
+                            frame.transform(vertices);
+                            faceLight = FaceLight.from(frame.normal(side));
+                        }
+                        faces.add(new Quad(vertices, color, side, faceLight));
+                    }
+                }
+            } catch (IOException | RuntimeException e) {
+                throw new IllegalArgumentException("Invalid MQ / FIELD mesh " + id, e);
+            }
+            String path = id.getPath();
+            String name = path.substring("field_meshes/".length(), path.length()-5);
+            List<Quad> faces = List.copyOf(solid);
+            boolean speaker = name.endsWith("_speaker") || name.endsWith("/subwoofer") || name.endsWith("/tweeter");
+            if (speaker && manager.getResourceStack(id).size() == 1) driverParts.put(name, parts);
+            loaded.put(name, new Mesh(faces, List.copyOf(wires), wireBounds(wires), wireBounds(faces)));
+        });
+        // Retain fine grilles, hardware and lettering while reducing the smallest curved facets.
+        // Explicit replacement packs retain ownership of their authored geometry.
+        for (var entry : driverParts.entrySet()) {
+            String name = entry.getKey();
+            if (!name.startsWith("block/") || loaded.containsKey("mid/" + name)
+                    || !driverParts.containsKey("far/" + name)) continue;
+            Mesh fine = loaded.get(name), far = loaded.get("far/" + name);
+            var faces = entry.getValue().intermediate(fine.solid, driverParts.get("far/" + name), far.solid);
+            if (!faces.isEmpty()) loaded.put("mid/" + name,
+                    new Mesh(faces, fine.wires, fine.wireBounds, fine.bounds));
+        }
+        meshes = Map.copyOf(loaded);
+    }
+
+
+    void extents(String id, Consumer<Vector3fc> accept) {
+        Mesh mesh = meshes.get(id);
+        if (mesh == null) {
+            accept.accept(new Vector3f());
+            accept.accept(new Vector3f(1));
+            return;
+        }
+        for (float[] corners : List.of(mesh.bounds, mesh.wireBounds)) {
+            for (int i = 0; i < corners.length; i += 3)
+                accept.accept(new Vector3f(corners[i], corners[i+1], corners[i+2]));
+        }
+    }
+
+    void submit(String id, PoseStack matrices, SubmitNodeCollector collector, float[] diffuse,
+                float illumination, float direct, CameraRenderState camera) {
+        var selected = meshes.get(id);
+        if (selected == null && (id.startsWith("far/") || id.startsWith("mid/"))) selected = meshes.get(id.substring(4));
+        if (selected == null) return;
+        final Mesh mesh = selected;
+        var white = FieldSurfaces.WHITE;
+        WireCoverage coverage = camera != null && !mesh.wires.isEmpty() && !WireCoverage.SHADER_PACK.getAsBoolean()
+                ? WireCoverage.forCamera(camera, matrices.last().pose()) : null;
+        boolean filtered = coverage != null && (coverage.inFront(mesh.wireBounds, .001f)
+                || mesh.wires.stream().allMatch(quad -> coverage.inFront(quad.vertices, .0001f)));
+        collector.submitCustomGeometry(matrices, FieldSurfaces.opaqueMesh(), (pose, out) -> {
+            for (Quad quad : mesh.solid) {
+                float shade = quad.light == null ? diffuse[quad.side.ordinal()] : quad.light.lit(diffuse, direct);
+                emit(quad, pose, out, color(quad.rgb, shade * illumination));
+            }
+            if (!filtered) for (Quad quad : mesh.wires) {
+                float shade = quad.light == null ? diffuse[quad.side.ordinal()] : quad.light.sample(diffuse);
+                emit(quad, pose, out, color(quad.rgb, shade * illumination));
+            }
+        });
+        if (filtered) collector.submitCustomGeometry(matrices, RenderTypes.beaconBeam(white, true), (pose, out) -> {
+            for (Quad quad : mesh.wires) {
+                float shade = quad.light == null ? diffuse[quad.side.ordinal()] : quad.light.sample(diffuse);
+                coverage.draw(quad.vertices, quad.side == Side.SOUTH || quad.side == Side.DOWN,
+                        color(quad.rgb, shade * illumination), out);
+            }
+        });
+    }
+    private static int color(int rgb, float shade) {
+        return Math.min(255,Math.round((rgb >> 16)*shade))<<16
+                | Math.min(255,Math.round((rgb >> 8 & 255)*shade))<<8
+                | Math.min(255,Math.round((rgb & 255)*shade));
+    }
+
+    private static void emit(Quad quad, PoseStack.Pose pose, VertexConsumer out, int rgb) {
+        for (int i=0;i<12;i+=3) {
+            out.addVertex(pose,quad.vertices[i],quad.vertices[i+1],quad.vertices[i+2]).setColor(0xff000000|rgb).setUv(.5f, .5f).setLight(LightCoordsUtil.FULL_BRIGHT);
+        }
+    }
+}

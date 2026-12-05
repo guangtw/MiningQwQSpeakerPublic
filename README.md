@@ -13,3 +13,5 @@
 用 `gradlew.bat build` 生成模组与源码 JAR。用 `python scripts/release/package.py build/libs/MiningQwQ-1.0.0-public.2.jar` 生成包含依赖源码及许可的发行 ZIP。设备模型可用 `python -B scripts/mq_field/build.py` 重建。
 
 [第三方声明](THIRD_PARTY_NOTICES.md) · [发布来源审计](docs/public-release-audit.md)
+
+26.3 开发分支已接入 Java 25、Fabric Loader 0.20.1、Fabric API 0.167.0+26.3 和 Rinku 3.0.5。构建命令、产物位置及版本适配约定见 [26.3 开发说明](ports/26.3/README.md)。

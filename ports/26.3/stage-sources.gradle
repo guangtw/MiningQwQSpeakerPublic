@@ -1,0 +1,10 @@
+allprojects {
+    plugins.withId('java') {
+        tasks.register('stageSourcesFor26', Sync) {
+            from(sourceSets.main.java) { into 'main' }
+            from(sourceSets.test.java) { into 'test' }
+            into(providers.gradleProperty('portStage'))
+        }
+        tasks.matching { it.name == 'migrateMappings' }.configureEach { dependsOn 'stageSourcesFor26' }
+    }
+}

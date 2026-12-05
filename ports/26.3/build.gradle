@@ -1,0 +1,148 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.17.21'
+}
+
+repositories {
+    exclusiveContent {
+        forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
+    }
+    mavenCentral()
+}
+
+dependencies {
+    minecraft 'com.mojang:minecraft:26.3'
+    implementation 'net.fabricmc:fabric-loader:0.20.1'
+    implementation 'net.fabricmc.fabric-api:fabric-api:0.167.0+26.3'
+    implementation include('maven.modrinth:rinku:ndYZwoFD')
+    implementation include('com.googlecode.soundlibs:mp3spi:1.9.5.4')
+    implementation include('com.googlecode.soundlibs:tritonus-share:0.3.7.4')
+    implementation include('com.googlecode.soundlibs:jlayer:1.0.1.4')
+    implementation include('org.jflac:jflac-codec:1.5.2')
+    implementation include('com.tianscar.javasound:javasound-aac:0.9.8')
+    implementation include('com.tianscar.javasound:javasound-resloader:0.1.3')
+    implementation include('com.google.zxing:core:3.5.3')
+    // 26.3 no longer provides the HTTP 4.x client used by the audio source.
+    implementation include('org.apache.httpcomponents:httpclient:4.5.14')
+    implementation include('org.apache.httpcomponents:httpcore:4.4.16')
+    implementation include('commons-logging:commons-logging:1.2')
+    testImplementation 'junit:junit:4.13.2'
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+tasks.withType(JavaCompile).configureEach {
+    options.release = 25
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-Xmaxerrs', '1000']
+}
+
+def edition = file(providers.gradleProperty('editionRoot').getOrElse('../..')).canonicalFile
+def publicRoot = file('../..').canonicalFile
+def privateEdition = edition != publicRoot
+def editionName = privateEdition ? 'private' : 'public'
+version = '1.0.1-alpha.1'
+group = 'com.example'
+base.archivesName = 'MiningQwQ'
+if (privateEdition) {
+    dependencies { implementation include('com.belerweb:pinyin4j:2.5.1') }
+}
+layout.buildDirectory = new File(edition, 'build/minecraft-26.3')
+loom.runs {
+    client { runDir new File(edition, 'build/minecraft-26.3/run/client').absolutePath }
+    server { runDir new File(edition, 'build/minecraft-26.3/run/server').absolutePath }
+}
+def generated = layout.buildDirectory.dir('generated/sources').get().asFile
+def legacyJava = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+def prepare = tasks.register('preparePortSources', Exec) {
+    inputs.files(fileTree(new File(edition, 'src')) { include '**/*.java' },
+            fileTree(new File(edition, 'vendor/public-release/src')) { include '**/*.java' },
+            fileTree(new File(publicRoot, 'src')) { include '**/*.java' },
+            new File(edition, 'build.gradle'), file('stage-sources.gradle'), file('prepare.py'),
+            fileTree('patches'), fileTree('patches-public'), fileTree('src'), fileTree(new File(edition, 'ports/26.3/patches')))
+    outputs.dir(generated)
+    environment 'JAVA_HOME', legacyJava.get().metadata.installationPath.asFile.absolutePath
+    environment 'MQ_GRADLE_OFFLINE', gradle.startParameter.offline ? '1' : '0'
+    commandLine 'python', file('prepare.py'), edition, generated
+}
+sourceSets.main.java.srcDirs = [new File(generated, 'main'), 'src/main/java']
+sourceSets.test.java.srcDirs = [new File(generated, 'test'), 'src/test/java']
+def legacyResources = new File(edition, 'src/main/resources')
+def targetResources = file('src/main/resources')
+sourceSets.main.resources.srcDirs = [targetResources]
+tasks.named('processResources') {
+    inputs.property('edition', editionName)
+    inputs.property('modVersion', project.version.toString())
+    from(legacyResources) {
+        exclude 'fabric.mod.json', 'miningqwq.mixins.json'
+        exclude 'assets/miningqwq/shaders/core/wire_coverage.*'
+        exclude { !it.directory && new File(targetResources, it.path).isFile() }
+    }
+    inputs.file(new File(legacyResources, 'fabric.mod.json'))
+    doLast {
+        def metadata = new groovy.json.JsonSlurper().parse(new File(legacyResources, 'fabric.mod.json'))
+        metadata.version = project.version.toString()
+        metadata.depends = [fabricloader: '>=0.20.1', 'fabric-api': '>=0.167.0', minecraft: '26.3', java: '>=25']
+        new File(destinationDir, 'fabric.mod.json').setText(
+                groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(metadata)) + '\n', 'UTF-8')
+    }
+}
+java.withSourcesJar()
+tasks.named('sourcesJar') {
+    dependsOn prepare
+    archiveClassifier = "mc26.3-${editionName}-sources"
+}
+tasks.named('jar') {
+    archiveClassifier = "mc26.3-${editionName}"
+    from(new File(edition, 'LICENSE')) { rename { 'LICENSE_MiningQwQ' } }
+    if (!privateEdition) {
+        from(new File(edition, 'THIRD_PARTY_NOTICES.md')) { into 'META-INF' }
+        from(new File(edition, 'licenses')) { into 'META-INF/licenses' }
+    }
+}
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
+// The same production sources also run independently of the UI/renderer port.
+sourceSets {
+    acoustic {
+        java.srcDirs = [new File(generated, 'main'), 'src/main/java']
+        java.include 'com/example/audio/soundfield/**', 'com/example/audio/SoundProfile.java',
+                'com/example/audio/SpeakerAudibility.java', 'com/example/audio/SpeakerType.java',
+                'com/example/audio/SpeakerChannelMode.java', 'com/example/block/LineArrayPose.java',
+                'com/example/client/ClientPerformanceMode.java', 'com/example/client/ClientPerformanceConfig.java'
+        compileClasspath += sourceSets.main.compileClasspath
+    }
+    acousticTest {
+        java.srcDirs = [new File(generated, 'test'), 'src/test/java']
+        java.include '**/ConcertListeningFixtureTest.java', '**/DirectionalAcousticsTest.java',
+                '**/DistantWallReflectionsTest.java', '**/LargeVenueResponseTest.java',
+                '**/RoomSemanticsTest.java', '**/SoundfieldDualConcertMixTest.java',
+                '**/WallTransmissionFilterTest.java', '**/StepSoundPathTest.java', '**/MaterialTableTest.java'
+        compileClasspath += sourceSets.acoustic.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
+    }
+}
+tasks.withType(JavaCompile).configureEach { dependsOn prepare }
+// Source-contract tests inspect the selected edition's common + 26.3 sources.
+def testProject = layout.buildDirectory.dir('verification/project')
+def testTree = tasks.register('stageTestProject', Sync) {
+    dependsOn prepare, tasks.named('processResources')
+    into testProject
+    from(sourceSets.main.java) { into 'src/main/java' }
+    from(tasks.named('processResources')) { into 'src/main/resources' }
+    from('build.gradle')
+}
+tasks.named('test', Test) {
+    dependsOn testTree, tasks.named('jar')
+    workingDir testProject.get().asFile
+    systemProperty 'miningqwq.editionRoot', edition.absolutePath
+    systemProperty 'miningqwq.packagedJar', tasks.named('jar').get().archiveFile.get().asFile.absolutePath
+    systemProperty 'miningqwq.worldArchiveScanSaves', providers.gradleProperty('worldArchiveScanSaves').getOrElse('')
+}
+tasks.register('acousticParity', Test) {
+    useJUnit()
+    testClassesDirs = sourceSets.acousticTest.output.classesDirs
+    // Do not pull the full unported mod into the acoustic-only test build.
+    classpath = sourceSets.acoustic.output + sourceSets.acousticTest.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
+}

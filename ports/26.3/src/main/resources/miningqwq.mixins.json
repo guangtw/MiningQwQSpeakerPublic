@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "compatibilityLevel": "JAVA_25",
+  "package": "com.example.mixin",
+  "mixins": ["UtilTimeSafetyMixin", "MinecraftServerSaveMixin"],
+  "client": ["FieldBlockUpdateMixin", "RinkuCopySourceMixin"],
+  "injectors": {"defaultRequire": 1}
+}
