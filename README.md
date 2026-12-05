@@ -4,7 +4,7 @@
 
 | Minecraft Java 版 | 模组下载 | 运行环境 |
 | --- | --- | --- |
-| 26.3 | [1.0.1-alpha.4 开发版](https://github.com/guangtw/MiningQwQSpeakerPublic/releases/tag/v1.0.1-alpha.4-mc26.3) | Java 25，Fabric Loader 0.20.1 或更新，Fabric API 0.167.0+26.3 或更新的 26.3 构建 |
+| 26.3 | [1.0.1-alpha.5 开发版](https://github.com/guangtw/MiningQwQSpeakerPublic/releases/tag/v1.0.1-alpha.5-mc26.3) | Java 25，Fabric Loader 0.20.1 或更新，Fabric API 0.167.0+26.3 或更新的 26.3 构建 |
 | 1.21.4 | [1.0.0-public.2](https://github.com/guangtw/MiningQwQSpeakerPublic/releases/tag/v1.0.0-public.2) | Java 21，Fabric Loader 0.16.10 或更新，Fabric API 0.119.4+1.21.4 |
 
 从对应版本的发布页下载模组 JAR，放进该实例的 `mods/` 文件夹。升级时只保留一份启用的 MiningQwQ Speaker JAR。Rinku 随模组提供，客户端首次打开时可能需要下载浏览器运行时。联机时服务器和客户端都安装同一公开版。
