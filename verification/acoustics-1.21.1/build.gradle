@@ -1,0 +1,37 @@
+plugins {
+    id 'fabric-loom' version '1.8.13'
+}
+
+repositories {
+    maven { url = 'https://maven.fabricmc.net/' }
+    mavenCentral()
+}
+
+dependencies {
+    minecraft 'com.mojang:minecraft:1.21.1'
+    mappings 'net.fabricmc:yarn:1.21.1+build.3:v2'
+    modImplementation 'net.fabricmc:fabric-loader:0.16.10'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+// Compile the production propagation and rendering code against this game.
+def engine = objects.sourceDirectorySet('acoustics', 'Shared acoustic implementation')
+engine.srcDir('../../src/main/java')
+engine.include('com/example/audio/soundfield/**', 'com/example/audio/SoundProfile.java',
+        'com/example/audio/SpeakerAudibility.java', 'com/example/audio/SpeakerType.java',
+        'com/example/audio/SpeakerChannelMode.java', 'com/example/client/ClientPerformanceMode.java',
+        'com/example/client/ClientPerformanceConfig.java', 'com/example/block/LineArrayPose.java')
+engine.exclude('**/StepSoundPath.java')
+sourceSets.main.java.source(engine)
+sourceSets.main.java.srcDir('../../ports/1.21.1/java')
+
+sourceSets.test.java {
+    srcDir('../../src/test/java')
+    include('**/ConcertListeningFixtureTest.java', '**/DirectionalAcousticsTest.java',
+            '**/DistantWallReflectionsTest.java', '**/LargeVenueResponseTest.java',
+            '**/RoomSemanticsTest.java', '**/SoundfieldDualConcertMixTest.java',
+            '**/WallTransmissionFilterTest.java', '**/StepSoundPathTest.java')
+}

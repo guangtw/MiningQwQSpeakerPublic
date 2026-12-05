@@ -20,7 +20,6 @@ import com.example.audio.soundfield.propagation.WallReturnSolver;
 import com.example.audio.soundfield.render.ParameterBank;
 import com.example.audio.soundfield.render.SoundfieldRenderer;
 import com.example.block.LineArrayPose;
-import com.example.block.LineArraySpeakerBlock;
 import com.example.client.ClientPerformanceConfig;
 import com.example.client.ClientPerformanceMode;
 import net.minecraft.client.MinecraftClient;
@@ -813,8 +812,8 @@ public final class SoundfieldEngine {
         MergedRadiator current = null;
         for (RadiatorState r : ordered) {
             float tilt = LineArrayPose.tiltForIndex(r.arrayLayer,
-                    LineArraySpeakerBlock.CURVE_START_LAYER,
-                    LineArraySpeakerBlock.TILT_STEP_DEG);
+                    LineArrayPose.CURVE_START_LAYER,
+                    LineArrayPose.TILT_STEP_DEG);
             if (r.canShareArrayVoice(previous)) {
                 current.stackCount++;
                 current.y += (r.y - current.y) / current.stackCount;

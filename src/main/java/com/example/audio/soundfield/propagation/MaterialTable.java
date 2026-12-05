@@ -71,7 +71,7 @@ public final class MaterialTable {
         } catch (Throwable ignored) {
         }
         try {
-            soundPath = state.getSoundGroup().getStepSound().id().getPath();
+            soundPath = StepSoundPath.of(state.getSoundGroup().getStepSound());
         } catch (Throwable ignored) {
         }
         AcousticMaterial named = ofNames(blockPath, soundPath);
@@ -97,7 +97,7 @@ public final class MaterialTable {
     public static AcousticMaterial profileOfSoundGroup(BlockSoundGroup g) {
         String name = "";
         if (g != null) try {
-            name = g.getStepSound().id().getPath().toLowerCase();
+            name = StepSoundPath.of(g.getStepSound()).toLowerCase();
         } catch (Exception ignored) {
         }
         return ofNames("", name);

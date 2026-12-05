@@ -46,10 +46,10 @@ public class LineArraySpeakerBlock extends Block implements BlockEntityProvider 
     public static final IntProperty LAYER = IntProperty.of("layer", 0, MAX_LAYERS - 1);
 
     /** 每层下倾角度（度），固定。 */
-    public static final int TILT_STEP_DEG = 6;
+    public static final int TILT_STEP_DEG = LineArrayPose.TILT_STEP_DEG;
 
     /** 从第几层开始弯（0=顶层），固定。 */
-    public static final int CURVE_START_LAYER = 2;
+    public static final int CURVE_START_LAYER = LineArrayPose.CURVE_START_LAYER;
 
     public LineArraySpeakerBlock(Settings settings) {
         super(settings);

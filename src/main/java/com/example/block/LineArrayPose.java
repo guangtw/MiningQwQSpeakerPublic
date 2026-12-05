@@ -30,6 +30,8 @@ import org.joml.Vector3f;
  * <p>This class must not reference any client-only classes (it runs on the server too).
  */
 public final class LineArrayPose {
+    public static final int TILT_STEP_DEG = 6;
+    public static final int CURVE_START_LAYER = 2;
     private LineArrayPose() {
     }
 

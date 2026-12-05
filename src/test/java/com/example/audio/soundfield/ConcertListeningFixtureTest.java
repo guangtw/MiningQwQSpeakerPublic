@@ -90,6 +90,7 @@ public class ConcertListeningFixtureTest {
             renderer.open(RATE, 2, false, true);
             ListenerState listener = new ListenerState();
             byte[] output = new byte[score.length * FRAMES * 4];
+            var channels = new ChannelFingerprint();
             listener.set(0, 65, 0, 0, 0);
             for (int b = 0; b < 220; b++) renderer.process(score[b], FRAMES, listener);
             long[] times = new long[blocks];
@@ -98,6 +99,7 @@ public class ConcertListeningFixtureTest {
                 long begin = System.nanoTime();
                 renderer.process(score[b], FRAMES, listener);
                 times[b] = System.nanoTime() - begin;
+                channels.add(renderer);
                 if (count != 1) continue;
                 for (int i = 0; i < FRAMES; i++) {
                     int n = (b * FRAMES + i)*4;
@@ -106,6 +108,13 @@ public class ConcertListeningFixtureTest {
                 }
             }
             renderer.close();
+            String reference = switch (count) {
+                case 1 -> "335b3130a413f5df1b251a3f9843ad741f54b5c7a3c2c4b55bca7bdcc3efd72e";
+                case 8 -> "62d7b6d35b5bf494c2cbe2d500c3f1711acb00f9ba583c9c5452423a23a49cac";
+                case 32 -> "19affe20800824ca83801d299d37ed0e0928a22cb4fb0815bfb1db58880712e9";
+                default -> throw new AssertionError("Missing acoustic reference for " + count + " radiators");
+            };
+            assertEquals("Stereo and reverb response for " + count + " radiators", reference, channels.finish());
             Arrays.sort(times);
             Files.writeString(dir.resolve("voices-"+count+".txt"), times[blocks/2]+" "+times[blocks*95/100]);
             if (count == 1) {
@@ -120,6 +129,7 @@ public class ConcertListeningFixtureTest {
                 var stageB = new java.util.HashSet<BlockPos>();
                 for (int i = 0; i < count; i++) (i % 2 == 0 ? stageA : stageB).add(voices[i].pos);
                 renderer.open(RATE, 2, false, true);
+                var pairChannels = new ChannelFingerprint();
                 for (int b = -220; b < blocks; b++) {
                     int index = Math.max(0, b);
                     var a = new SoundfieldRenderer.PcmBus(score[index], stageA, 1);
@@ -128,14 +138,41 @@ public class ConcertListeningFixtureTest {
                     var pair = List.of(a, bBus);
                     long begin = System.nanoTime();
                     renderer.processBuses(pair, FRAMES, listener);
-                    if (b >= 0)
+                    if (b >= 0) {
                         times[b] = System.nanoTime() - begin;
+                        pairChannels.add(renderer);
+                    }
                 }
                 Arrays.sort(times);
                 Files.writeString(
                         dir.resolve("two-fields-32.txt"), times[blocks / 2] + " " + times[blocks * 95 / 100]);
+                assertEquals("Moving listener between two independent fields of 16 radiators",
+                        "1fdcbae3377a7f7aa0858bf8a3e825ec5a24a8271788e8801db00f675b9ecbcb", pairChannels.finish());
                 renderer.close();
             }
+        }
+    }
+
+    /** Interleaved signed 16-bit left, right and reverb send, in playback order. */
+    private static final class ChannelFingerprint {
+        private final java.security.MessageDigest digest;
+        private final byte[] block = new byte[FRAMES * 6];
+
+        ChannelFingerprint() throws java.security.NoSuchAlgorithmException {
+            digest = java.security.MessageDigest.getInstance("SHA-256");
+        }
+
+        void add(SoundfieldRenderer renderer) {
+            for (int i = 0; i < FRAMES; i++) {
+                put(block, i * 6, renderer.dryL()[i]);
+                put(block, i * 6 + 2, renderer.dryR()[i]);
+                put(block, i * 6 + 4, renderer.wetSend()[i]);
+            }
+            digest.update(block);
+        }
+
+        String finish() {
+            return java.util.HexFormat.of().formatHex(digest.digest());
         }
     }
 
