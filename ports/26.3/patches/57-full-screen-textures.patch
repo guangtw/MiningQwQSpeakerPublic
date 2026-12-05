@@ -1,0 +1,18 @@
+--- a/main/com/example/screen/MusicConsoleScreen.java
++++ b/main/com/example/screen/MusicConsoleScreen.java
+@@ -1666,5 +1666,5 @@
+         if (artwork != null) {
+             ctx.blit(RenderPipelines.GUI_TEXTURED, artwork.id(), x, y, 0f, 0f,
+-                    size, size, artwork.width(), artwork.height());
++                    size, size, artwork.width(), artwork.height(), artwork.width(), artwork.height());
+             return;
+         }
+--- a/main/com/example/screen/NeteaseQrLoginScreen.java
++++ b/main/com/example/screen/NeteaseQrLoginScreen.java
+@@ -332,5 +332,5 @@
+             // textureWidth/Height = 贴图真实像素；width/height = 屏幕绘制区域
+             context.blit(RenderPipelines.GUI_TEXTURED, boundTextureId,
+-                    qr.x(), qr.y(), 0f, 0f, qr.width(), qr.height(), textureW, textureH);
++                    qr.x(), qr.y(), 0f, 0f, qr.width(), qr.height(), textureW, textureH, textureW, textureH);
+         } else {
+             context.centeredText(font, Component.literal("…"),
