@@ -327,3 +327,31 @@
 +        ScreenDrafts.resize(this, () -> super.resize(width, height));
      }
  
+--- a/main/com/example/screen/SpeakerScreenHandler.java
++++ b/main/com/example/screen/SpeakerScreenHandler.java
+@@ -22,4 +22,5 @@
+     private SpeakerBlockEntity speaker;
+     private final BlockPos speakerPos;
++    private final net.minecraft.world.level.Level world;
+ 
+     // 客户端构造器（用于创建菜单时）
+@@ -43,4 +44,5 @@
+         this.speaker = speaker;
+         this.speakerPos = speakerPos;
++        this.world = inventory.player.level();
+     }
+ 
+@@ -68,11 +70,6 @@
+     public SpeakerBlockEntity getSpeaker() {
+         if (speaker == null && speakerPos != null) {
+-            var client = net.minecraft.client.Minecraft.getInstance();
+-            if (client.level != null) {
+-                var be = LoadedWorldAccess.getBlockEntity(client.level, speakerPos);
+-                if (be instanceof SpeakerBlockEntity s) {
+-                    speaker = s.resolveLineArrayRootEntityOrSelf();
+-                }
+-            }
++            var found = LoadedWorldAccess.getBlockEntity(world, speakerPos, SpeakerBlockEntity.class);
++            if (found != null) speaker = found.resolveLineArrayRootEntityOrSelf();
+         }
+         return speaker;
