@@ -21,6 +21,7 @@ public class SpeakerScreenHandler extends ScreenHandler {
 
     private SpeakerBlockEntity speaker;
     private final BlockPos speakerPos;
+    private final net.minecraft.world.World world;
 
     // 客户端构造器（用于创建菜单时）
     public SpeakerScreenHandler(int syncId, PlayerInventory inventory, BlockPos speakerPos) {
@@ -42,6 +43,7 @@ public class SpeakerScreenHandler extends ScreenHandler {
         super(ModScreens.SPEAKER_SCREEN_HANDLER, syncId);
         this.speaker = speaker;
         this.speakerPos = speakerPos;
+        this.world = inventory.player.getWorld();
     }
 
     @Override
@@ -67,13 +69,8 @@ public class SpeakerScreenHandler extends ScreenHandler {
 
     public SpeakerBlockEntity getSpeaker() {
         if (speaker == null && speakerPos != null) {
-            var client = net.minecraft.client.MinecraftClient.getInstance();
-            if (client.world != null) {
-                var be = LoadedWorldAccess.getBlockEntity(client.world, speakerPos);
-                if (be instanceof SpeakerBlockEntity s) {
-                    speaker = s.resolveLineArrayRootEntityOrSelf();
-                }
-            }
+            var be = LoadedWorldAccess.getBlockEntity(world, speakerPos);
+            if (be instanceof SpeakerBlockEntity s) speaker = s.resolveLineArrayRootEntityOrSelf();
         }
         return speaker;
     }
