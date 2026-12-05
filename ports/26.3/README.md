@@ -1,5 +1,11 @@
 # Minecraft 26.3
 
+## 1.0.1-alpha.3 光影兼容修复
+
+Iris 开启光影时，旧版在绘制手持音箱或巨幕阴影时可能报 `Missing elements in vertex`。本版为这些模型补齐法线与纹理坐标。在 Fabric Loader 0.20.1、Fabric API 0.169.0+26.3、Iris 1.11.7 和 Sodium 0.9.2 上，已用 iterationRP 0.8.9 和 0.8.31 验证六种手持设备、世界设备和游戏内重新开启光影。公开版 367 项自动测试全部通过。
+
+## 从源码构建
+
 从仓库根目录运行以下命令。需要 Python 3、Git、JDK 21 与 JDK 25。将 `JAVA21_HOME` 和 `JAVA25_HOME` 设为对应 JDK 路径，在当前终端将 `JAVA_HOME` 设为 `JAVA25_HOME`。
 
 ```powershell
