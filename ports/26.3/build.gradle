@@ -74,6 +74,13 @@ def legacyResources = new File(edition, 'src/main/resources')
 def targetResources = new File(port, 'src/main/resources')
 sourceSets.main.resources.srcDirs = [targetResources]
 tasks.named('processResources') {
+    includeEmptyDirs = false
+    doFirst {
+        // Copy does not remove resources retired by a newer version of the port.
+        if (destinationDir.exists() && !destinationDir.deleteDir()) {
+            throw new GradleException("Cannot refresh generated resources in " + destinationDir)
+        }
+    }
     inputs.property('edition', editionName)
     inputs.property('modVersion', project.version.toString())
     from(legacyResources) {
@@ -107,6 +114,7 @@ tasks.named('jar') {
     }
 }
 tasks.withType(AbstractArchiveTask).configureEach {
+    includeEmptyDirs = false
     preserveFileTimestamps = false
     reproducibleFileOrder = true
 }
