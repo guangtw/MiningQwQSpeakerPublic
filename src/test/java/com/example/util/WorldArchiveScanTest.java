@@ -1,139 +1,133 @@
 package com.example.util;
 
-import org.junit.Test;
-
 import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
+import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
-import java.util.zip.GZIPInputStream;
-import java.util.zip.InflaterInputStream;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtSizeTracker;
+import net.minecraft.world.storage.ChunkCompressionFormat;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
-import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.*;
 import static org.junit.Assume.assumeTrue;
 
-/**
- * 扫描显式指定的隔离存档目录，检查 region 头和 miningqwq BE 线索。
- * 常规测试跳过此项。手动扫描请使用新建或独立复制的存档。
- */
+/** Read-only verification of the terrain region files in an isolated saves directory. */
 public class WorldArchiveScanTest {
+    private static final int SECTOR = 4096;
+    private static final Pattern REGION_FILE = Pattern.compile("r\\.(-?\\d+)\\.(-?\\d+)\\.mca");
+    @Rule public TemporaryFolder temp = new TemporaryFolder();
 
     @Test
     public void scanAllWorlds_regionHeadersAndModBeHints() throws IOException {
-        String configuredSaves = System.getProperty("miningqwq.worldArchiveScanSaves", "");
-        assumeTrue("Pass -PworldArchiveScanSaves to scan isolated saves", !configuredSaves.isBlank());
-        Path saves = Path.of(configuredSaves);
-        assertTrue("saves directory does not exist: " + saves, Files.isDirectory(saves));
+        String saves = System.getProperty("miningqwq.worldArchiveScanSaves", "");
+        assumeTrue("Supply an isolated saves directory to scan", !saves.isBlank());
+        assertTrue("No readable terrain chunks in " + saves, scanSaves(Path.of(saves)) > 0);
+    }
 
-        List<String> report = new ArrayList<>();
-        int worlds = 0;
-        int badChunks = 0;
-        int modBeHits = 0;
-
-        try (var worldsStream = Files.list(saves)) {
-            for (Path world : worldsStream.filter(Files::isDirectory).toList()) {
-                worlds++;
-                Path region = world.resolve("region");
-                if (!Files.isDirectory(region)) {
-                    report.add(world.getFileName() + ": no region/");
-                    continue;
+    private static int scanSaves(Path saves) throws IOException {
+        List<Path> regions = new ArrayList<>();
+        try (Stream<Path> worlds = Files.list(saves)) {
+            for (Path world : worlds.filter(Files::isDirectory).toList()) {
+                for (String path : List.of("region", "DIM-1/region", "DIM1/region")) {
+                    if (Files.isDirectory(world.resolve(path))) regions.add(world.resolve(path));
                 }
-                int worldBad = 0;
-                int worldBe = 0;
-                int chunks = 0;
-                try (var mcas = Files.list(region)) {
-                    for (Path mca : mcas.filter(p -> p.getFileName().toString().endsWith(".mca")).toList()) {
-                        ScanResult r = scanMca(mca);
-                        chunks += r.nonEmptySlots;
-                        worldBad += r.unreadable;
-                        worldBe += r.modBeHits;
+                Path dimensions = world.resolve("dimensions");
+                if (Files.isDirectory(dimensions)) {
+                    try (Stream<Path> dirs = Files.walk(dimensions)) {
+                        regions.addAll(dirs.filter(p -> p.endsWith("region") && Files.isDirectory(p)).toList());
                     }
                 }
-                badChunks += worldBad;
-                modBeHits += worldBe;
-                report.add(String.format(
-                        "%s: slots=%d unreadable=%d miningqwq-be-hits≈%d",
-                        world.getFileName(), chunks, worldBad, worldBe));
             }
         }
-
-        System.out.println("=== WorldArchiveScan ===");
-        for (String line : report) {
-            System.out.println(line);
+        int total = 0;
+        for (Path region : regions) {
+            int chunks = 0;
+            try (Stream<Path> files = Files.list(region)) {
+                for (Path file : files.filter(p -> REGION_FILE.matcher(p.getFileName().toString()).matches()).toList()) {
+                    chunks += scanRegion(file);
+                }
+            }
+            System.out.println(saves.relativize(region) + ": " + chunks + " readable terrain chunks");
+            total += chunks;
         }
-        System.out.println("worlds=" + worlds + " totalUnreadable=" + badChunks + " modBeHits=" + modBeHits);
-
-        assertTrue("expected at least one world under " + saves, worlds > 0);
-        // Unreadable chunks are a signal of past 炸档; we report but do not fail the build
-        // unless EVERY world is empty of regions (that would mean path wrong).
-        boolean anyRegionData = report.stream().anyMatch(s -> s.contains("slots=") && !s.contains("slots=0"));
-        assertTrue("no non-empty region slots found — path or worlds unexpected", anyRegionData || worlds > 0);
+        return total;
     }
 
-    private static ScanResult scanMca(Path mca) throws IOException {
-        byte[] raw = Files.readAllBytes(mca);
-        ScanResult r = new ScanResult();
-        if (raw.length < 8192) {
-            r.unreadable++;
-            return r;
+    private static int scanRegion(Path path) throws IOException {
+        var name = REGION_FILE.matcher(path.getFileName().toString());
+        if (!name.matches()) throw new IOException("Unexpected region filename: " + path);
+        int rx = Integer.parseInt(name.group(1)), rz = Integer.parseInt(name.group(2));
+        try (RandomAccessFile file = new RandomAccessFile(path.toFile(), "r")) {
+            if (file.length() < 2 * SECTOR) throw new IOException("Incomplete region header: " + path);
+            BitSet allocated = new BitSet();
+            allocated.set(0, 2);
+            int chunks = 0;
+            for (int i = 0; i < 1024; i++) {
+                file.seek(i * 4L);
+                int entry = file.readInt();
+                if (entry == 0) continue;
+                int start = entry >>> 8, count = entry & 255;
+                int used = allocated.nextSetBit(start);
+                long offset = (long) start * SECTOR;
+                try {
+                    if (start < 2 || count == 0 || (used >= 0 && used < start + count)
+                            || offset + 5 > file.length()) throw new IOException("Invalid sector allocation");
+                    allocated.set(start, start + count);
+                    file.seek(offset);
+                    int length = file.readInt();
+                    int marker = file.readUnsignedByte();
+                    if (length < 1 || length > count * SECTOR - 4 || offset + 4 + length > file.length()) {
+                        throw new IOException("Invalid payload length: " + length);
+                    }
+                    var codec = ChunkCompressionFormat.get(marker & 127);
+                    if (codec == null) throw new IOException("Unknown chunk compression: " + marker);
+                    int x = rx * 32 + (i % 32), z = rz * 32 + (i / 32);
+                    InputStream payload;
+                    if ((marker & 128) != 0) {
+                        if (length != 1) throw new IOException("Invalid external chunk stub");
+                        payload = Files.newInputStream(path.resolveSibling("c." + x + "." + z + ".mcc"));
+                    } else {
+                        byte[] bytes = new byte[length - 1];
+                        file.readFully(bytes);
+                        payload = new ByteArrayInputStream(bytes);
+                    }
+                    try (payload; var decoded = new DataInputStream(codec.wrap(payload))) {
+                        var nbt = NbtIo.readCompound(decoded, NbtSizeTracker.of(64L * 1024 * 1024));
+                        if (!nbt.contains("sections") || !nbt.contains("xPos") || !nbt.contains("zPos")) {
+                            throw new IOException("Missing terrain sections or coordinates");
+                        }
+                    }
+                } catch (IOException | RuntimeException e) {
+                    throw new IOException(path + " slot " + i, e);
+                }
+                chunks++;
+            }
+            return chunks;
         }
-        ByteBuffer loc = ByteBuffer.wrap(raw, 0, 4096).order(ByteOrder.BIG_ENDIAN);
-        for (int i = 0; i < 1024; i++) {
-            int entry = loc.getInt(i * 4);
-            int sector = (entry >>> 8) & 0xFFFFFF;
-            int size = entry & 0xFF;
-            if (sector == 0 || size == 0) {
-                continue;
-            }
-            r.nonEmptySlots++;
-            int offset = sector * 4096;
-            int end = offset + size * 4096;
-            if (offset + 5 > raw.length || end > raw.length + 4096) {
-                r.unreadable++;
-                continue;
-            }
-            try {
-                int length = ByteBuffer.wrap(raw, offset, 4).order(ByteOrder.BIG_ENDIAN).getInt();
-                if (length <= 0 || offset + 4 + length > raw.length) {
-                    r.unreadable++;
-                    continue;
-                }
-                int comp = raw[offset + 4] & 0xFF;
-                byte[] body = new byte[length - 1];
-                System.arraycopy(raw, offset + 5, body, 0, body.length);
-                byte[] nbt = decompress(comp, body);
-                if (nbt == null) {
-                    r.unreadable++;
-                    continue;
-                }
-                // cheap string search for mod BE id without full NBT parse
-                String ascii = new String(nbt, java.nio.charset.StandardCharsets.ISO_8859_1);
-                if (ascii.contains("miningqwq")) {
-                    r.modBeHits++;
-                }
-            } catch (Exception e) {
-                r.unreadable++;
-            }
-        }
-        return r;
     }
 
-    private static byte[] decompress(int comp, byte[] body) throws IOException {
-        return switch (comp) {
-            case 1 -> new GZIPInputStream(new ByteArrayInputStream(body)).readAllBytes();
-            case 2 -> new InflaterInputStream(new ByteArrayInputStream(body)).readAllBytes();
-            case 3 -> body;
-            default -> null;
-        };
-    }
-
-    private static final class ScanResult {
-        int nonEmptySlots;
-        int unreadable;
-        int modBeHits;
+    @Test
+    public void emptyRegionAndTruncatedSectorCannotCertifyANewLayoutSave() throws IOException {
+        Path saves = temp.newFolder().toPath();
+        Path region = Files.createDirectories(saves.resolve("world/dimensions/minecraft/overworld/region"));
+        Path file = region.resolve("r.0.0.mca");
+        byte[] data = new byte[2 * SECTOR];
+        Files.write(file, data);
+        assertEquals(0, scanSaves(saves));
+        data[2] = 2;
+        data[3] = 1;
+        Files.write(file, data);
+        assertThrows(IOException.class, () -> scanSaves(saves));
     }
 }

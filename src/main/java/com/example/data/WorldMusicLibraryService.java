@@ -3,6 +3,7 @@ package com.example.data;
 import net.minecraft.server.world.ServerWorld;
 
 import java.util.Collection;
+import java.nio.file.Path;
 
 /** Entry point for server-side world library access and one-time legacy import. */
 public final class WorldMusicLibraryService {
@@ -11,8 +12,16 @@ public final class WorldMusicLibraryService {
 
     public static WorldMusicLibraryState get(ServerWorld world) {
         WorldMusicLibraryState state = WorldMusicLibraryState.get(world);
-        importLegacyConfigOnce(state, LegacySongLibraryImporter.readDefault());
+        if (!state.isLegacyConfigImported()) {
+            importLegacyFile(state, LegacySongLibraryImporter.defaultPath());
+        }
         return state;
+    }
+
+    static boolean importLegacyFile(WorldMusicLibraryState state, Path file) {
+        if (state.isLegacyConfigImported()) return false;
+        return LegacySongLibraryImporter.tryRead(file)
+                .map(songs -> importLegacyConfigOnce(state, songs)).orElse(false);
     }
 
     static boolean importLegacyConfigOnce(WorldMusicLibraryState state, Collection<WorldSong> legacySongs) {

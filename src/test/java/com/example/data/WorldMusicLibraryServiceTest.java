@@ -8,6 +8,20 @@ import static org.junit.Assert.*;
 
 public class WorldMusicLibraryServiceTest {
 
+    @org.junit.Rule public org.junit.rules.TemporaryFolder temp = new org.junit.rules.TemporaryFolder();
+
+    @Test
+    public void repairedLegacyLibraryCanBeImportedAfterMalformedJson() throws Exception {
+        var file = temp.newFile().toPath();
+        var state = new WorldMusicLibraryState();
+        java.nio.file.Files.writeString(file, "{");
+        assertFalse(WorldMusicLibraryService.importLegacyFile(state, file));
+        assertFalse(state.isLegacyConfigImported());
+        java.nio.file.Files.writeString(file, "{\"songs\":[{\"id\":\"qa\",\"name\":\"QA\"}]}");
+        assertTrue(WorldMusicLibraryService.importLegacyFile(state, file));
+        assertNotNull(state.getSong("qa"));
+    }
+
     @Test
     public void legacyConfigIsImportedOnlyOnceAndBecomesLibraryContent() {
         WorldMusicLibraryState state = new WorldMusicLibraryState();
