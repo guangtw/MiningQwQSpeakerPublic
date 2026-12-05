@@ -114,6 +114,9 @@ public final class MaterialTable {
             return CRYSTAL;
         }
         if (contains(block, "obsidian")) return VOLCANIC;
+        if (block.equals("shelf_mushroom") || block.equals("red_shrub")
+                || block.endsWith("poplar_leaves") || block.endsWith("poplar_sapling")) return PLANTS;
+        if (block.startsWith("poplar_") || block.startsWith("stripped_poplar_")) return TIMBER;
         // 多孔岩必须先于 loose sand / generic stone。
         if (contains(block, "sandstone", "tuff", "calcite", "dripstone")) return POROUS;
         if (contains(block, "concrete", "terracotta", "brick", "quartz", "prismarine", "tile")) {

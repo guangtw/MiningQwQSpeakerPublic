@@ -21,6 +21,13 @@ import static org.junit.Assert.assertTrue;
 
 public class MaterialTableTest {
     @Test
+    public void wildernessBoundBlocksUseTheirMaterialWhenTheSoundGroupIsAmbiguous() {
+        assertEquals(VEGETATION, MaterialTable.ofNames("shelf_mushroom", "wood").family());
+        assertEquals(VEGETATION, MaterialTable.ofNames("red_shrub", "").family());
+        assertEquals(VEGETATION, MaterialTable.ofNames("red_poplar_leaves", "").family());
+        assertEquals(WOOD, MaterialTable.ofNames("poplar_stairs", "").family());
+    }
+    @Test
     public void sandstoneIsBetweenLooseSandAndHardStone() {
         AcousticMaterial sandstone = MaterialTable.ofNames("sandstone", "stone");
         AcousticMaterial sand = MaterialTable.ofNames("sand", "sand");
