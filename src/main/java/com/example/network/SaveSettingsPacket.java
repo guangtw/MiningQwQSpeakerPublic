@@ -84,6 +84,14 @@ public record SaveSettingsPacket(BlockPos pos, SettingsType type, int volume, in
                     return;
                 }
 
+                if (blockEntity instanceof SpeakerBlockEntity speaker && !speaker.canPlayerUse(context.player())) {
+                    return;
+                }
+                if (blockEntity instanceof MusicConsoleBlockEntity console
+                        && !ConsoleAccessControl.canControlConsole(context.player(), console)) {
+                    return;
+                }
+
                 if (packet.type() == SettingsType.SPEAKER && blockEntity instanceof SpeakerBlockEntity speaker) {
                     SpeakerBlockEntity targetSpeaker = speaker.resolveLineArrayRootEntityOrSelf();
                     int oldVolume = targetSpeaker.getVolume();

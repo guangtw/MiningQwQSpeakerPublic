@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " R",
+    "CI"
+  ],
+  "key": {
+    "R": "minecraft:redstone_torch",
+    "C": "minecraft:comparator",
+    "I": "minecraft:iron_ingot"
+  },
+  "result": {
+    "id": "miningqwq:remote_controller",
+    "count": 1
+  }
+}

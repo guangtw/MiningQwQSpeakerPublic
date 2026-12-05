@@ -4,7 +4,8 @@
 
 ```powershell
 .\ports\26.3\gradlew.bat -p ports/26.3 build acousticParity
-python scripts/release/package.py build/minecraft-26.3/libs/MiningQwQ-1.0.1-alpha.1-mc26.3-public.jar
+$version = (Get-Content ports/26.3/version.txt).Trim()
+python scripts/release/package.py "build/minecraft-26.3/libs/MiningQwQ-$version-mc26.3-public.jar"
 ```
 
 安装 `build/minecraft-26.3/libs/` 中以 `-mc26.3-public.jar` 结尾的文件，与 26.3 对应的 Fabric API 一起放进客户端和服务端。Gradle 的 `runClient` 和 `runServer` 分别使用此目标独立的开发目录。公开分发 ZIP 同时包含源码、依赖源码与许可。

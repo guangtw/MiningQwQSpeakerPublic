@@ -44,7 +44,7 @@ if (providers.gradleProperty('editionRoot').isPresent() && file(providers.gradle
 }
 def privateEdition = edition != publicRoot
 def editionName = privateEdition ? 'private' : 'public'
-version = '1.0.1-alpha.1'
+version = new File(port, 'version.txt').getText('UTF-8').trim()
 group = 'com.example'
 base.archivesName = 'MiningQwQ'
 if (privateEdition) {
@@ -87,6 +87,12 @@ tasks.named('processResources') {
         exclude 'fabric.mod.json', 'miningqwq.mixins.json'
         exclude 'assets/miningqwq/shaders/core/wire_coverage.*'
         exclude { !it.directory && new File(targetResources, it.path).isFile() }
+    }
+    if (privateEdition) {
+        from(new File(publicRoot, 'src/main/resources')) {
+            include 'data/miningqwq/recipe/**', 'data/miningqwq/advancement/recipes/**', 'data/miningqwq/loot_table/blocks/**'
+            exclude { !it.directory && new File(targetResources, it.path).isFile() }
+        }
     }
     inputs.file(new File(legacyResources, 'fabric.mod.json'))
     doLast {
@@ -158,6 +164,6 @@ tasks.named('test', Test) {
 tasks.register('acousticParity', Test) {
     useJUnit()
     testClassesDirs = sourceSets.acousticTest.output.classesDirs
-    // Do not pull the full unported mod into the acoustic-only test build.
+    // Run the acoustic reference without initializing client rendering or UI.
     classpath = sourceSets.acoustic.output + sourceSets.acousticTest.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
 }

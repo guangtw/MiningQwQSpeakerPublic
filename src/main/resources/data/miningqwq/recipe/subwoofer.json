@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " N ",
+    "ISI",
+    " I "
+  ],
+  "key": {
+    "N": "minecraft:note_block",
+    "I": "minecraft:iron_ingot",
+    "S": "miningqwq:surround_speaker"
+  },
+  "result": {
+    "id": "miningqwq:subwoofer",
+    "count": 1
+  }
+}

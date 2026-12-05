@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " Q ",
+    " S "
+  ],
+  "key": {
+    "Q": "minecraft:quartz",
+    "S": "miningqwq:surround_speaker"
+  },
+  "result": {
+    "id": "miningqwq:tweeter",
+    "count": 1
+  }
+}

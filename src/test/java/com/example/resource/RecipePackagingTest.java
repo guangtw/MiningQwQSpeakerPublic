@@ -17,12 +17,13 @@ import static org.junit.Assert.assertTrue;
 
 public class RecipePackagingTest {
     @Test
-    public void shapedRecipesUseMinecraft1214DatapackFormat() throws Exception {
+    public void packagedDevicesHaveRecipesUnlocksAndBlockDrops() throws Exception {
         Map<String, String> recipes = Map.of(
                 "line_array_speaker", "line_array_speaker",
                 "music_console", "music_console",
                 "scaffold", "scaffold",
                 "speaker", "surround_speaker",
+                "subwoofer", "subwoofer", "tweeter", "tweeter", "remote_controller", "remote_controller",
                 "web_screen", "web_screen");
 
         String packagedJar = System.getProperty("miningqwq.packagedJar");
@@ -33,6 +34,12 @@ public class RecipePackagingTest {
                 String path = "data/miningqwq/recipe/" + filename;
                 var entry = jar.getEntry(path);
                 assertNotNull(path, entry);
+                String unlock = "data/miningqwq/advancement/recipes/" + filename;
+                assertNotNull(unlock, jar.getEntry(unlock));
+                if (!recipe.getKey().equals("remote_controller")) {
+                    String loot = "data/miningqwq/loot_table/blocks/" + recipe.getValue() + ".json";
+                    assertNotNull(loot, jar.getEntry(loot));
+                }
                 assertNull(jar.getEntry("data/miningqwq/recipes/" + filename));
                 try (InputStream input = jar.getInputStream(entry);
                      var reader = new InputStreamReader(input, StandardCharsets.UTF_8)) {
@@ -45,7 +52,7 @@ public class RecipePackagingTest {
                         var value = ingredient.getValue();
                         assertTrue(path + " ingredient " + ingredient.getKey(),
                                 value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()
-                                        && value.getAsString().startsWith("minecraft:"));
+                                        && (value.getAsString().startsWith("minecraft:") || value.getAsString().equals("miningqwq:surround_speaker")));
                     }
                 }
             }
