@@ -1,0 +1,6 @@
+--- a/main/com/example/screen/NeteaseSourceSettingsScreen.java
++++ b/main/com/example/screen/NeteaseSourceSettingsScreen.java
+@@ -267,3 +267,2 @@
+     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+-        extractBackground(context, mouseX, mouseY, delta);
+ 
