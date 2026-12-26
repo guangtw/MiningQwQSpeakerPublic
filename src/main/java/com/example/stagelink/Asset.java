@@ -34,15 +34,20 @@ public record Asset(String uri) {
         catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
     }
 
+    /** The bytes are known to be invalid. Other I/O errors must not cause eviction. */
+    static final class InvalidContent extends IOException {
+        InvalidContent(String message) { super(message); }
+    }
+
     public static Asset inspect(InputStream input, String ext) throws IOException {
         MessageDigest hash = digest();
         byte[] head = input.readNBytes(16);
-        if (!matches(head, ext)) throw new IOException("音频格式与文件头不匹配");
+        if (!matches(head, ext)) throw new InvalidContent("音频格式与文件头不匹配");
         hash.update(head);
         long length = head.length;
         byte[] chunk = new byte[65536];
         for (int n; (n = input.read(chunk)) != -1;) {
-            if ((length += n) > LIMIT) throw new IOException("单曲不能超过 128 MiB");
+            if ((length += n) > LIMIT) throw new InvalidContent("单曲不能超过 128 MiB");
             hash.update(chunk, 0, n);
         }
         return new Asset("asset://" + HexFormat.of().formatHex(hash.digest()) + "." + ext);

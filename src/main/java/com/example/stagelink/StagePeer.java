@@ -46,7 +46,7 @@ final class StagePeer {
     private Path part;
     private InputStream input;
     private OutputStream output;
-    private boolean closed;
+    private volatile boolean closed;
     private boolean signaled;
 
     StagePeer(Asset asset, boolean sending, Consumer<String> signal) throws IOException {
@@ -98,6 +98,7 @@ final class StagePeer {
 
     private void serve(HttpExchange ex, String base) {
         try (ex) {
+            if (closed) { ex.sendResponseHeaders(410,-1);return; }
             String path = ex.getRequestURI().getRawPath();
             if (!host.equals(ex.getRequestHeaders().getFirst("Host")) || !path.startsWith(base)) {
                 ex.sendResponseHeaders(403,-1);
@@ -141,6 +142,7 @@ final class StagePeer {
                 if (voice!=null && !Set.of("signal","state","config","error").contains(route)) throw new IOException();
                 data = handle(route,ex);
             }
+            if (closed) { ex.sendResponseHeaders(410,-1);return; }
             var headers = ex.getResponseHeaders();
             headers.set("Content-Type",page ? (route.isEmpty() ? "text/html" : "text/javascript") : "application/octet-stream");
             headers.set("Cache-Control","no-store");
@@ -159,7 +161,8 @@ final class StagePeer {
             switch (route) {
                 case "config" -> {
                     if (sending && voice==null && input == null) {
-                        var path = AssetStore.verified(asset);
+                        var path = AssetStore.forSharing(asset);
+                        if (closed) throw new InterruptedIOException();
                         size = Files.size(path);
                         input = new BufferedInputStream(Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS));
                     }
@@ -216,7 +219,7 @@ final class StagePeer {
                 if (bytes == size) {
                     output.close();
                     output = null;
-                    AssetStore.receive(part,asset);
+                    AssetStore.receive(part,asset,()->closed);
                     part = null;
                 }
             }
@@ -249,6 +252,8 @@ final class StagePeer {
     }
 
     void close() {
+        if (closed) return;
+        closed=true;
         if(voice!=null) voice.close();
         if (browser != null) {
             try { browser.close(true); } catch (RuntimeException ignored) {}
@@ -257,7 +262,6 @@ final class StagePeer {
         WORK.execute(() -> {
             http.stop(0);
             synchronized (this) {
-                closed = true;
                 try { if (input != null) input.close(); } catch (IOException ignored) {}
                 try { if (output != null) output.close(); } catch (IOException ignored) {}
                 try { if (part != null) Files.deleteIfExists(part); } catch (IOException ignored) {}

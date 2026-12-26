@@ -40,7 +40,13 @@ public final class StageClient {
     private final Map<UUID,GameAsset> relays=new LinkedHashMap<>();
     private final Map<UUID,Long> fallback=new HashMap<>();
     private final Map<Asset,Long> requested = new HashMap<>();
-    private final Map<UUID,Asset> available = new LinkedHashMap<>();
+    private final AssetChecks checks=new AssetChecks(AssetStore::verified,StageServices.IO,
+            task->MinecraftClient.getInstance().execute(task),this::checked);
+    private record Offer(Asset key,long issued) {
+        Offer(Asset key) { this(key,System.nanoTime()); }
+        boolean expired(long now) { return now-issued>15_000_000_000L; }
+    }
+    private final Map<UUID,Offer> available = new LinkedHashMap<>();
     private boolean connected, asked, prompt;
     private int tick;
     private String status = "拖入本地歌曲，或选择文件";
@@ -104,12 +110,43 @@ public final class StageClient {
         if (!allow) { s.clear(); s.cloud.choose(0); }
         s.send(allow ? JOIN : LEAVE,NONE,"");
         s.note(allow ? "本次联机已允许直连与分享" : "已关闭直连，仅播放本机缓存");
-        if (allow) s.requested.keySet().forEach(s::request);
+        if (allow) List.copyOf(s.requested.keySet()).forEach(s::request);
     }
 
     private void request(Asset key) {
+        if (connected && requested.containsKey(key) && !receiving(key)) checks.request(key);
+    }
+
+    private boolean receiving(Asset key) {
+        return relays.values().stream().anyMatch(r -> !r.sending && r.key.equals(key)) ||
+                links.values().stream().anyMatch(link -> key.equals(link.asset) && !link.sending);
+    }
+
+    private void checked(AssetChecks.Result result) {
+        if (current!=this || !connected) return;
+        var key=result.key();
+        if (result.state()==AssetChecks.State.VERIFIED) {
+            requested.remove(key);
+            for (var id:result.queries()) {
+                if (links.containsKey(id) || relays.containsKey(id) || links.size()+relays.size()>=4) continue;
+                if (available.size()>=128) available.remove(available.keySet().iterator().next());
+                available.put(id,new Offer(key));
+                send(HAVE,id,key.uri());
+            }
+            return;
+        }
+        if (!result.wanted() || !requested.containsKey(key) || receiving(key)) return;
+        if (result.state()==AssetChecks.State.UNREADABLE) {
+            note("无法读取共听缓存，请检查文件权限");
+            return;
+        }
         if (cloud.download(key)) { status="正在查询服主曲库"; return; }
         send(WANT,NONE,key.uri());
+    }
+
+    private boolean consumeOffer(UUID id,Asset key) {
+        var offer=available.remove(id);
+        return offer!=null && offer.key().equals(key) && !offer.expired(System.nanoTime());
     }
 
     private void downloaded(Asset key,boolean ok) {
@@ -160,6 +197,7 @@ public final class StageClient {
         relays.clear();
         fallback.clear();
         requested.clear();
+        checks.clear();
         available.clear();
     }
 
@@ -186,7 +224,11 @@ public final class StageClient {
             },Text.literal("加入本次 StageLink 共听？"),
                     Text.literal("允许与同服听众直连，双方可能看到对方的 IP。自动接收当前和下一首，并分享对应的缓存。可用 /stagelink leave 关闭。")));
         }
-        if (tick % 100 == 0) requested.values().removeIf(start -> System.nanoTime()-start > 30_000_000_000L);
+        if (tick % 100 == 0) {
+            long now=System.nanoTime();
+            requested.values().removeIf(start -> now-start > 30_000_000_000L);
+            available.values().removeIf(offer->offer.expired(now));
+        }
         var it = links.entrySet().iterator();
         while (it.hasNext()) {
             var entry = it.next();
@@ -253,18 +295,18 @@ public final class StageClient {
             Asset key=new Asset(fields[0]);
             var peer=links.get(id);
             if (peer!=null && (peer.sending!=tx || !key.equals(peer.asset))) return;
-            if (tx ? peer==null && !key.equals(available.remove(id)) : !requested.containsKey(key) || AssetStore.present(key)) {
+            if (tx ? peer==null && !consumeOffer(id,key) : !requested.containsKey(key) || AssetStore.present(key)) {
                 send(CLOSE,id,"");
                 return;
             }
             if (peer!=null) { links.remove(id); peer.close(); }
             if (relays.size()+links.size()>=4 || fields.length!=(tx?1:2)) { send(CLOSE,id,""); return; }
             fallback.remove(id);
-            int size=tx ? Math.toIntExact(java.nio.file.Files.size(AssetStore.file(key))) : Integer.parseInt(fields[1]);
+            int size=tx ? AssetStore.checkedSize(key) : Integer.parseInt(fields[1]);
             var job=new GameAsset(key,id,tx,size,network.songMax());
             relays.put(id,job);
             note((tx?"中转分享":"中转接收")+" · "+((size+1023)/1024)+" KiB · 预计 "+job.secondsLeft(System.nanoTime())+" 秒 · 占用游戏流量");
-        } catch (IOException | IllegalArgumentException | ArithmeticException invalid) {
+        } catch (IllegalArgumentException invalid) {
             stopBand(id,true);
             note("单曲过大或中转授权无效");
         }
@@ -346,6 +388,7 @@ public final class StageClient {
             return;
         }
         if (msg.kind() == CLOSE) {
+            checks.close(id);
             available.remove(id);
             var relay=relays.get(id);
             if (relay!=null && relay.sending && relay.percent()==100) {
@@ -358,7 +401,7 @@ public final class StageClient {
                 link.close();
                 if (!link.route.isEmpty()) lastRoute = link.route;
                 if (link.sending && link.finished) status = "分享完成 · " + lastRoute;
-                if (!link.sending && AssetStore.present(link.asset)) {
+                if (!link.sending && AssetStore.known(link.asset)) {
                     if (requested.remove(link.asset) != null) note("歌曲已校验并缓存");
                 }
             } else if (Asset.valid(msg.body()) && requested.containsKey(new Asset(msg.body()))) {
@@ -379,11 +422,9 @@ public final class StageClient {
         Asset key = new Asset(msg.body());
         if (msg.kind() == CURRENT || msg.kind() == NEXT) {
             if (!asked && msg.kind() == CURRENT) prompt = true;
-            if (!AssetStore.present(key) && requested.size() < 32) {
+            if (requested.containsKey(key) || requested.size()<32) {
                 requested.put(key,System.nanoTime());
-                if (connected && relays.values().stream().noneMatch(r -> !r.sending && r.key.equals(key)) &&
-                        links.values().stream().noneMatch(link -> key.equals(link.asset) && !link.sending))
-                    request(key);
+                if (connected) request(key);
             }
             return;
         }
@@ -392,15 +433,13 @@ public final class StageClient {
             if (msg.kind() == SEND || msg.kind() == RECEIVE) send(CLOSE,id,"");
             return;
         }
-        if (msg.kind() == QUERY && AssetStore.present(key)) {
-            if (available.size() >= 128) available.remove(available.keySet().iterator().next());
-            available.put(id,key);
-            send(HAVE,id,key.uri());
+        if (msg.kind() == QUERY) {
+            checks.query(key,id);
             return;
         }
         if (network.requiresGame(false)) { send(CLOSE,id,""); return; }
         boolean sending = msg.kind() == SEND;
-        if (sending ? !key.equals(available.remove(id)) :
+        if (sending ? !consumeOffer(id,key) :
                 msg.kind() != RECEIVE || !requested.containsKey(key) || AssetStore.present(key)) return;
         try {
             StagePeer peer = new StagePeer(key,sending,sdp -> MinecraftClient.getInstance().execute(() -> {
@@ -410,7 +449,7 @@ public final class StageClient {
             note(sending ? "正在分享歌曲" : "正在建立共听连接");
         } catch (IOException | LinkageError failed) {
             if (network.canCarry(false)) {
-                if (sending) available.put(id,key);
+                if (sending) available.put(id,new Offer(key));
                 requestBand(id);
                 return;
             }

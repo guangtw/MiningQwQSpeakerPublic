@@ -6,73 +6,24 @@ import net.fabricmc.loader.api.FabricLoader;
 import java.io.*;
 import java.nio.file.*;
 import java.util.Locale;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 
 /** Only verified content in our private cache can be served. Never serve a path from a packet. */
 public final class AssetStore {
-    private static final Path ROOT = FabricLoader.getInstance().getGameDir().resolve("audio_cache/stagelink");
-    private static final long QUOTA = 2L << 30;
-    private static final ConcurrentHashMap<Asset,Stamp> checked = new ConcurrentHashMap<>();
-    private record Stamp(long bytes, long time) {}
+    private static final AssetCache CACHE = new AssetCache(
+            FabricLoader.getInstance().getGameDir().resolve("audio_cache/stagelink"), 2L << 30);
     public record Imported(Asset key, String title, long duration, long size) {}
 
-    static Path temp() throws IOException {
-        Files.createDirectories(ROOT);
-        return Files.createTempFile(ROOT,"incoming-",".part");
-    }
+    static Path temp() throws IOException { return CACHE.temp(); }
+    static Path file(Asset key) { return CACHE.file(key); }
+    static boolean known(Asset key) { return CACHE.known(key); }
+    static int checkedSize(Asset key) { return CACHE.checkedSize(key); }
+    static boolean present(Asset key) { return Files.isRegularFile(file(key),LinkOption.NOFOLLOW_LINKS); }
+    static Path verified(Asset key) throws IOException { return CACHE.verified(key,false); }
+    static Path forSharing(Asset key) throws IOException { return CACHE.verified(key,true); }
 
-    static Path file(Asset key) { return ROOT.resolve(key.name()); }
-
-    static boolean present(Asset key) {
-        return Files.isRegularFile(file(key), LinkOption.NOFOLLOW_LINKS);
-    }
-
-    static Path verified(Asset key) throws IOException {
-        Path p = file(key);
-        if (!present(key)) throw new FileNotFoundException();
-        Stamp stamp = new Stamp(Files.size(p),Files.getLastModifiedTime(p).toMillis());
-        if (!stamp.equals(checked.get(key))) {
-            if (!key.equals(inspect(p,key.extension()))) {
-                checked.remove(key);
-                Files.deleteIfExists(p);
-                throw new IOException("缓存校验失败");
-            }
-            checked.put(key,stamp);
-        }
-        return p;
-    }
-
-    private static Asset inspect(Path p, String ext) throws IOException {
-        try (InputStream input = Files.newInputStream(p,LinkOption.NOFOLLOW_LINKS)) {
-            return Asset.inspect(input,ext);
-        }
-    }
-
-    static void receive(Path part, Asset expected) throws IOException {
-        if (!expected.equals(inspect(part,expected.extension()))) throw new IOException("歌曲摘要不匹配");
-        commit(part,expected);
-    }
-
-    private static synchronized void commit(Path part, Asset key) throws IOException {
-        Path target = file(key);
-        if (present(key)) {
-            try {
-                verified(key);
-                Files.deleteIfExists(part);
-                return;
-            } catch (IOException corrupt) {
-                if (present(key)) throw corrupt;
-            }
-        }
-        long bytes = Files.size(part);
-        try (DirectoryStream<Path> cache = Files.newDirectoryStream(ROOT)) {
-            for (Path p : cache) {
-                if (!p.equals(part) && Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) bytes += Files.size(p);
-                if (bytes > QUOTA) throw new IOException("共听缓存已达 2 GiB，请清理 audio_cache/stagelink");
-            }
-        }
-        Files.move(part,target,StandardCopyOption.ATOMIC_MOVE);
-        checked.put(key,new Stamp(Files.size(target),Files.getLastModifiedTime(target).toMillis()));
+    static void receive(Path part, Asset expected, BooleanSupplier cancelled) throws IOException {
+        CACHE.receive(part,expected,cancelled);
     }
 
     public static Imported importFile(Path source) throws Exception {
@@ -93,9 +44,10 @@ public final class AssetStore {
                     out.write(buffer,0,n);
                 }
             }
-            Asset key = inspect(part,ext);
+            var incoming = CACHE.prepare(part,ext);
+            Asset key = incoming.key();
             long duration = duration(part,ext);
-            commit(part,key);
+            CACHE.commit(incoming,Thread.currentThread()::isInterrupted);
             return new Imported(key,name.substring(0,dot),duration,Files.size(file(key)));
         } finally {
             Files.deleteIfExists(part);

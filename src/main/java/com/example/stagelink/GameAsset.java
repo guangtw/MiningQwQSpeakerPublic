@@ -29,7 +29,7 @@ final class GameAsset {
     }
 
     private byte[] read() {
-        try (var in=Files.newInputStream(AssetStore.verified(key), LinkOption.NOFOLLOW_LINKS)) {
+        try (var in=Files.newInputStream(AssetStore.forSharing(key), LinkOption.NOFOLLOW_LINKS)) {
             byte[] data=in.readNBytes(size);
             if (data.length==size && in.read()==-1) return data;
         } catch (IOException ignored) {}
@@ -49,7 +49,7 @@ final class GameAsset {
                 try {
                     Files.write(part,buffer);
                     if (closed) return false;
-                    AssetStore.receive(part,key);
+                    AssetStore.receive(part,key,()->closed);
                     return true;
                 } finally { Files.deleteIfExists(part); }
             } catch (IOException failed) { return false; }

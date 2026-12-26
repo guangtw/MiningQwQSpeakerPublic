@@ -230,7 +230,8 @@ public final class AssetTransfers {
         try {
             job.check();
             if (job.upload()) {
-                Path source=AssetStore.verified(job.asset);
+                Path source=AssetStore.forSharing(job.asset);
+                job.check();
                 if (Files.size(source)!=job.size || uri.getRawQuery()==null) throw new IOException();
                 conn.setRequestMethod("PUT");
                 conn.setDoOutput(true);
@@ -253,7 +254,7 @@ public final class AssetTransfers {
             try {
                 try (var in=conn.getInputStream();var out=Files.newOutputStream(part)) { copy(job,in,out,bytes); }
                 job.check();
-                AssetStore.receive(part,job.asset);
+                AssetStore.receive(part,job.asset,()->job.cancelled);
             } finally { Files.deleteIfExists(part); }
         } finally { conn.disconnect(); }
     }
