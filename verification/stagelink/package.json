@@ -1,0 +1,8 @@
+{
+  "name": "miningqwq-stagelink-verification",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Disposable local browser tests, never included in the mod",
+  "engines": { "node": ">=22" },
+  "devDependencies": { "playwright": "1.62.1" }
+}
