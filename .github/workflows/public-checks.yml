@@ -1,0 +1,73 @@
+name: Public edition checks
+on:
+  pull_request:
+  push:
+    branches: [main, 'codex/stagelink-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  public:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        id: jdk21
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        id: jdk25
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Validate the launchers, result checks and web scripts
+        run: |
+          python -m pip install --only-binary=:all: Pillow==13.0.0
+          python -B -m unittest discover -s verification/stagelink
+          python -B -m unittest discover -s verification/ci
+          node --test verification/stagelink/cue.test.cjs
+          for script in src/main/resources/com/example/screening/*.js verification/stagelink/*.cjs
+          do
+            node --check "$script"
+          done
+      - name: Build and compare three editions with generated Anvil format samples
+        env:
+          JAVA21_HOME: ${{ steps.jdk21.outputs.path }}
+          JAVA25_HOME: ${{ steps.jdk25.outputs.path }}
+        run: |
+          mkdir -p "$HOME/.gradle"
+          printf '%s\n' 'org.gradle.workers.max=3' 'org.gradle.java.installations.fromEnv=JAVA21_HOME,JAVA25_HOME' >> "$HOME/.gradle/gradle.properties"
+          python -B verification/ci/check.py --format-samples --out "$RUNNER_TEMP/mq-checks"
+      - name: Install disposable loopback test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          npm ci --prefix verification/stagelink --ignore-scripts --no-audit --no-fund
+          verification/stagelink/node_modules/.bin/playwright install --with-deps --only-shell chromium
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 --output relay.tar.gz \
+            https://github.com/bluenviron/mediamtx/releases/download/v1.22.1/mediamtx_v1.22.1_linux_amd64.tar.gz
+          echo '654fefeaefacec7af6b439ab918cddef24189111a50a6df23ee29aa0c0c31d13  relay.tar.gz' | sha256sum --check -
+          tar -xzf relay.tar.gz mediamtx
+      - name: Exercise the packaged pages with Chromium and a loopback MediaMTX server
+        run: |
+          jar=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["editions"]["1.21.1"]["jar"])' "$RUNNER_TEMP/mq-checks/verified.json")
+          python -B verification/stagelink/local_relay.py "$RUNNER_TEMP/mediamtx" \
+            --opening --jar "build/minecraft-1.21.1/libs/$jar"
