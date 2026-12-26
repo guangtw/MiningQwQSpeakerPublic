@@ -350,6 +350,12 @@ public final class ScreeningClient {
 
     public int delayMs() { return viewer == null ? 0 : viewer.audio.delayMs(); }
 
+    /** Keep rendering live until the browser has submitted video. A new CEF texture
+     * alone can be the blank page, which should never seed the audio-delay ring. */
+    public int historyDelayMs() {
+        return viewer == null || viewer.firstVideoFrameNs == 0 ? 0 : viewer.audio.delayMs();
+    }
+
     void clear() {
         closeViewer();
         endSource();

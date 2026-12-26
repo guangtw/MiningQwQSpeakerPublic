@@ -4,6 +4,8 @@ import de.keksuccino.rinku.RinkuBrowser;
 import com.example.MiningQwQMod;
 import com.example.audio.StageCefAudioBridge;
 import com.example.client.StageBrowserHub;
+import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.platform.TextureUtil;
 import com.mojang.blaze3d.systems.RenderSystem;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
@@ -21,21 +23,13 @@ public final class StagePresentationDelay {
 
     private static final StagePresentationDelay INSTANCE = new StagePresentationDelay();
 
-    /** ~250ms @60fps 余量 */
-    private static final int SLOT_COUNT = 18;
-    private static final long MIN_CAPTURE_INTERVAL_NS = 8_000_000L; // ~8ms
-    private static final int MIN_USEFUL_DELAY_MS = 35;
-    private static final int MAX_DELAY_MS = 220;
-
+    private static final int SLOT_COUNT = PresentationHistory.SLOTS;
+    private final PresentationHistory history = new PresentationHistory();
     private final int[] slotTex = new int[SLOT_COUNT];
-    private final long[] slotAtNs = new long[SLOT_COUNT];
-    private int writeIndex, slots = SLOT_COUNT;
-    private int source, presented, currentDelay;
-    private long presentationTime;
-    private int filled;
+    private int slots = SLOT_COUNT;
+    private int source, presented, displayTexture;
     private int texW;
     private int texH;
-    private long lastCaptureNs;
     private long lastErrorLogMs;
     private boolean copyImageAvailable = true;
     private int fboRead;
@@ -59,15 +53,16 @@ public final class StagePresentationDelay {
         var projection = com.example.stagelink.StageClient.screening();
         var film = projection == null ? null : projection.display();
         var bridge = StageCefAudioBridge.get();
-        int delayMs = film != null ? projection.delayMs()
+        int delayMs = film != null ? projection.historyDelayMs()
                 : bridge.isStreamLive() ? bridge.getEstimatedPresentationDelayMs() : 0;
         presented = 0;
-        if (delayMs < MIN_USEFUL_DELAY_MS) {
+        if (delayMs < PresentationHistory.MIN_DELAY_MS) {
             if (texW > 0) releaseOnRenderThread();
             return;
         }
         RinkuBrowser browser = film != null ? film : StageBrowserHub.peek();
-        if (browser == null || browser.getRenderer() == null) {
+        if (browser == null || browser.getRenderer() == null || !browser.getRenderer().isTextureReady()) {
+            if (texW > 0) releaseOnRenderThread();
             return;
         }
         int liveTex;
@@ -85,85 +80,36 @@ public final class StagePresentationDelay {
         if (w <= 0 || h <= 0) return;
         long now = System.nanoTime();
         int fps = film != null ? projection.fps() : 60;
-        int capacity = film == null ? SLOT_COUNT : 2 + (fps * MAX_DELAY_MS + 999) / 1000;
-        if (source != liveTex || slots != capacity || now - lastCaptureNs > 500_000_000L) {
-            if (slots != capacity) releaseOnRenderThread();
+        int capacity = film == null ? SLOT_COUNT : PresentationHistory.capacity(fps);
+        if (source != liveTex || slots != capacity || texW != w || texH != h) {
+            releaseOnRenderThread();
             source = liveTex;
             slots = capacity;
-            filled = writeIndex = 0;
-            lastCaptureNs = 0;
+            texW = w;
+            texH = h;
         }
-        currentDelay = delayMs;
-        presented = liveTex;
-        presentationTime = now;
-        long interval = film == null ? MIN_CAPTURE_INTERVAL_NS : 940_000_000L / fps;
-        if (lastCaptureNs != 0 && now - lastCaptureNs < interval) {
-            return;
-        }
-        lastCaptureNs = now;
-
-        try {
-            ensureSlots(w, h);
-            int dst = slotTex[writeIndex];
-            if (dst <= 0) {
+        if (history.due(now)) {
+            try {
+                int slot = history.slot();
+                if (slotTex[slot] == 0) slotTex[slot] = allocateSlot(w, h);
+                if (!copyTexture(liveTex, slotTex[slot], w, h)) return;
+                history.copied(now, slots, fps);
+            } catch (RuntimeException | LinkageError failure) {
+                logError("capture", failure);
                 return;
             }
-            if (!copyTexture(liveTex, dst, w, h)) {
-                return;
-            }
-            slotAtNs[writeIndex] = now;
-            writeIndex = (writeIndex + 1) % slots;
-            if (filled < slots) {
-                filled++;
-            }
-        } catch (Throwable t) {
-            logError("capture", t);
+        }
+        // Resolve the clock once. All tiles in this frame must sample the same texture.
+        int selected = history.select(now, delayMs);
+        if (selected >= 0) {
+            displayTexture = slotTex[selected];
+            presented = liveTex;
         }
     }
 
-    /**
-     * 巨幕 BER：取延迟后的纹理 ID；条件不满足时退回 liveTex。
-     * 控制台远程操控<strong>禁止</strong>调用此方法（应直接用 live）。
-     */
+    /** Operators and unrelated screens continue to use their live texture. */
     public int resolveWorldDisplayTexture(int liveTex) {
-        if (liveTex <= 0) {
-            return liveTex;
-        }
-        if (liveTex != presented || filled <= 0) {
-            return liveTex;
-        }
-        int delayMs = currentDelay;
-        if (delayMs < MIN_USEFUL_DELAY_MS) {
-            return liveTex;
-        }
-        delayMs = Math.min(MAX_DELAY_MS, delayMs);
-        long targetNs = presentationTime - delayMs * 1_000_000L;
-
-        int best = -1;
-        long bestDelta = Long.MAX_VALUE;
-        int bestNotAfter = -1;
-        long bestNotAfterAt = Long.MIN_VALUE;
-        for (int i = 0; i < filled; i++) {
-            int idx = (writeIndex - 1 - i + slots * 2) % slots;
-            long at = slotAtNs[idx];
-            if (at <= 0L || slotTex[idx] <= 0) {
-                continue;
-            }
-            long delta = Math.abs(at - targetNs);
-            if (delta < bestDelta) {
-                bestDelta = delta;
-                best = idx;
-            }
-            if (at <= targetNs && at >= bestNotAfterAt) {
-                bestNotAfterAt = at;
-                bestNotAfter = idx;
-            }
-        }
-        int pick = bestNotAfter >= 0 ? bestNotAfter : best;
-        if (pick < 0) {
-            return liveTex;
-        }
-        return slotTex[pick];
+        return liveTex > 0 && liveTex == presented ? displayTexture : liveTex;
     }
 
     /** 断线 / 停播时释放 GPU 资源 */
@@ -179,16 +125,14 @@ public final class StagePresentationDelay {
         for (int i = 0; i < SLOT_COUNT; i++) {
             if (slotTex[i] > 0) {
                 try {
-                    GL11.glDeleteTextures(slotTex[i]);
+                    GlStateManager._deleteTexture(slotTex[i]);
                 } catch (Throwable ignored) {
                 }
                 slotTex[i] = 0;
-                slotAtNs[i] = 0L;
             }
         }
-        writeIndex = 0;
-        filled = 0;
-        texW = texH = source = presented = 0;
+        history.clear();
+        texW = texH = source = presented = displayTexture = 0;
         if (fboRead > 0 || fboDraw > 0) {
             try {
                 if (fboRead > 0) {
@@ -204,34 +148,24 @@ public final class StagePresentationDelay {
         }
     }
 
-    private void ensureSlots(int w, int h) {
-        if (w == texW && h == texH && slotTex[0] > 0) {
-            return;
-        }
-        for (int i = 0; i < slots; i++) {
-            if (slotTex[i] > 0) {
-                try {
-                    GL11.glDeleteTextures(slotTex[i]);
-                } catch (Throwable ignored) {
-                }
-                slotTex[i] = 0;
-            }
-            int id = GL11.glGenTextures();
-            com.mojang.blaze3d.platform.GlStateManager._bindTexture(id);
+    // One allocation per captured frame. Match RinkuDirectTexture's storage exactly:
+    // mixing unsized RGBA and RGBA8 is not copy-compatible on all OpenGL drivers.
+    private static int allocateSlot(int w, int h) {
+        int previous = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        int id = GL11.glGenTextures();
+        try {
+            TextureUtil.prepareImage(id, w, h);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, w, h, 0,
-                    GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, 0L);
-            slotTex[i] = id;
-            slotAtNs[i] = 0L;
+            return id;
+        } catch (RuntimeException | Error failure) {
+            GlStateManager._deleteTexture(id);
+            throw failure;
+        } finally {
+            GlStateManager._bindTexture(previous);
         }
-        com.mojang.blaze3d.platform.GlStateManager._bindTexture(0);
-        texW = w;
-        texH = h;
-        writeIndex = 0;
-        filled = 0;
     }
 
     private boolean copyTexture(int src, int dst, int w, int h) {
