@@ -6,7 +6,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 const source=fs.readFileSync(path.resolve(__dirname,'../../src/main/resources/com/example/screening/viewer.js'),'utf8');
 
-async function setup(quality,relay=true) {
+async function setup(quality,relay=true,grant=null) {
     const posts=[], offers=[], audio=[], callbacks=[], timers=[];
     const video={videoWidth:640,srcObject:null,plays:0,async play(){this.plays++;},
         requestVideoFrameCallback(f){callbacks.push(f);}};
@@ -41,21 +41,45 @@ async function setup(quality,relay=true) {
     }
     let port,receive,disconnect;
     const link={
-        async config(){return {relay,quality,waiting:true,sound:true};},
+        async config(){
+            if (grant) {
+                if (!grant.pending) { grant.pending=true; return {pending:true}; }
+                await grant.wait;
+            }
+            return {relay,quality,waiting:true,sound:true};
+        },
         async send(type){posts.push(type);}, async call(url){posts.push(url);},
         poll(onEvent,onClose){receive=onEvent;disconnect=onClose;},
         async publish(pc,key){offers.push({pc,key});}, async accept(){}, async route(){return 'host';},
         close(){posts.push('closed');}
     };
-    await vm.runInNewContext(source,{StageLink:link,window:{addEventListener(){}},document:{getElementById:()=>video},
+    const boot=vm.runInNewContext(source,{StageLink:link,window:{addEventListener(){}},document:{getElementById:()=>video},
         MediaStream, Audio:class {constructor(){return sink;}},
         RTCPeerConnection:Peer, AudioContext:Context,setTimeout(fn){timers.push(fn);},
         AudioWorkletNode:class { constructor(){port=this.port={};} connect(){return wire;} }});
     const turn=()=>new Promise(resolve=>setImmediate(resolve));
+    if (grant) {
+        await turn();
+        assert.ok(grant.pending);
+        assert.deepEqual(offers,[]);
+        assert.deepEqual(posts,[]);
+        assert.deepEqual(audio,[]);
+        assert.equal(receive,undefined);
+        grant.release();
+    }
+    await boot;
     const event=async(type,body='')=>{receive({type,id:'seat',body});await turn();};
     return {video,sink,offers,audio,posts,callbacks,timers,event,disconnect,turn,
         frame:()=>callbacks.shift()(),pcm:()=>port.onmessage({data:new Uint8Array(3840)})};
 }
+
+test('loading the page cannot open a peer, send a signal or start audio before grant',async()=>{
+    const grant={};
+    grant.wait=new Promise(resolve=>grant.release=resolve);
+    const c=await setup(2,true,grant);
+    assert.deepEqual(c.offers.map(o=>o.key),['v','a']);
+    c.disconnect();
+});
 
 test('independent WHEP audio never attaches to or restarts the visible video',async()=>{
     for (const reversed of [true,false]) {

@@ -31,7 +31,10 @@
     window.addEventListener('pagehide',close);
     window.addEventListener('unhandledrejection',fail);
     try {
-        const {quality,ice,policy,waiting,relay,sound:hasAudio}=await link.config();
+        let config=await link.config();
+        while (!ended && config.pending) config=await link.config();
+        if (ended) return;
+        const {quality,ice,policy,waiting,relay,sound:hasAudio}=config;
         async function ready() {
             if (ended || announced) return;
             announced=true;

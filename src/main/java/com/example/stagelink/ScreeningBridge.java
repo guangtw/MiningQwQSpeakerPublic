@@ -35,8 +35,12 @@ final class ScreeningBridge implements AutoCloseable {
     private final String authority;
     private final String base;
     private final int quality;
-    private final boolean host, waiting, relay, sound, probe;
-    final ScreeningAudio audio;
+    private final boolean host, relay, sound, probe;
+    private final CountDownLatch permission;
+    private boolean waiting;
+    volatile ScreeningAudio audio;
+    volatile long pageRequestNs;
+    long grantedNs;
     final long started = System.nanoTime();
     volatile long lastRequest;
     // Local monotonic observation. A compositor callback is distinct from a connected
@@ -60,24 +64,27 @@ final class ScreeningBridge implements AutoCloseable {
     volatile boolean closed;
     RinkuBrowser browser;
 
-    ScreeningBridge(int quality, Screening.Patch patch, boolean waiting, boolean relay, boolean sound) throws IOException {
-        this(quality,patch,waiting,relay,sound,false);
+    static ScreeningBridge host(boolean relay) throws IOException {
+        return new ScreeningBridge(2,true,relay,true,false);
     }
 
     static ScreeningBridge testNetwork() throws IOException {
-        return new ScreeningBridge(0,null,false,false,false,true);
+        var bridge=new ScreeningBridge(0,false,false,false,true);
+        bridge.loadPage();
+        return bridge;
     }
 
-    private ScreeningBridge(int quality, Screening.Patch patch, boolean waiting, boolean relay, boolean sound,
-                            boolean probe) throws IOException {
+    static ScreeningBridge receiver(int quality,boolean relay,boolean sound) throws IOException {
+        return new ScreeningBridge(quality,false,relay,sound,false);
+    }
+
+    private ScreeningBridge(int quality,boolean host,boolean relay,boolean sound,boolean probe) throws IOException {
         this.probe = probe;
         this.relay = relay;
         this.sound = sound;
-        this.waiting = waiting;
-        this.host = !probe && patch == null;
+        this.host = host;
         this.quality = quality;
-        this.audio = host || probe ? null : new ScreeningAudio(patch);
-        if (!host && !Rinku.isInitialized()) throw new IOException("浏览器组件未就绪");
+        permission = new CountDownLatch(host || probe ? 0 : 1);
         byte[] secret = new byte[32];
         RANDOM.nextBytes(secret);
         base = "/" + HexFormat.of().formatHex(secret) + "/";
@@ -86,10 +93,16 @@ final class ScreeningBridge implements AutoCloseable {
         http.createContext(base,this::serve);
         http.setExecutor(WORK);
         http.start();
-        if (host) return;
+    }
+
+    // Loading a local page is distinct from authorizing a seat. The viewer has
+    // no ICE configuration, event stream, capture permission or audio patch yet.
+    void loadPage() throws IOException {
+        if (host || closed || browser!=null) throw new IllegalStateException("Unexpected browser load");
         int width = quality == 0 ? 160 : quality == 1 ? 848 : quality == 2 ? 1280 : 1920;
         width = Math.min(width, com.example.client.ClientPerformanceConfig.mode().browserWidth());
         try {
+            if (!Rinku.isInitialized()) throw new IllegalStateException("Browser not ready");
             browser = Rinku.createBrowser(page().toString(),false,width,width*9/16);
             browser.useBrowserControls(false);
             if (probe) browser.setWindowlessFrameRate(5);
@@ -101,6 +114,21 @@ final class ScreeningBridge implements AutoCloseable {
             close();
             throw new IOException("无法启动放映组件");
         }
+    }
+
+    boolean matches(int choice,boolean useRelay,boolean withSound) {
+        return !closed && permission.getCount()!=0 && choice==quality && relay==useRelay && sound==withSound;
+    }
+
+    void grant(Screening.Patch patch,boolean follow,boolean monitor) {
+        if (closed || permission.getCount()==0) throw new IllegalStateException("Unexpected seat grant");
+        waiting=follow;
+        var channel=new ScreeningAudio(patch);
+        channel.hold(follow);
+        if (!monitor) channel.disableMonitor();
+        audio=channel;
+        grantedNs=System.nanoTime();
+        permission.countDown();
     }
 
     // Rinku normally requests one UI pump per rendered Minecraft frame. During
@@ -162,7 +190,7 @@ final class ScreeningBridge implements AutoCloseable {
         onSignal=()->{
             if (wakeQueued.compareAndSet(false,true)) client.execute(()->{
                 wakeQueued.set(false);
-                if (!closed && !toGame.isEmpty()) drain.accept(this);
+                if (!closed) drain.accept(this);
             });
         };
     }
@@ -207,6 +235,20 @@ final class ScreeningBridge implements AutoCloseable {
                 ex.sendResponseHeaders(403,-1);
                 return;
             }
+            if (get && route.equals("config")) {
+                lastRequest=System.nanoTime();
+                if (pageRequestNs==0) pageRequestNs=lastRequest;
+                // Only this virtual HTTP worker waits. No ICE data may leave
+                // Java, nor may a page signal or post PCM, before FILM_VIEW.
+                if (!permission.await(3,TimeUnit.SECONDS)) {
+                    respond(ex,"application/json",JSON.toJson(Map.of("pending",true)).getBytes(UTF_8));
+                    return;
+                }
+            }
+            if (closed || permission.getCount()!=0) {
+                ex.sendResponseHeaders(403,-1);
+                return;
+            }
             if (get && route.startsWith("phase-")) {
                 if (!host && !probe && route.equals("phase-video") && videoTrackNs==0)
                     videoTrackNs=System.nanoTime();
@@ -214,6 +256,8 @@ final class ScreeningBridge implements AutoCloseable {
                     long now=System.nanoTime();
                     if (firstVideoFrameNs==0) firstVideoFrameNs=now;
                     paints.submitted(now);
+                    var wake=onSignal;
+                    if (wake!=null) wake.run();
                 }
                 phase = switch (route) {
                     case "phase-offer" -> "正在协商音画格式";
@@ -262,7 +306,7 @@ final class ScreeningBridge implements AutoCloseable {
                     }
                     var wake=onSignal;
                     if (wake!=null && (event.type.equals("offer") || event.type.equals("answer") ||
-                            event.type.equals(Screening.KEYFRAME))) wake.run();
+                            event.type.equals("connected") || event.type.equals(Screening.KEYFRAME))) wake.run();
                 }
                 ex.sendResponseHeaders(204,-1);
                 return;
@@ -284,6 +328,7 @@ final class ScreeningBridge implements AutoCloseable {
     @Override public void close() {
         if (closed) return;
         closed = true;
+        permission.countDown();
         onSignal = null;
         startup.stop();
         if (audio != null) audio.close();

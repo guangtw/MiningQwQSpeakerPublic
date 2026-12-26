@@ -53,6 +53,13 @@
         var view=field(film,"viewer").get(film);
         if (view==null) return;
         mark("seat",now);
+        if (!opening.contains("noPrepTimes")) {
+            try {
+                if (!opening.contains("prepare")) mark("prepare",field(view,"started").getLong(view));
+                if (!opening.contains("grant")) mark("grant",field(view,"grantedNs").getLong(view));
+                if (!opening.contains("configRequest")) mark("configRequest",field(view,"pageRequestNs").getLong(view));
+            } catch (NoSuchFieldException olderJar) { opening.add("noPrepTimes"); }
+        }
         if (field(view,"lastRequest").getLong(view)!=0) mark("page",now);
         if (field(film,"connected").getBoolean(film)) mark("connected",now);
         if (!field(film,"hidden").getBoolean(film))

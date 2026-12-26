@@ -13,6 +13,47 @@ import java.util.concurrent.LinkedBlockingQueue;
 import static org.junit.Assert.*;
 
 public class ScreeningBridgeTest {
+    @Test(timeout=12000) public void localPageHasNoMediaOrConfigurationUntilServerGrant() throws Exception {
+        try (var http=HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build();
+             var bridge=ScreeningBridge.receiver(2,true,true)) {
+            var page=HttpRequest.newBuilder(bridge.page()).GET().build();
+            var response=http.send(page,HttpResponse.BodyHandlers.ofString());
+            assertEquals(200,response.statusCode());
+            assertTrue(response.body().contains("viewer.js"));
+            assertFalse(response.body().contains("host.js"));
+            assertTrue(response.headers().firstValue("Permissions-Policy").orElse("").contains("microphone=()"));
+            assertEquals(403,post(http,bridge,"offer",true));
+            assertNull(bridge.next());
+            assertNull(bridge.audio);
+            var config=HttpRequest.newBuilder(bridge.page().resolve("config")).timeout(Duration.ofSeconds(7))
+                    .header("X-StageLink","1").GET().build();
+            var pending=http.send(config,HttpResponse.BodyHandlers.ofString());
+            assertEquals(200,pending.statusCode());
+            assertEquals("{\"pending\":true}",pending.body());
+            assertTrue(bridge.matches(2,true,true));
+            assertFalse(bridge.matches(2,false,true));
+            assertFalse(bridge.matches(1,true,true));
+            assertFalse(bridge.matches(2,true,false));
+            assertEquals(0,bridge.grantedNs);
+            var patch=new Screening.Patch(net.minecraft.util.math.BlockPos.ORIGIN,80,java.util.Set.of(),java.util.Set.of());
+            bridge.grant(patch,true,false);
+            assertTrue(bridge.grantedNs>=bridge.pageRequestNs);
+            assertNotNull(bridge.audio);
+            assertFalse(bridge.matches(2,true,true));
+            assertEquals(204,post(http,bridge,"offer",true));
+            assertEquals("offer",bridge.next().type());
+            assertThrows(IllegalStateException.class,()->bridge.grant(patch,false,true));
+        }
+    }
+
+    @Test public void cancelledLocalPageCannotAcceptALateGrant() throws Exception {
+        var bridge=ScreeningBridge.receiver(1,true,true);
+        bridge.close();
+        assertFalse(bridge.matches(1,true,true));
+        assertThrows(IllegalStateException.class,()->bridge.grant(null,false,true));
+        assertNull(bridge.audio);
+    }
+
     private static int post(HttpClient http, ScreeningBridge bridge, String type, boolean sameOrigin) throws Exception {
         var request=HttpRequest.newBuilder(bridge.page().resolve("event"))
                 .timeout(Duration.ofSeconds(3))
@@ -27,7 +68,7 @@ public class ScreeningBridgeTest {
         // Host mode exercises the same loopback HTTP implementation without
         // starting Chromium, opening any media device or using an external URL.
         try (var http=HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build();
-             var bridge=new ScreeningBridge(2,null,false,true,true)) {
+             var bridge=ScreeningBridge.host(true)) {
             var client=new LinkedBlockingQueue<Runnable>();
             var delivered=new ArrayList<String>();
             bridge.wakeOnSignal(client::add,source->{

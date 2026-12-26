@@ -21,7 +21,7 @@ public final class ScreeningClient {
     private final Set<UUID> peers = new HashSet<>();
     private final Set<UUID> declined = new HashSet<>();
     private final Map<String,Integer> remembered = new HashMap<>();
-    private ScreeningBridge source, viewer;
+    private ScreeningBridge source, viewer, preparing;
     private Object world;
     private UUID pending, room, joining, watching, seat, prompt, recovery;
     private long joinStarted;
@@ -175,9 +175,26 @@ public final class ScreeningClient {
         joinStarted = System.nanoTime();
         status = "正在连接放映…";
         send(FILM_JOIN,id,Integer.toString(choice));
+        // After consent, overlap local browser startup with the server round
+        // trip. No viewer, media transport or speaker route exists until grant.
+        var offer=notices.get(id);
+        if (world!=null && choice>0 && offer!=null && offer.relay() && id.equals(joining)) {
+            try {
+                preparing=ScreeningBridge.receiver(choice,true,offer.sound());
+                preparing.loadPage();
+            } catch (IOException | LinkageError | RuntimeException unavailable) {
+                cancelPreparation(); // The normal grant path may retry once.
+            }
+        }
+    }
+
+    private void cancelPreparation() {
+        if (preparing!=null) preparing.close();
+        preparing=null;
     }
 
     private void closeViewer() {
+        cancelPreparation();
         if (viewer != null) {
             viewer.close();
             com.example.client.render.StagePresentationDelay.get().release();
@@ -246,7 +263,7 @@ public final class ScreeningClient {
                     if (f.length!=2 || Long.parseLong(f[1])!=desk.asLong()) return;
                     room = UUID.fromString(f[0]);
                     pending = null;
-                    source = new ScreeningBridge(2,null,false,broadcast,true);
+                    source = ScreeningBridge.host(broadcast);
                     launch.accept(source.page());
                     status = "请在本机放映页选择要分享的画面";
                 }
@@ -291,15 +308,23 @@ public final class ScreeningClient {
                     patch = data;
                     wanted = actual;
                     relayed = n.relay();
-                    viewer = new ScreeningBridge(wanted,patch,waiting,relayed,n.sound());
+                    if (preparing!=null && preparing.matches(wanted,relayed,n.sound())) {
+                        viewer=preparing;
+                        preparing=null;
+                    } else {
+                        cancelPreparation();
+                        viewer=ScreeningBridge.receiver(wanted,relayed,n.sound());
+                        viewer.loadPage();
+                    }
                     var client=MinecraftClient.getInstance();
                     viewer.wakeOnSignal(client::execute,bridge->{
-                        if (bridge==viewer && StageClient.screening()==this && client.world==world
-                                && client.player!=null && client.getNetworkHandler()!=null) viewerEvents();
+                        if (bridge!=viewer || StageClient.screening()!=this || client.world!=world
+                                || client.player==null || client.getNetworkHandler()==null) return;
+                        viewerEvents();
+                        if (bridge==viewer && !hidden && !paused && wanted>0) bridge.presentVideo();
                     });
-                    hidden = waiting;
-                    viewer.audio.hold(waiting);
-                    if (watching.equals(room) && !monitor) viewer.audio.disableMonitor();
+                    hidden=waiting;
+                    viewer.grant(patch,waiting,!watching.equals(room) || monitor);
                 }
                 case SHOW_FILM -> {
                     if (id.equals(room) && source!=null && follow) {
@@ -509,6 +534,7 @@ public final class ScreeningClient {
             try { sourceEvents(); } catch (IllegalArgumentException ex) { stop(); }
             if (source != null && stale(source,now)) { stop(); note("放映页已关闭或没有响应"); }
         }
+        if (preparing!=null) preparing.configureViewer();
         if (joining != null && now-joinStarted > 8_000_000_000L) diagnose();
         if (retryAt > 0 && ticks >= retryAt) {
             retryAt = 0;
