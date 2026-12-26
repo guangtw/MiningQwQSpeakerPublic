@@ -78,6 +78,13 @@ python -B "$qa/linux_lab.py" -- python -B "$qa/concert.py" "${args[@]}" "${film[
 
 每次用新目录。可再跑 `--observe-paint`，仅旁观合成片在 CEF 的绘制，不注入网页采样或读回 GPU。用 `--revoke-relay` 检查管理员关闭转播服务后主持页停止、席位与邀请消失、旧配置移除，且 MediaMTX 所有会话在游戏和转播服务退出前关闭。普通散场也必须单独跑。
 
+将上述两次原始 JSON 连同各自目录里的截图保留在测试机上。用同一次构建生成的 `verified.json` [校对包摘要](../ci/README.md)，把失败的场次一同传入。命令会重读 PNG、按版本、网络模拟、JVM 和探针分组。输出只含白名单字段。任一场未完整通过，写入汇总后退出码为 1。超时到连原始报告都没有产生的场次需要另外记录。
+
+```bash
+python -B "$qa/film_report.py" --build "$lab/ci/verified.json" --out "$lab/film-summary.json" \
+  "$lab/$version-first/$version.json" "$lab/$version-probe/$version.json"
+```
+
 四核云主机上同时渲染两个游戏、JCEF 和 Chromium 时可能出现严重调度延迟。避免同时编译或压测。资源受限时另跑 `--client-c1`，只为游戏 JVM 添加 `-XX:TieredStopAtLevel=1`。保留默认编译策略的对照，禁止把两种配置合并成一个通过率。通过环境变量 `STAGELINK_TRACE=1` 可在合成时间轴测试的主持端观察定位次数、当前时间、丢帧和音轨能量。跟踪会改变时序，另开目录。
 
 ## 检查缓存起播与音箱热调
@@ -118,6 +125,6 @@ python -B "$qa/linux_lab.py" --clients 2 -- python -B "$qa/concert.py" "${args[@
 - `--console` 检查键盘、弹层、停止后立即编辑、慢速拖动、取消和冲突保护。用 `--help` 查看尺寸组合。窗口尺寸和 GUI 缩放都写在选项中。实机还要分别检查中文字体、长文本、按键重复和无障碍导航。
 - `--lamp-bank` 可选 16、64、128、256 或 512。固定视点，等全部灯的客户端状态与目标一致后，每档预热 3 秒，记录 120 个连续世界渲染间隔和亮灭截图，保留尖峰。启动和方块搭建不计入窗口。比较均值、中位数、P95、P99、最大值及截图，单独记录 JVM 参数和图形栈。亮度变化只说明有可见输出，不能据此认定画质合格或达到特定帧率。
 - 放映的 `openingMs` 以观众首次看到邀请为零点。转播的 `videoOffer`、`videoSent`、`videoAnswer`、`videoTrack` 和 `refresh` 分别对应本地桥接收到视频提议、请求交给游戏网络、应答交给网页、网页报告视频轨和首次请求关键帧。只记录本地时间。轨道已建立、视频回调、CEF 绘制、世界渲染接手及最终屏幕出现可见内容须分别判断。
-
+- 只有 `--sample-pixels` 诊断场次会附加 `videoReceiver`。每次收到视频应答并调用 `setRemoteDescription` 时重新计时。依次观察 ICE、DTLS、帧接收和提交合成。浏览器不支持某项时记录 -1。解码耗时独立记录，接收抖动缓冲时间是累计值，结合放出的帧数判断。主持端 `STAGELINK_TRACE=1` 的 `Fixture encoder` 输出关键帧请求前后编码计数，时间相对本机发布或恢复标记。只在一次性测试页观察，跨进程时间仅供定位。
 - 省流恢复另看 `resumeMs`。从恢复指令起，检查本轮 WHEP 应答、浏览器视频回调、CEF 绘制、世界渲染交接都早于原截图。短暂停且只启用本地 ICE 时，网页可将一份未交换的本地提议交给回环桥接。最多保留两秒的发送资格，三秒后关闭未用的浏览器连接。只有恢复时才会发送，`videoOffer` 和 `videoSent` 可能同为 0。测试过程中不要把机器或公网凭据写入采样报告。
 - 独立网页检查在恢复时注入一次上一轮应答，要求只有一个新视频订阅、450 毫秒内出现新色带、之后仍有运动和伴音。可分别添加 `--media-path delay`、`--media-path loss`，只扰动这次回环转播的 UDP 数据报。它们不模拟公网 NAT、TCP 游戏信令或不同设备时钟。

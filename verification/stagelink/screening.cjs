@@ -21,6 +21,30 @@ async function run(){
             window.RTCPeerConnection=class extends RTCPeerConnection {
                 constructor(...args) { super(...args); connections.push(this); }
             };
+            // Only in the synthetic trace run. An accepted setParameters
+            // dictionary is not evidence that a browser emitted a keyframe.
+            // Inspect counts without recording stream or candidate metadata.
+            const refresh=[];
+            const set=RTCRtpSender.prototype.setParameters;
+            RTCRtpSender.prototype.setParameters=function(...args) {
+                const result=set.apply(this,args);
+                if (args[1]?.encodingOptions?.some(x=>x.keyFrame)) {
+                    const start=Date.now();
+                    const sample=async()=>{
+                        const stats=await this.getStats();
+                        for (const s of stats.values()) {
+                            if (s.type==='outbound-rtp' && s.kind==='video' && refresh.length<100)
+                                refresh.push({start,after:Date.now()-start,frames:s.framesEncoded,
+                                    keys:s.keyFramesEncoded,pli:s.pliCount});
+                        }
+                        if (Date.now()-start<650 && this.track)
+                            setTimeout(()=>sample().catch(()=>{}),70);
+                    };
+                    sample().catch(()=>{});
+                }
+                return result;
+            };
+            window.takeRefresh=()=>refresh.splice(0);
             const metrics={seeks:0, waiting:0, seekMs:0};
             let lastSeek=0;
             document.addEventListener('DOMContentLoaded',()=>{
@@ -97,6 +121,8 @@ async function run(){
             try {
                 for (const e of await r.json()) {
                     console.log('Received',e.type,e.body.length);
+                    if (trace && e.type==='keyframe' && fs.existsSync(path.join(dir,'soundOnly')))
+                        console.log('Fixture upstream after resume',Math.round(Date.now()-fs.statSync(path.join(dir,'soundOnly')).mtimeMs));
                     if (trace && e.type==='timeline') {
                         const [action,offset,stamp]=e.body.split('|');
                         latestCue={play:action==='play',offset:Number(offset),stamp:Number(stamp)};
@@ -135,6 +161,11 @@ async function run(){
                 const [t,held]=await host.locator('video').evaluate(v=>[v.currentTime,v.paused]);
                 if (trace && Date.now()-lastStats>950) {
                     lastStats=Date.now();
+                    const resumed=path.join(dir,'soundOnly');
+                    const origin=fs.existsSync(resumed)?fs.statSync(resumed).mtimeMs:start;
+                    for (const {start:requested,...counts} of await host.evaluate(()=>window.takeRefresh()))
+                        console.log('Fixture encoder',JSON.stringify({requestMs:Math.round(requested-origin),
+                            relativeTo:origin===start?'live':'resume',...counts}));
                     const lag=latestCue?.play ? latestCue.offset+lastStats-latestCue.stamp-Math.round(t*1000) : null;
                     console.log('Fixture metrics',JSON.stringify({elapsed:lastStats-start,time:Math.round(t*1000),
                         held,lag,...await host.evaluate(()=>window.qaStats())}));

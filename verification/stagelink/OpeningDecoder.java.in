@@ -40,6 +40,23 @@
         if (!Boolean.getBoolean("probe.sample")) return;
         probeHttp=(com.sun.net.httpserver.HttpServer)field(view,"http").get(view);
         var authority=field(view,"authority").get(view);
+        // Keep this one numeric sink until the isolated browser closes. It also
+        // measures a replacement connection after the pixel probe has stopped.
+        String rtpPath=field(view,"base").get(view)+"qa-rtp";
+        probeHttp.createContext(rtpPath,e->{
+            try (e) {
+                if (!"POST".equals(e.getRequestMethod()) || !rtpPath.equals(e.getRequestURI().getRawPath())
+                        || !authority.equals(e.getRequestHeaders().getFirst("Host"))
+                        || !"1".equals(e.getRequestHeaders().getFirst("X-StageLink"))) {
+                    e.sendResponseHeaders(403,-1);
+                    return;
+                }
+                var data=new String(e.getRequestBody().readNBytes(192),java.nio.charset.StandardCharsets.US_ASCII);
+                if (data.matches("[1-9][0-9]?(,-?[0-9]{1,6}){15}"))
+                    System.out.println("[FILM-RTP] "+data);
+                e.sendResponseHeaders(204,-1);
+            }
+        });
         probePath=field(view,"base").get(view)+"qa-colour";
         probeHttp.createContext(probePath,e->{
             try (e) {
@@ -83,6 +100,45 @@
                     const mark=stage=>fetch('qa-colour?'+stage,{headers:{'X-StageLink':'1'}}).catch(()=>{});
                     const v=document.getElementById('screen');
                     if (!v || !v.requestVideoFrameCallback) return mark('probeError');
+                    // Retain only relative durations and counts. Never export
+                    // the description, tracks, RTP identifiers or candidates.
+                    let generation=0;
+                    const proto=RTCPeerConnection.prototype;
+                    const apply=proto.setRemoteDescription;
+                    proto.setRemoteDescription=function(...args) {
+                        if (!this.getReceivers().some(r=>r.track.kind==='video'))
+                            return apply.apply(this,args);
+                        const index=++generation, start=performance.now();
+                        const elapsed=()=>Math.round(performance.now()-start);
+                        let trackAt,ice,dtls,unmute;
+                        this.addEventListener('iceconnectionstatechange',()=>{
+                            if (['connected','completed'].includes(this.iceConnectionState)) ice ??= elapsed();
+                        });
+                        this.addEventListener('connectionstatechange',()=>{
+                            if (this.connectionState==='connected') dtls ??= elapsed();
+                        });
+                        this.addEventListener('track',event=>{
+                            if (event.track.kind!=='video') return;
+                            trackAt=elapsed();
+                            event.track.addEventListener('unmute',()=>{ unmute ??= elapsed(); });
+                            v.requestVideoFrameCallback((now,m)=>{
+                                if (!v.srcObject?.getVideoTracks().includes(event.track)) return;
+                                const at=elapsed();
+                                this.getStats().then(stats=>{
+                                    const record=[...stats.values()].find(s=>
+                                        s.type==='inbound-rtp' && s.kind==='video') || {};
+                                    const values=[index,trackAt,ice,dtls,unmute,m.receiveTime-start,
+                                        m.processingDuration*1000,m.presentationTime-start,at,
+                                        record.framesReceived,record.framesDecoded,record.framesDropped,
+                                        record.jitterBufferDelay*1000,record.jitterBufferEmittedCount,
+                                        record.pliCount,record.nackCount];
+                                    const body=values.map(n=>Number.isFinite(n)?Math.round(n):-1).join(',');
+                                    return fetch('qa-rtp',{method:'POST',body,headers:{'X-StageLink':'1'}});
+                                }).catch(()=>{});
+                            });
+                        });
+                        return apply.apply(this,args);
+                    };
                     mark('probeReady');
                     if (document.hidden) mark('documentHidden');
                     requestAnimationFrame(()=>{

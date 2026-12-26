@@ -27,8 +27,10 @@ async function exchange(publish, event) {
     if (viewId !== undefined) {
         assert.ok(!publish && /^v[0-9]*$/.test(viewId) && viewId === event.id, 'invalid video subscription');
     }
+    const start=Date.now();
     const response = await fetch(resource, {method:'POST', body:sdp, redirect:'error',
         signal:AbortSignal.timeout(6500), headers:{Authorization:auth, 'Content-Type':'application/sdp'}});
+    trace('relay',publish?'publish':event.id[0]==='v'?'video':'audio',response.status,Date.now()-start);
     assert.equal(response.status, 201, 'WHIP/WHEP response');
     const location = response.headers.get('location');
     assert.match(location, /^\/mq-[a-f0-9-]+\/wh[ie]p\/[a-f0-9-]+$/);
@@ -71,7 +73,39 @@ async function stagePage(browser, host, upstream) {
             return result;
         };
         window.RTCPeerConnection = class extends RTCPeerConnection {
-            constructor(...args) { super(...args); peers.push(this); }
+            constructor(...args) {
+                super(...args);
+                peers.push(this);
+                const marks=this.marks={};
+                this.addEventListener('iceconnectionstatechange',()=>{
+                    if (['connected','completed'].includes(this.iceConnectionState)) marks.ice ??= Date.now();
+                });
+                this.addEventListener('connectionstatechange',()=>{
+                    if (this.connectionState==='connected') marks.connected ??= Date.now();
+                });
+                this.addEventListener('track',e=>{
+                    marks.track ??= Date.now();
+                    e.track.addEventListener('unmute',()=>{ marks.unmuted ??= Date.now(); });
+                });
+            }
+        };
+        window.readPicture=async since=>{
+            const pc=peers.findLast(p=>p.signalingState!=='closed' &&
+                p.getReceivers().some(r=>r.track.kind==='video'));
+            if (!pc) return null;
+            const stats=await pc.getStats();
+            const timesMs=Object.fromEntries(Object.entries(pc.marks).map(([k,t])=>[k,t-since]));
+            const result={timesMs};
+            for (const entry of stats.values()) {
+                if (entry.type!=='inbound-rtp' || entry.kind!=='video') continue;
+                // No candidate addresses, SDP, source IDs or track labels.
+                for (const key of ['packetsReceived','packetsLost','framesReceived','framesDecoded',
+                    'framesDropped','keyFramesDecoded','nackCount','pliCount','jitterBufferEmittedCount'])
+                    if (Number.isFinite(entry[key])) result[key]=entry[key];
+                for (const key of ['totalDecodeTime','jitterBufferDelay','jitterBufferTargetDelay','jitter'])
+                    if (Number.isFinite(entry[key])) result[key+'Ms']=Math.round(entry[key]*1000);
+            }
+            return result;
         };
     });
     if (!host) await page.addInitScript(() => {
@@ -81,7 +115,7 @@ async function stagePage(browser, host, upstream) {
         const ctx = canvas.getContext('2d', {willReadFrequently:true});
         document.addEventListener('DOMContentLoaded', () => {
             const video = document.querySelector('video');
-            function frame() {
+            function frame(_,metadata) {
                 const now = Date.now();
                 samples.first ??= now;
                 samples.frames++;
@@ -99,6 +133,12 @@ async function stagePage(browser, host, upstream) {
                     });
                     samples.visible = Math.min(...counts) >= 6;
                     if (samples.visible) {
+                        if (samples.bands===null) {
+                            samples.received=Number.isFinite(metadata.receiveTime)
+                                ? Math.round(performance.timeOrigin+metadata.receiveTime) : null;
+                            samples.decodingMs=Number.isFinite(metadata.processingDuration)
+                                ? Math.round(metadata.processingDuration*1000) : null;
+                        }
                         samples.bands ??= now;
                         samples.lastColour = now;
                     }
@@ -200,7 +240,7 @@ async function stagePage(browser, host, upstream) {
 
 async function until(state, key) {
     for (let i=0; i<300; i++) {
-        assert.deepEqual(state.problems, [], key);
+        assert.deepEqual(state.problems, [], 'local bridge failed while waiting for '+key);
         assert.ok(!state.events.failed, 'endpoint failed before ' + key);
         if (state.events[key]) return;
         await wait(30);
@@ -287,13 +327,19 @@ async function run() {
         assert.equal(guest.pcm,privateAfterOut,'soundtrack leaked after out');
         cue('play',2500);
         await wait(1200);
+        if (guest.pcm<=privateAfterOut) {
+            const playing=await host.page.locator('video').evaluate(v=>({paused:v.paused,time:v.currentTime}));
+            console.log(JSON.stringify({resumeAudio:{playing,host:await host.page.evaluate(()=>window.readTransport()),
+                guest:await guest.page.evaluate(()=>window.readTransport()),posted:guest.posted,nonzero:guest.pcm}}));
+        }
         assert.ok(guest.pcm>privateAfterOut, 'closing the video subscription also stopped audio');
         assert.equal(await guest.page.evaluate(()=>!!document.querySelector('video').srcObject),false);
         assert.strictEqual(guest.picture,priorPicture,'new video subscription while saving bandwidth');
         // Observe a genuinely new stream. Neither the last displayed colour nor
         // an already connected audio peer is evidence of a video recovery.
         await guest.page.evaluate(() => {
-            Object.assign(window.samples,{frames:0,first:null,bands:null,visible:false,lastColour:null});
+            Object.assign(window.samples,{frames:0,first:null,bands:null,received:null,decodingMs:null,
+                visible:false,lastColour:null});
         });
         const audioBefore=guest.pcm;
         assert.equal(guest.leases,1,'unexpected WHEP lease during pause');
@@ -305,6 +351,7 @@ async function run() {
         const pending=prepared && guest.offer(prepared).catch(e=>guest.problems.push(e.name));
         await wait(450);
         const resumed=await guest.page.evaluate(()=>window.samples);
+        const stats=guest.page.evaluate(t=>window.readPicture(t),rejoin);
         await wait(1000);
         const afterResume=await guest.page.evaluate(()=>window.samples);
         await pending;
@@ -312,6 +359,8 @@ async function run() {
             newLease:guest.picture!==priorPicture, prepared:!!prepared, leases:guest.leases,
             staleAnswerInjected:guest.injected===true,
             timesMs:Object.fromEntries(Object.entries(guest.picture).map(([k,t])=>[k,t-rejoin])),
+            transportAt450ms:await stats, firstBandsReceivedMs:delta(afterResume.received,rejoin),
+            firstBandsDecodingMs:afterResume.decodingMs,
             firstBandsMs:delta(afterResume.bands,rejoin), framesAt450ms:resumed.frames,
             bandsAt450ms:resumed.visible && resumed.bands!==null && resumed.bands<=rejoin+450,
             frames:afterResume.frames, audioPackets:guest.pcm-audioBefore, refreshes:guest.requests

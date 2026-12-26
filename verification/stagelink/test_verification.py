@@ -9,12 +9,23 @@ from unittest.mock import patch
 
 import bank
 import concert
+import film_report
 import fixture
 import run
 import wall
 
 
 class LaunchTest(unittest.TestCase):
+    def test_receiver_observations_are_bounded_numeric_samples_only(self):
+        raw = '[FILM-RTP] 2,30,84,91,101,-1,3,130,132,2,1,0,9,1,1,0'
+        samples = concert.receiver_samples('test '+raw+'\r\n'+raw+',123\n'+raw+'x\n'+raw[:-2])
+        self.assertEqual(len(samples),1)
+        self.assertEqual(samples[0]['receiveMs'],-1)
+        self.assertEqual(samples[0]['generation'],2)
+        self.assertEqual(samples[0]['decodingMs'],3)
+        self.assertEqual(samples[0]['totalJitterBufferMs'],9)
+        self.assertFalse(concert.receiver_samples(raw.replace('2,30','2,1234567')))
+
     def test_installer_profile_can_inherit_only_the_expected_vanilla_version(self):
         with TemporaryDirectory() as directory:
             mc=Path(directory)
@@ -140,6 +151,42 @@ class WallTest(unittest.TestCase):
     @staticmethod
     def good():
         return {'wall':[9]*6, 'motion':[18]*6, 'resume':[11]*6, 'pause':[0,1,2,1,0,0]}
+
+    def test_batch_remeasures_screens_and_rejects_late_paint_or_retained_content(self):
+        version = '1.21.1'
+        build = {'editions':{version:{'jarSha256':'a'*64}}}
+        data = dict(version=version, jarSha256='a'*64, clipSha256='b'*64, relay=True, turn=False,
+                    source='show', clients=2, verified=True, browserExit=0, exit=[0,0],
+                    upstreams=1, subscriptions=6, colourSamples=self.good(),
+                    openingMs=dict(frame=140,viewPaint=176,worldFrame=190,shot=250),
+                    resumeMs=dict(resubscribe=0,videoOffer=2,videoSent=3,videoAnswer=100,
+                                  videoTrack=130,firstVideoFrame=220,viewPaint=260,worldFrame=300,shot=320),
+                    **{k:True for k in film_report.CHECKS})
+        with TemporaryDirectory() as directory, patch('film_report.measure',return_value=self.good()):
+            path = Path(directory)/'result.json'
+            for name in wall.SHOTS:
+                (path.parent/f'{version}-film-{name}.png').write_bytes(b'test')
+            def batch():
+                path.write_text(json.dumps(data),'utf8')
+                return film_report.report([path],build)
+            self.assertEqual(batch()['groups'][0]['verified'],1)
+            data['resumeMs']['worldFrame']=321
+            data['openingMs']['url']='private'
+            data['extra']='private'
+            result=batch()
+            group=result['groups'][0]
+            self.assertEqual((group['opening'],group['freshRejoin'],group['verified']),(1,0,0))
+            self.assertNotIn('private',json.dumps(result))
+            data['openingMs']['viewPaint']=300
+            self.assertEqual(batch()['groups'][0]['opening'],0)
+            with self.assertRaisesRegex(ValueError,'distinct'):
+                film_report.report([path,path],build)
+            data['colourSamples']['wall'][0]=8
+            with self.assertRaisesRegex(ValueError,'PNG'):
+                batch()
+            data['jarSha256']='c'*64
+            with self.assertRaisesRegex(ValueError,'JAR'):
+                batch()
 
     def test_opening_cannot_be_rescued_by_later_frames(self):
         samples = self.good()

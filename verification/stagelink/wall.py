@@ -27,11 +27,15 @@ def measure(folder, version, names=SHOTS):
             for name in names}
 
 
+def visible(counts):
+    return len(counts) == 6 and min(counts) >= 9
+
+
 def verify_samples(samples):
     if set(samples) != set(SHOTS):
         raise AssertionError(f'incomplete set of screenshots: {samples}')
     for name in ('wall', 'motion', 'resume'):
-        if len(samples[name]) != 6 or min(samples[name]) < 9:
+        if not visible(samples[name]):
             raise AssertionError(f'{name} colour bars missing: {samples}')
     if len(samples['pause']) != 6 or sum(samples['pause']) >= 5:
         raise AssertionError(f'video visible during pause: {samples}')

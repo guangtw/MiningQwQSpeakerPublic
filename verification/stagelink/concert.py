@@ -24,6 +24,15 @@ def relay_drained(log):
     return len(created) >= 6 and created == closed
 
 
+def receiver_samples(lines):
+    """Milliseconds since the corresponding video setRemoteDescription call, or -1 if unavailable."""
+    keys=('generation','trackMs','iceMs','connectedMs','unmuteMs','receiveMs','decodingMs',
+          'presentationMs','callbackMs','framesReceived','framesDecoded','framesDropped',
+          'totalJitterBufferMs','emittedFrames','pli','nack')
+    return [dict(zip(keys,map(int,match[1].split(',')),strict=True)) for match in
+            re.finditer(r'\[FILM-RTP\] ([1-9][0-9]?(?:,-?[0-9]{1,6}){15})\r?$',lines,re.MULTILINE)]
+
+
 def build_mod(tmp, version, cp, jdk, roles='ab', *, console=False, bank=False, account=False, clock=False):
     source = (HERE/'Concert.java.in').read_text('utf8')
     modern = version == '26.3'
@@ -490,6 +499,7 @@ def concert(tmp, args):
             report['readback']=args.sample_pixels
             report['paintOnly']=args.observe_paint
             if args.sample_pixels:
+                report['videoReceiver']=receiver_samples(lines)
                 checkpoints=['probeReady','firstSample','decodedBands','paintBands']
                 checkpoints+=['liveBands','wallBands']
                 if v!='26.3':
