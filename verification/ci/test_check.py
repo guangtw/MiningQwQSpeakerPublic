@@ -1,9 +1,15 @@
 """The verifier itself must fail closed on incomplete suites and stale output."""
 import gzip
+from contextlib import redirect_stdout
+import io
+import os
 from pathlib import Path
 import struct
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 import warnings
 import zipfile
 import zlib
@@ -13,6 +19,32 @@ import terrain
 
 
 class VerificationTest(unittest.TestCase):
+    def test_only_maven_resolution_rate_limits_retry_the_same_invocation_once(self):
+        output = ("FAILURE: Build failed with an exception.\n"
+                  "> Could not resolve all files for configuration ':compileClasspath'.\n"
+                  " > Could not HEAD 'https://repo.maven.apache.org/maven2/example/1/example-1.pom'. "
+                  "Received status code 429 from server: Too Many Requests")
+
+        def command(log):
+            return [sys.executable,'-c',f'print({log!r}); raise SystemExit(1)']
+
+        with redirect_stdout(io.StringIO()) as log, patch('check.time.sleep') as wait:
+            with patch('check.subprocess.run') as retry:
+                for failure in (output.replace('429','403'), output.replace('.apache.org/', '.apache.org.example/'),
+                                output.splitlines()[-1],output+'\nThere were failing tests.',
+                                'Test.java:5: error: compilation failed\n'+output):
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        check.gradle(command(failure), os.environ, True)
+                retry.assert_not_called()
+                wait.assert_not_called()
+                cmd = command(output.replace('HEAD','GET'))
+                retry.side_effect = subprocess.CalledProcessError(1,cmd)
+                with self.assertRaises(subprocess.CalledProcessError):
+                    check.gradle(cmd, os.environ, True)
+                retry.assert_called_once_with(cmd,env=os.environ,cwd=check.ROOT,check=True)
+                wait.assert_called_once_with(60)
+            self.assertIn('Could not GET',log.getvalue())
+
     def test_declared_and_packaged_dependencies_match_and_are_stable_on_loom_1_8(self):
         a,b = 'META-INF/jars/a.jar','META-INF/jars/b.jar'
         metadata = {'jars':[{'file':a},{'file':b}]}

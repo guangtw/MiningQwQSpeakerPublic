@@ -12,6 +12,8 @@ python -B verification/ci/check.py --format-samples --out "$root/ci"
 
 这个模式用临时 Anvil 文件验证读档器。两种目录布局各有四个含真实 NBT 区段和方块调色板的区块。覆盖负坐标、gzip、zlib、原始负载和外置 `.mcc`。这些文件没有 `level.dat`，不可在游戏中打开。结果标记为 `synthetic-anvil`。
 
+共享 GitHub 运行器另加 `--maven-backoff`。只有 Gradle 解析依赖时收到 Maven Central 的 HTTP 429，才保留原日志、等待 60 秒、用相同参数重试该次 Gradle 调用一次。测试失败和编译错误直接报错。离线构建使用 `--offline`，两项互斥。
+
 ## 客户端生成的存档
 
 按[客户端说明](../stagelink/README.md)分别创建三个可丢弃的平坦世界。每个 `saves` 目录只放专用的 `probe` 世界，避免扫描个人存档。三版目录应为 `$worlds/1.21.1/saves/probe`、`$worlds/1.21.4/saves/probe` 和 `$worlds/26.3/saves/probe`。

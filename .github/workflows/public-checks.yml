@@ -54,7 +54,7 @@ jobs:
         run: |
           mkdir -p "$HOME/.gradle"
           printf '%s\n' 'org.gradle.workers.max=3' 'org.gradle.java.installations.fromEnv=JAVA21_HOME,JAVA25_HOME' >> "$HOME/.gradle/gradle.properties"
-          python -B verification/ci/check.py --format-samples --out "$RUNNER_TEMP/mq-checks"
+          python -B verification/ci/check.py --format-samples --maven-backoff --out "$RUNNER_TEMP/mq-checks"
           for version in 1.21.1 1.21.4 26.3
           do
             node verification/stagelink/check_probe.cjs "$RUNNER_TEMP/mq-checks/$version/screen-probe.js"
