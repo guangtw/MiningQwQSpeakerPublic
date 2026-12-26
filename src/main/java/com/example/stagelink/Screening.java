@@ -8,12 +8,26 @@ import java.util.stream.Collectors;
 /** Bounded signaling fields. Room identifiers and routing metadata never enter world saves. */
 final class Screening {
     static final int CAPACITY = 8, LIMIT = 360;
+    static final String KEYFRAME = "keyframe";
     static final UUID ZERO = new UUID(0, 0);
     static final int[] KBPS = {48, 450, 1500, 2500, 4000};
     static final String[] QUALITY = {"仅声音", "480p · 15", "720p · 30", "1080p · 30", "1080p · 60"};
 
     static int quality(String raw) {
         return raw.length() == 1 && raw.charAt(0) >= '0' && raw.charAt(0) <= '4' ? raw.charAt(0) - '0' : -1;
+    }
+
+    /** One upstream encoder per room. A burst of joins should produce one refresh. */
+    static final class Keyframes {
+        private boolean sent;
+        private long last;
+
+        boolean request(long nowNs) {
+            if (sent && nowNs-last < 600_000_000L) return false;
+            last = nowNs;
+            sent = true;
+            return true;
+        }
     }
 
     record Notice(BlockPos console, String host, int quality, int viewers, int cap, boolean sound) {

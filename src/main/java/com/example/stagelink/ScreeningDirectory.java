@@ -30,12 +30,23 @@ public final class ScreeningDirectory {
         final int quality;
         BroadcastRelayProvider.Lease voice, picture;
         boolean paused;
+        int refreshes;
         Seat(Room room, ServerPlayerEntity viewer, int quality) {
             this.quality = quality;
             this.room = room;
             this.viewer = viewer;
         }
         void subscribe(String data) {
+            // Only a current video subscription can ask. Never forward the viewer's
+            // payload, identity, or a relay credential to the upstream browser.
+            if (Screening.KEYFRAME.equals(data)) {
+                if (!paused && quality>0 && picture!=null && refreshes>0) {
+                    refreshes--;
+                    if (room.keyframes.request(System.nanoTime()))
+                        send(room.host,FILM_RELAY,room.id,Screening.KEYFRAME);
+                }
+                return;
+            }
             if (data.length()<3 || data.charAt(1)!='|') return;
             boolean audio = data.startsWith("a|");
             if (audio ? voice!=null || !room.sound : !data.startsWith("v|") || picture!=null || quality==0 || paused) return;
@@ -44,6 +55,7 @@ public final class ScreeningDirectory {
             var lease = room.relay.exchange(room.stream,type,data.substring(2),answer->{
                 if (seats.get(key)!=this || !room.valid() || !room.nearby(viewer)) { close("已离开放映范围"); return; }
                 if (answer.isEmpty()) { close("network"); return; }
+                if (!audio) refreshes=3;
                 send(viewer,FILM_RELAY,key,(audio?"a|":"v|")+answer);
             });
             if (lease==null) { close("转播连接忙，请稍后加入"); return; }
@@ -56,7 +68,7 @@ public final class ScreeningDirectory {
                 return;
             }
             paused=!enabled;
-            if (paused && picture!=null) { picture.close(); picture=null; }
+            if (paused && picture!=null) { picture.close(); picture=null; refreshes=0; }
         }
         void close(String reason) {
             if (!seats.remove(key, this)) return;
@@ -77,6 +89,7 @@ public final class ScreeningDirectory {
         boolean following, published, sound=true;
         final UUID stream = UUID.randomUUID();
         final BroadcastRelayProvider relay;
+        final Screening.Keyframes keyframes = new Screening.Keyframes();
         BroadcastRelayProvider.Lease upstream;
         String action = "out";
         Screening.Patch patch;

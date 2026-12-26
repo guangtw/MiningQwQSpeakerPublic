@@ -6,7 +6,7 @@
     const peers=new Map();
     const pending=new Set();
     let config, source, objectURL, input, kind='', active=false, closed=false, busy=false;
-    let epoch=0, started=0, following=false;
+    let epoch=0, started=0, following=false, cue='out';
     const follow=el('follow');
     function message(s) {
         el('feedback').hidden=!s;
@@ -51,6 +51,7 @@
     function discard() {
         epoch++;
         following=false;
+        cue='out';
         follow.checked=false;
         video.loop=false;
         stopTracks(source);
@@ -74,6 +75,7 @@
         const p=peers.get(id);
         if (!p && !opened) return;
         peers.delete(id);
+        if (p?.refreshTimer) clearTimeout(p.refreshTimer);
         if (p?.silence) {
             p.silence.stop();
             p.audio.close().catch(()=>{});
@@ -229,6 +231,24 @@
         await p.sender.replaceTrack(on?p.track:null);
         if (on) await tune(p.sender,p.profile);
     }
+    // Keep the negotiated track, bitrate and audio intact. Older implementations
+    // ignore the optional encodingOptions dictionary and retain normal RTCP recovery.
+    function refreshPicture() {
+        const p=peers.get('upstream');
+        if (!config?.relay || !p?.sender || !p.ready || p.refreshTimer || closed) return;
+        const send=()=>{
+            p.refreshTimer=0;
+            p.operations=p.operations.then(async()=>{
+                if (closed || peers.get('upstream')!==p || !p.sender.track) return;
+                const params=p.sender.getParameters();
+                if (!params.encodings.length) return;
+                const encodingOptions=params.encodings.map(()=>({keyFrame:true}));
+                p.lastRefresh=performance.now();
+                await p.sender.setParameters(params,{encodingOptions});
+            }).catch(()=>{});
+        };
+        p.refreshTimer=setTimeout(send,Math.max(0,(p.lastRefresh||0)+300-performance.now()));
+    }
     // The host is the sole offerer. Recover on the existing seat, keeping track identities and video preference.
     function restart(id,p) {
         if (closed || config.relay || peers.get(id)!==p || !p.ready || !p.established ||
@@ -301,6 +321,24 @@
         }
         await link.publish(pc,id,'offer');
     }
+    // Pausing captureStream() can still transmit the last decoded picture. Gate the
+    // actual outgoing tracks, including the one feeding the WHIP audio graph. Never
+    // reveal a pre-cue preview or an old frame while a new position is being decoded.
+    function applyCue() {
+        if (!following || !source) return;
+        const visible=cue!=='out';
+        const ready=!video.seeking && video.readyState>=2;
+        for (const track of source.getVideoTracks()) {
+            if (!visible) track.enabled=false;
+            else if (ready && !track.enabled) {
+                track.enabled=true;
+                refreshPicture();
+            }
+        }
+        for (const track of source.getAudioTracks()) track.enabled=ready && cue==='play';
+    }
+    video.addEventListener('seeked',applyCue);
+    video.addEventListener('loadeddata',applyCue);
     // The controller may locate only the file the operator explicitly armed.
     function locate(body) {
         if (!active || !following || kind!=='file' || closed) return;
@@ -309,14 +347,18 @@
         const play=command==='play';
         const time=(Number(offset)+(play?Math.max(0,Math.min(2000,Date.now()-Number(stamp))):0))/1000;
         const target=Math.min(Math.max(0,video.duration-.04),Math.max(0,time));
+        cue=command;
+        if (cue==='out') applyCue();
         if (!play || time>=video.duration-.04) video.pause();
         if (Math.abs(video.currentTime-target)>(play && !video.paused ? .22 : .035)) video.currentTime=target;
+        applyCue();
         if (play && video.paused && time<video.duration-.04)
             video.play().catch(e=>{if(e.name!=='AbortError')message(blocked(e));});
         message(command==='out'?'已就绪，等待舞台时间轴。':play?'正在跟随舞台时间轴。':'画面已定格，等待继续。');
     }
     function receive({type,id,body}) {
         if (type==='timeline') { locate(body); return; }
+        if (type==='keyframe') { refreshPicture(); return; }
         if (type==='relay' && config.relay) { id='upstream'; type='answer'; }
         if (type==='peer' && !config.relay) { connect(id,Number(body)).catch(()=>remove(id,true)); return; }
         if (type==='drop') { remove(id,false); return; }
@@ -339,6 +381,8 @@
         if (!source) { message('请选择窗口、本地视频或摄像设备。'); el('display').focus(); return; }
         following=kind==='file' && follow.checked;
         if (following) {
+            cue='out';
+            applyCue();
             video.pause();
             video.currentTime=0;
             // Keep capture tracks alive when a show loops or jumps back from the last frame.

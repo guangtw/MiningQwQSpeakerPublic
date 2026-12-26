@@ -6,6 +6,18 @@ import java.util.*;
 import static org.junit.Assert.*;
 
 public class ScreeningTest {
+    @Test public void simultaneousVideoSubscriptionsShareOneBoundedRefreshPerRoom() {
+        var first = new Screening.Keyframes();
+        var other = new Screening.Keyframes();
+        long start = Long.MAX_VALUE - 42;
+        assertTrue(first.request(start));
+        for (int i=1; i<=100; i++) assertFalse(first.request(start+i*1_000_000L));
+        assertTrue(other.request(start));
+        assertFalse(first.request(start+599_999_999L));
+        assertTrue(first.request(start+600_000_000L));
+        assertFalse(first.request(start+600_000_000L));
+    }
+
     @Test public void allRoomsFitTheExistingSignalLimitEvenAtNegativeCoordinates() {
         var screens = new HashSet<BlockPos>();
         var boxes = new HashSet<BlockPos>();

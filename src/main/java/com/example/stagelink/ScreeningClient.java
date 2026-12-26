@@ -214,7 +214,10 @@ public final class ScreeningClient {
                     relayCapacity = cap>Screening.CAPACITY && cap<=100 ? cap : 0;
                 }
                 case FILM_RELAY -> {
-                    if (broadcast && id.equals(room) && source!=null) source.post("relay",id,text);
+                    if (broadcast && id.equals(room) && source!=null) {
+                        if (live && Screening.KEYFRAME.equals(text)) source.post(Screening.KEYFRAME,id,"");
+                        else if (!live) source.post("relay",id,text);
+                    }
                     if (relayed && id.equals(seat) && viewer!=null) viewer.post("relay",id,text);
                 }
                 case FILM_GRANTED -> {
@@ -392,6 +395,9 @@ public final class ScreeningClient {
         while (viewer != null && (event = viewer.next()) != null) {
             switch (event.type()) {
                 case "answer" -> { if (!relayed) send(FILM_ANSWER,seat,event.body()); }
+                case Screening.KEYFRAME -> {
+                    if (relayed && !paused && wanted>0) send(FILM_RELAY,seat,Screening.KEYFRAME);
+                }
                 case "offer" -> {
                     if (relayed && event.id().matches("[av]") && event.body().length()<=16382)
                         send(FILM_RELAY,seat,event.id()+"|"+event.body());

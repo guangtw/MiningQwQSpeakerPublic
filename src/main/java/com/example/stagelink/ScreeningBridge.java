@@ -37,6 +37,9 @@ final class ScreeningBridge implements AutoCloseable {
     final ScreeningAudio audio;
     final long started = System.nanoTime();
     volatile long lastRequest;
+    // Local monotonic observation. A compositor callback is distinct from a connected
+    // transport or a CEF texture, either of which can still contain a blank page.
+    volatile long firstVideoFrameNs;
     volatile String phase = "加载放映组件";
     volatile boolean closed;
     RinkuBrowser browser;
@@ -126,12 +129,15 @@ final class ScreeningBridge implements AutoCloseable {
                 return;
             }
             if (get && route.startsWith("phase-")) {
+                if (!host && !probe && quality>0 && route.equals("phase-frame") && firstVideoFrameNs==0)
+                    firstVideoFrameNs=System.nanoTime();
                 phase = switch (route) {
                     case "phase-offer" -> "正在协商音画格式";
                     case "phase-sound" -> "正在连接音轨";
                     case "phase-video" -> "正在连接视频轨";
                     case "phase-answer" -> "正在等待网络连通";
                     case "phase-connected" -> "已连通，等待首帧";
+                    case "phase-frame" -> "视频首帧已解码";
                     case "phase-audio" -> "正在缓冲伴音";
                     case "phase-failed" -> "解码或直连失败";
                     default -> phase;

@@ -2,7 +2,7 @@
 (async () => {
     const link=StageLink;
     const peers=new Map();
-    let ctx, node, ended=false, announced=false;
+    let ctx, node, ended=false, announced=false, rendered;
     const video=document.getElementById('screen');
     const phase=name=>link.call('phase-'+name).catch(()=>{});
     const media=new MediaStream();
@@ -50,7 +50,7 @@
             };
             ctx.createMediaStreamSource(new MediaStream([track])).connect(node);
         }
-        function acceptTrack({track}) {
+        function acceptTrack(pc,key,{track}) {
             if (track.kind==='video' && quality===0) return fail();
             if (media.getTracks().some(t=>t.kind===track.kind)) return fail();
             phase(track.kind==='video'?'video':'sound');
@@ -58,17 +58,23 @@
             if (video.srcObject !== media) video.srcObject=media;
             if (track.kind==='audio') sound(track).catch(fail);
             if (track.kind==='video') {
-                if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(()=>ready());
-                else video.onplaying=ready;
+                const frame=()=>{
+                    if (ended || peers.get(key)!==pc || rendered===pc || !video.videoWidth) return;
+                    rendered=pc;
+                    phase('frame');
+                    ready().catch(fail);
+                };
+                if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(frame);
+                else video.onplaying=frame;
             }
             video.play().catch(e=>{ if (e.name!=='AbortError') fail(); });
         };
         function peer(key) {
             const pc=new RTCPeerConnection({iceServers:ice,iceTransportPolicy:policy||"all"});
             peers.set(key,pc);
-            let lostAt=0;
+            let lostAt=0, requested=false;
             pc.ontrack=event=>{
-                if (peers.get(key)===pc) acceptTrack(event);
+                if (peers.get(key)===pc) acceptTrack(pc,key,event);
             };
             pc.onconnectionstatechange=()=>{
                 if (ended || peers.get(key)!==pc) return;
@@ -76,6 +82,18 @@
                 if (pc.connectionState==='connected') {
                     lostAt=0;
                     phase('connected');
+                    // A late WHEP subscriber can receive only inter frames for seconds.
+                    // Request a fresh keyframe after DTLS, not when the offer is created.
+                    if (key==='v' && !requested) {
+                        requested=true;
+                        const refresh=()=>{
+                            if (!ended && peers.get(key)===pc && pc.connectionState==='connected' && rendered!==pc)
+                                link.send('keyframe').catch(()=>{});
+                        };
+                        refresh();
+                        setTimeout(refresh,900);
+                        setTimeout(refresh,2100);
+                    }
                     if (waiting && [...peers.values()].every(p=>p.connectionState==='connected')) ready();
                 }
                 if (!lostAt && ['disconnected','failed'].includes(pc.connectionState)) {
@@ -101,6 +119,7 @@
         function pausePicture() {
             const old=peers.get('v');
             peers.delete('v');
+            rendered=undefined;
             for (const track of media.getVideoTracks()) { media.removeTrack(track); track.stop(); }
             old?.close();
         }
