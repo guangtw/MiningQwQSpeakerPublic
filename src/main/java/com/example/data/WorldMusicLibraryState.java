@@ -49,11 +49,15 @@ public final class WorldMusicLibraryState extends PersistentState {
         state.revision = Math.max(0L, nbt.getLong("Revision"));
         state.legacyConfigImported = nbt.getBoolean("LegacyConfigImported");
 
+        boolean repaired = false;
         NbtList songList = nbt.getList("Songs", NbtElement.COMPOUND_TYPE);
         for (int i = 0; i < songList.size(); i++) {
-            WorldSong song = readSong(songList.getCompound(i));
+            NbtCompound entry = songList.getCompound(i);
+            WorldSong song = readSong(entry);
             if (song.isValid()) {
                 state.songs.put(song.id(), song);
+                repaired |= song.playUrl().isEmpty() && !entry.getString("PlayUrl").isBlank()
+                        || song.albumPic().isEmpty() && !entry.getString("AlbumPic").isBlank();
             }
         }
         state.librarySongIds.addAll(readStrings(nbt, "LibrarySongIds"));
@@ -72,10 +76,13 @@ public final class WorldMusicLibraryState extends PersistentState {
                     entry.getString("CoverUrl"));
             if (playlist.isValid()) {
                 state.playlists.put(playlist.playlistId(), playlist);
+                repaired |= playlist.coverUrl().isEmpty() && !entry.getString("CoverUrl").isBlank();
             }
         }
         state.migratedConsoleKeys.addAll(readStrings(nbt, "MigratedConsoles"));
-        state.setDirty(false);
+        // Let the next normal save replace removed temporary links even if nobody
+        // edits the catalog. Never trigger a rewrite of an unknown future schema.
+        state.setDirty(repaired && state.schemaVersion == CURRENT_SCHEMA_VERSION);
         return state;
     }
 

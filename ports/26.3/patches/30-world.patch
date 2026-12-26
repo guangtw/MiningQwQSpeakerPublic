@@ -880,7 +880,7 @@
              null);
  
      private int schemaVersion = CURRENT_SCHEMA_VERSION;
-@@ -38,19 +48,43 @@
+@@ -38,23 +48,47 @@
          if (world == null || world.getServer() == null) {
              throw new IllegalArgumentException("Server world is required");
          }
@@ -920,19 +920,26 @@
 -        state.revision = Math.max(0L, nbt.getLong("Revision"));
 -        state.legacyConfigImported = nbt.getBoolean("LegacyConfigImported");
 -
+-        boolean repaired = false;
 -        ListTag songList = nbt.getList("Songs", Tag.TAG_COMPOUND);
 +        state.schemaVersion = nbt.getIntOr("SchemaVersion", 1);
 +        state.revision = Math.max(0L, nbt.getLongOr("Revision", 0L));
 +        state.legacyConfigImported = nbt.getBooleanOr("LegacyConfigImported", false);
 +
++        boolean repaired = false;
 +        ListTag songList = nbt.getListOrEmpty("Songs");
          for (int i = 0; i < songList.size(); i++) {
--            WorldSong song = readSong(songList.getCompound(i));
-+            WorldSong song = readSong(songList.getCompoundOrEmpty(i));
+-            CompoundTag entry = songList.getCompound(i);
++            CompoundTag entry = songList.getCompoundOrEmpty(i);
+             WorldSong song = readSong(entry);
              if (song.isValid()) {
                  state.songs.put(song.id(), song);
+-                repaired |= song.playUrl().isEmpty() && !entry.getString("PlayUrl").isBlank()
+-                        || song.albumPic().isEmpty() && !entry.getString("AlbumPic").isBlank();
++                repaired |= song.playUrl().isEmpty() && !entry.getStringOr("PlayUrl", "").isBlank()
++                        || song.albumPic().isEmpty() && !entry.getStringOr("AlbumPic", "").isBlank();
              }
-@@ -60,15 +94,15 @@
+@@ -64,16 +98,16 @@
          state.favoriteSongIds.retainAll(state.songs.keySet());
          state.librarySongIds.retainAll(state.songs.keySet());
  
@@ -953,6 +960,8 @@
 +                    entry.getStringOr("CoverUrl", ""));
              if (playlist.isValid()) {
                  state.playlists.put(playlist.playlistId(), playlist);
+-                repaired |= playlist.coverUrl().isEmpty() && !entry.getString("CoverUrl").isBlank();
++                repaired |= playlist.coverUrl().isEmpty() && !entry.getStringOr("CoverUrl", "").isBlank();
              }
 @@ -78,7 +112,6 @@
          return state;

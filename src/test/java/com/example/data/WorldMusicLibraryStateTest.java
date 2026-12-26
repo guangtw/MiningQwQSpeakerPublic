@@ -1,6 +1,7 @@
 package com.example.data;
 
 import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtList;
 import org.junit.Test;
 
 import java.util.List;
@@ -8,6 +9,37 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class WorldMusicLibraryStateTest {
+
+    @Test public void temporaryReferencesRequestOneNormalSaveWithoutChangingSongIdentity() {
+        var root = new NbtCompound();
+        var songs = new NbtList();
+        var song = new NbtCompound();
+        song.putString("Id","fixture");
+        song.putString("Name","原名");
+        song.putString("PlayUrl","https://stage.example/track?signature=mq-test");
+        song.putString("AlbumPic","https://img.example/art.png");
+        songs.add(song);
+        root.put("Songs",songs);
+        var lists = new NbtList();
+        var list = new NbtCompound();
+        list.putString("PlaylistId","tour");
+        list.putString("CoverUrl","https://stage.example/art?token=private");
+        lists.add(list);
+        root.put("Playlists",lists);
+
+        var repaired = WorldMusicLibraryState.fromNbt(root,null);
+        assertTrue(repaired.isDirty());
+        assertEquals("原名",repaired.getSong("fixture").name());
+        assertEquals("",repaired.getSong("fixture").playUrl());
+        assertEquals("https://img.example/art.png",repaired.getSong("fixture").albumPic());
+        assertEquals("",repaired.getPlaylist("tour").coverUrl());
+        var saved = repaired.writeNbt(new NbtCompound(),null);
+        assertFalse(saved.toString().contains("signature="));
+        assertFalse(saved.toString().contains("token="));
+        assertFalse(WorldMusicLibraryState.fromNbt(saved,null).isDirty());
+        root.putInt("SchemaVersion",WorldMusicLibraryState.CURRENT_SCHEMA_VERSION+1);
+        assertFalse(WorldMusicLibraryState.fromNbt(root,null).isDirty());
+    }
 
     @Test
     public void favoriteAddsSongToWorldLibraryAndSurvivesNbtRoundTrip() {
