@@ -10,6 +10,9 @@ import com.example.data.WorldSong;
 import com.example.network.StageRigPacket.Lamp;
 import com.example.screen.ScreenDisplayMode;
 import com.example.util.SaveSafety;
+import com.example.util.LoadedWorldAccess;
+import net.minecraft.block.Block;
+import net.minecraft.block.Blocks;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.MinecraftClient;
@@ -47,7 +50,8 @@ public final class SaveCycle implements ClientModInitializer {
             if (tick==52 && pass==0) s.execute(()->{
                 for (String line:new String[]{"fill -4 63 -5 8 63 8 stone","fill -4 64 -5 8 75 8 air",
                         "setblock 2 64 0 miningqwq:music_console","setblock 2 64 4 miningqwq:surround_speaker",
-                        "setblock 0 64 4 miningqwq:scaffold","setblock 0 65 4 miningqwq:stage_lamp"})
+                        "setblock 0 64 4 miningqwq:scaffold","setblock 0 65 4 miningqwq:stage_lamp",
+                        "setblock -1 -32 -1 gold_block","setblock 6 96 6 amethyst_block"})
                     s.getCommandManager().executeWithPrefix(s.getCommandSource(),line);
             });
             if (tick==88) s.execute(()->{
@@ -69,10 +73,27 @@ public final class SaveCycle implements ClientModInitializer {
         });
     }
 
+    void expect(ServerWorld world,int x,int y,int z,Block block) {
+        var chunk=LoadedWorldAccess.getChunk(world,x>>4,z>>4);
+        require(chunk!=null,"expected loaded test column");
+        require(chunk.getBlockState(new BlockPos(x,y,z)).getBlock()==block,"terrain changed at "+x+","+y+","+z);
+    }
+
     void verify(ServerWorld world) {
-        var console=(MusicConsoleBlockEntity)world.getBlockEntity(DESK);
-        var speaker=(SpeakerBlockEntity)world.getBlockEntity(CABINET);
-        var light=(StageLampEntity)world.getBlockEntity(LAMP);
+        // Check every side of the region boundary. A regenerated column could
+        // still have its original ground, or retain just the block entities.
+        for (int x:new int[]{-4,8}) for (int z:new int[]{-5,8}) {
+            expect(world,x,-64,z,Blocks.BEDROCK);
+            expect(world,x,-63,z,Blocks.DIRT);
+            expect(world,x,-61,z,Blocks.GRASS_BLOCK);
+            expect(world,x,63,z,Blocks.STONE);
+        }
+        expect(world,-1,-32,-1,Blocks.GOLD_BLOCK);
+        expect(world,6,96,6,Blocks.AMETHYST_BLOCK);
+        System.out.println("[SL-SAVE] terrain checked");
+        var console=LoadedWorldAccess.getBlockEntity(world,DESK,MusicConsoleBlockEntity.class);
+        var speaker=LoadedWorldAccess.getBlockEntity(world,CABINET,SpeakerBlockEntity.class);
+        var light=LoadedWorldAccess.getBlockEntity(world,LAMP,StageLampEntity.class);
         require(console!=null && speaker!=null && light!=null,"missing devices");
         var catalog=WorldMusicLibraryService.get(world);
         var showLamp=new Lamp(LAMP,true,Direction.NORTH,BEAM,23);

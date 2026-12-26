@@ -18,6 +18,7 @@ def source_for(version):
         return source
     for original, adapted in [
             ('net.minecraft.util.math', 'net.minecraft.core'),
+        ('net.minecraft.block.Block', 'net.minecraft.world.level.block.Block'),
             ('net.minecraft.server.world.ServerWorld', 'net.minecraft.server.level.ServerLevel'),
             ('MinecraftClient', 'Minecraft'), ('ServerWorld', 'ServerLevel'),
             ('c.getServer()', 'c.getSingleplayerServer()'), ('c.scheduleStop()', 'c.stop()'),
@@ -58,6 +59,8 @@ def inspect(log, index):
     queue = re.search(r'\[SL-SAVE\] queue=(\d+),(\d+),(\d+)',lines)
     if not queue or f'[SL-SAVE] checked pass={index}' not in lines or '[SL-SAVE] failed' in lines:
         raise AssertionError(f'World assertions failed in pass {index}. Inspect the local log.')
+    if lines.count('[SL-SAVE] terrain checked') != 1:
+        raise AssertionError('Missing terrain check')
     if start<0 or end<=start or '[SaveSafety] save done flush=true' not in lines[start:end]:
         raise AssertionError('Missing integrated-server shutdown flush')
     if (not explicit or stack or ('CLOSE','shutdown') not in events or
@@ -65,7 +68,7 @@ def inspect(log, index):
             or re.search(r'\[SaveSafety\].*FAILED|Failed to save (?:chunk|level|data)',lines)):
         raise AssertionError('Save or shutdown safety check failed')
     return dict(queue=list(map(int,queue.groups())), forcedSaveMs=explicit, flushes=len(saved),
-                windowsClosed=len(events)//2, shutdown=True)
+                windowsClosed=len(events)//2, shutdown=True, terrain=True)
 
 
 def check(args, tmp):
