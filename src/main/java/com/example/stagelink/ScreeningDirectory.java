@@ -50,7 +50,9 @@ public final class ScreeningDirectory {
             if (data.length()<3 || data.charAt(1)!='|') return;
             boolean audio = data.startsWith("a|");
             if (audio ? voice!=null || !room.sound : !data.startsWith("v|") || picture!=null || quality==0 || paused) return;
-            if (!ConsoleAccessControl.allow(viewer,audio?"film-audio":"film-video",250)) return;
+            // A quick off/on can reach us in the same tick. A replacement
+            // picture can borrow one interval, repaid before the next one.
+            if (!ConsoleAccessControl.allow(viewer,audio?"film-audio":"film-video",250,!audio)) return;
             var type = audio ? BroadcastRelayProvider.Track.AUDIO : BroadcastRelayProvider.Track.VIDEO;
             var lease = room.relay.exchange(room.stream,type,data.substring(2),answer->{
                 if (seats.get(key)!=this || !room.valid() || !room.nearby(viewer)) { close("已离开放映范围"); return; }

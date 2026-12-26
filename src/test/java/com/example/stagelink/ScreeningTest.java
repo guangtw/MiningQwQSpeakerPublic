@@ -6,6 +6,37 @@ import java.util.*;
 import static org.junit.Assert.*;
 
 public class ScreeningTest {
+    @Test public void absentVideoGetsOneRetryWhileTheSeatRemainsActive() {
+        var wait=new Screening.VideoWait();
+        long t=Long.MAX_VALUE-73,interval=Screening.VideoWait.TIMEOUT_NS;
+        assertFalse(wait.retry(t,true,false));
+        assertFalse(wait.retry(t+interval-1,true,false));
+        assertTrue(wait.retry(t+interval,true,false));
+        assertFalse(wait.failed());
+        assertFalse(wait.retry(t+interval*2,true,false));
+        assertTrue(wait.failed());
+        for (int i=3;i<100;i++) assertFalse(wait.retry(t+interval*i,true,false));
+        assertFalse(wait.retry(t+interval*101,true,true));
+        assertFalse(wait.failed());
+    }
+
+    @Test public void anOutCueSuspendsTheDeadlineWithoutCreatingAnotherRetryBudget() {
+        var wait=new Screening.VideoWait();
+        long step=Screening.VideoWait.TIMEOUT_NS;
+        assertFalse(wait.retry(0,false,false));
+        assertFalse(wait.retry(10*step,true,false));
+        assertTrue(wait.retry(11*step,true,false));
+        assertFalse(wait.retry(12*step,false,false));
+        assertFalse(wait.retry(40*step,true,false));
+        assertFalse(wait.failed());
+        assertFalse(wait.retry(41*step,true,false));
+        assertTrue(wait.failed());
+        wait.reset();
+        assertFalse(wait.failed());
+        assertFalse(wait.retry(42*step,true,false));
+        assertTrue(wait.retry(43*step,true,false));
+    }
+
     @Test public void simultaneousVideoSubscriptionsShareOneBoundedRefreshPerRoom() {
         var first = new Screening.Keyframes();
         var other = new Screening.Keyframes();

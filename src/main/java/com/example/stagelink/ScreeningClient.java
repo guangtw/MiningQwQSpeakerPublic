@@ -22,6 +22,7 @@ public final class ScreeningClient {
     private final Set<UUID> declined = new HashSet<>();
     private final Map<String,Integer> remembered = new HashMap<>();
     private ScreeningBridge source, viewer, preparing;
+    private final Screening.VideoWait videoWait=new Screening.VideoWait();
     private Object world;
     private UUID pending, room, joining, watching, seat, prompt, recovery;
     private long joinStarted;
@@ -50,6 +51,7 @@ public final class ScreeningClient {
 
     public String status() {
         if (connected && hidden) return "放映已就绪  ·  等待演出";
+        if (connected && videoWait.failed()) return "画面未恢复  ·  开关省流重试";
         if (connected && frozen) return "跟随演出  ·  定格";
         if (connected) return (wanted == 0 ? "只听空间音箱" : paused ? "画面已省流暂停"
                 : viewer != null && viewer.worldFrameNs == 0 ? "已连通，等待首帧" : "正在放映")
@@ -204,6 +206,7 @@ public final class ScreeningClient {
         patch = null;
         route = "";
         hidden = frozen = connected = paused = relayed = false;
+        videoWait.reset();
         inactive = 0;
     }
 
@@ -555,6 +558,13 @@ public final class ScreeningClient {
         }
         if (wanted == 0 || !connected) return;
         if (!paused && !hidden) viewer.presentVideo();
+        if (relayed && videoWait.retry(now,!paused && !hidden,viewer.firstVideoFrameNs!=0)) {
+            // The player is still listening. Keep the seat, PA and audio
+            // decoder while canceling even a very late picture negotiation.
+            picture(false);
+            picture(true);
+            viewer.startPresentation();
+        }
         if (ticks%5 != 0) return;
         int distance = ClientPerformanceConfig.mode().webScreenRenderDistance();
         var pos = c.player.getBlockPos();
@@ -564,12 +574,18 @@ public final class ScreeningClient {
         boolean pause = saving || inactive >= 12;
         if (paused != pause) {
             paused = pause;
-            send(FILM_VIDEO,seat,pause ? "0" : "1");
-            if (relayed) viewer.post("video",seat,pause ? "0" : "1");
+            videoWait.reset();
+            picture(!pause);
             viewer.browser.setWindowlessFrameRate(pause ? 5 : wanted == 4 ? 60 : wanted == 1 ? 15 : 30);
             viewer.browser.setWindowVisibility(!pause);
             if (pause) viewer.startup.stop();
             else viewer.startPresentation();
         }
+    }
+
+    private void picture(boolean enabled) {
+        String value=enabled?"1":"0";
+        send(FILM_VIDEO,seat,value);
+        if (relayed) viewer.post("video",seat,value);
     }
 }

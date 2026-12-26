@@ -30,6 +30,39 @@ final class Screening {
         }
     }
 
+    /** WHEP can lose the video answer while its separate audio connection
+     * remains healthy. Retry only that subscription, once per visible join. */
+    static final class VideoWait {
+        static final long TIMEOUT_NS=8_000_000_000L;
+        private long start;
+        private boolean running,retried,failed;
+
+        boolean failed() { return failed; }
+
+        void reset() { running=retried=failed=false; }
+
+        boolean retry(long now,boolean visible,boolean decoded) {
+            if (decoded) reset();
+            if (!visible || decoded || failed) {
+                running=false;
+                return false;
+            }
+            if (!running) {
+                running=true;
+                start=now;
+                return false;
+            }
+            if (now-start<TIMEOUT_NS) return false;
+            if (retried) {
+                failed=true;
+                return false;
+            }
+            start=now;
+            retried=true;
+            return true;
+        }
+    }
+
     record Notice(BlockPos console, String host, int quality, int viewers, int cap, boolean sound) {
         Notice(BlockPos pos,String host,int quality,int viewers,int cap) { this(pos,host,quality,viewers,cap,true); }
         boolean relay() { return cap>CAPACITY; }
