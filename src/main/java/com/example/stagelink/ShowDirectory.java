@@ -192,7 +192,11 @@ public final class ShowDirectory {
             send(p,desk,SHOW_ERROR,"当前无法编辑演出");
             return;
         }
-        if (!ConsoleAccessControl.allow(p,"show-edit",50)) return;
+        if (!ConsoleAccessControl.allow(p,"show-edit",50,true)) {
+            if (ConsoleAccessControl.allow(p,"show-busy",1000))
+                send(p,desk,SHOW_ERROR,"操作过快，请核对演出状态后重试");
+            return;
+        }
         var timeline=desk.timeline();
         var score=timeline.program();
         var live=running.get(desk);

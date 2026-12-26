@@ -11,11 +11,22 @@ public final class ConsoleAccessControl {
     private static final java.util.Map<java.util.UUID, java.util.Map<String, Long>> LAST = new java.util.HashMap<>();
 
     public static boolean allow(PlayerEntity player, String action, int intervalMs) {
-        long now = System.nanoTime();
-        var times = LAST.computeIfAbsent(player.getUuid(), ignored -> new java.util.HashMap<>());
+        return allow(player,action,intervalMs,false);
+    }
+
+    public static boolean allow(PlayerEntity player, String action, int intervalMs, boolean allowPair) {
+        return reserve(LAST.computeIfAbsent(player.getUuid(), ignored -> new java.util.HashMap<>()),
+                action,intervalMs,allowPair,System.nanoTime());
+    }
+
+    /** One optional advance against the next interval. Adjacent packets can
+     * arrive together after a busy server tick. Never bank idle time. */
+    static boolean reserve(java.util.Map<String, Long> times, String action, int intervalMs,
+                           boolean allowPair, long now) {
+        long interval = intervalMs * 1_000_000L;
         Long last = times.get(action);
-        if (last != null && now - last < intervalMs * 1_000_000L) return false;
-        times.put(action, now);
+        if (last!=null && now-last < (allowPair ? 0L : interval)) return false;
+        times.put(action, last==null || now-last>=interval ? now : last+interval);
         return true;
     }
 
