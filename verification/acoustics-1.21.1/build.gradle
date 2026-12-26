@@ -25,6 +25,7 @@ def engine = objects.sourceDirectorySet('acoustics', 'Shared acoustic implementa
 engine.srcDir('../../src/main/java')
 engine.include('com/example/audio/soundfield/**', 'com/example/audio/SoundProfile.java',
         'com/example/audio/SpeakerAudibility.java', 'com/example/audio/SpeakerType.java',
+        'com/example/stagelink/SpeakerEcho.java',
         'com/example/audio/SpeakerChannelMode.java', 'com/example/client/ClientPerformanceMode.java',
         'com/example/client/ClientPerformanceConfig.java', 'com/example/block/LineArrayPose.java')
 engine.exclude('**/StepSoundPath.java')

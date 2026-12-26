@@ -132,6 +132,7 @@ sourceSets {
         java.include 'com/example/audio/soundfield/**', 'com/example/audio/SoundProfile.java',
                 'com/example/audio/SpeakerAudibility.java', 'com/example/audio/SpeakerType.java',
                 'com/example/audio/SpeakerChannelMode.java', 'com/example/block/LineArrayPose.java',
+                'com/example/stagelink/SpeakerEcho.java',
                 'com/example/client/ClientPerformanceMode.java', 'com/example/client/ClientPerformanceConfig.java'
         compileClasspath += sourceSets.main.compileClasspath
     }
