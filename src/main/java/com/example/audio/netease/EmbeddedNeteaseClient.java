@@ -1,5 +1,6 @@
 package com.example.audio.netease;
 
+import com.example.util.MediaDiagnostics;
 import com.example.MiningQwQMod;
 import com.example.audio.NeteasePlaybackPolicy;
 import com.google.gson.JsonArray;
@@ -239,8 +240,7 @@ public final class EmbeddedNeteaseClient {
                     // 继续尝试更高档无意义——直接接受降级结果并标记该档失败（下次跳过），
                     // 显著降低请求频率与风控暴露
                     if (r.level() != null && !r.level().equalsIgnoreCase(level)) {
-                        MiningQwQMod.LOGGER.info("[EmbeddedNetease] eapi v1 level=" + level
-                                + " 实际返回 " + r.level() + " (br=" + r.br() + ")——被服务端降级，直接采用");
+                        MiningQwQMod.LOGGER.debug("[EmbeddedNetease] Received media link");
                         markLevelFailed(level);
                         return r;
                     }
@@ -248,11 +248,11 @@ public final class EmbeddedNeteaseClient {
                 }
                 // 诊断：eapi v1 返回了 data 但无可用直链（多为该档无权限/曲目不支持）
                 MiningQwQMod.LOGGER.info("[EmbeddedNetease] eapi v1 level=" + level + " 无直链: "
-                        + summarizeJson(root));
+                        + MediaDiagnostics.response(root));
             }
         } else {
             MiningQwQMod.LOGGER.info("[EmbeddedNetease] eapi v1 level=" + level + " 响应异常: "
-                    + (root != null ? summarizeJson(root) : "null"));
+                    + (root != null ? MediaDiagnostics.response(root) : "null"));
         }
 
         // 回退 1：旧 br 接口
@@ -287,7 +287,7 @@ public final class EmbeddedNeteaseClient {
         SongUrlResult r = parseUrlEntry(data.get(0).getAsJsonObject(), level);
         if (r == null) {
             MiningQwQMod.LOGGER.info("[EmbeddedNetease] weapi v1 level=" + level + " 无直链: "
-                    + summarizeJson(root));
+                    + MediaDiagnostics.response(root));
         }
         return r;
     }
@@ -479,12 +479,11 @@ public final class EmbeddedNeteaseClient {
                     return parsed;
                 }
                 if (root != null) {
-                    lastError = new IllegalStateException("官方搜索无 songs: " + summarizeJson(root));
+                    lastError = new IllegalStateException("官方搜索无 songs: " + MediaDiagnostics.response(root));
                 }
             } catch (Exception e) {
                 lastError = e;
-                MiningQwQMod.LOGGER.debug("[EmbeddedNetease] api cloudsearch via {} failed: {}",
-                        base, e.getMessage());
+                MiningQwQMod.LOGGER.debug("[EmbeddedNetease] search failed ({})", MediaDiagnostics.failure(e));
             }
         }
 
@@ -504,7 +503,7 @@ public final class EmbeddedNeteaseClient {
             }
         } catch (Exception e) {
             lastError = e;
-            MiningQwQMod.LOGGER.debug("[EmbeddedNetease] weapi cloudsearch failed: {}", e.getMessage());
+            MiningQwQMod.LOGGER.debug("[EmbeddedNetease] weapi cloudsearch failed: {}", MediaDiagnostics.failure(e));
         }
 
         if (lastError != null) {
@@ -549,14 +548,14 @@ public final class EmbeddedNeteaseClient {
                 if (unikey != null && !unikey.isBlank()) {
                     String qrUrl = "https://music.163.com/login?codekey=" + unikey;
                     byte[] png = renderQrPng(qrUrl, 320);
-                    MiningQwQMod.LOGGER.info("[EmbeddedNetease] QR unikey ok via {}/api", base);
+                    MiningQwQMod.LOGGER.debug("[EmbeddedNetease] QR session ready");
                     return new QrKeyResult(unikey, qrUrl, png);
                 }
-                lastError = new IllegalStateException("官方接口未返回二维码 key: " + summarizeJson(root)
+                lastError = new IllegalStateException("官方接口未返回二维码 key: " + MediaDiagnostics.response(root)
                         + (result.status() > 0 ? " HTTP " + result.status() : ""));
             } catch (Exception e) {
                 lastError = e;
-                MiningQwQMod.LOGGER.debug("[EmbeddedNetease] QR unikey via {} failed: {}", base, e.getMessage());
+                MiningQwQMod.LOGGER.debug("[EmbeddedNetease] QR start failed ({})", MediaDiagnostics.failure(e));
             }
         }
 
@@ -571,13 +570,13 @@ public final class EmbeddedNeteaseClient {
                 byte[] png = renderQrPng(qrUrl, 320);
                 return new QrKeyResult(unikey, qrUrl, png);
             }
-            lastError = new IllegalStateException("weapi 未返回二维码 key: " + summarizeJson(root));
+            lastError = new IllegalStateException("weapi 未返回二维码 key: " + MediaDiagnostics.response(root));
         } catch (Exception e) {
             lastError = e;
         }
 
         throw new IllegalStateException("官方扫码会话创建失败: "
-                + (lastError != null ? lastError.getMessage() : "unknown"), lastError);
+                + (lastError != null ? MediaDiagnostics.failure(lastError) : "unknown"), lastError);
     }
 
     private static String extractUnikey(JsonObject root) {
@@ -641,7 +640,7 @@ public final class EmbeddedNeteaseClient {
                 return new QrPollResult(code, message, cookie);
             } catch (Exception e) {
                 lastError = e;
-                MiningQwQMod.LOGGER.debug("[EmbeddedNetease] QR poll via {} failed: {}", base, e.getMessage());
+                MiningQwQMod.LOGGER.debug("[EmbeddedNetease] QR poll failed ({})", MediaDiagnostics.failure(e));
             }
         }
 
@@ -667,19 +666,7 @@ public final class EmbeddedNeteaseClient {
         }
 
         return new QrPollResult(-1,
-                lastError != null ? lastError.getMessage() : "扫码检查失败", null);
-    }
-
-    private static String summarizeJson(JsonObject root) {
-        if (root == null) {
-            return "null";
-        }
-        try {
-            String s = root.toString();
-            return s.length() > 160 ? s.substring(0, 160) + "…" : s;
-        } catch (Exception e) {
-            return root.getClass().getSimpleName();
-        }
+                lastError != null ? MediaDiagnostics.failure(lastError) : "扫码检查失败", null);
     }
 
     /**

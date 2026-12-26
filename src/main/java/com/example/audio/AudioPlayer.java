@@ -1,5 +1,6 @@
 package com.example.audio;
 
+import com.example.util.MediaDiagnostics;
 import com.example.util.SafeUrlPolicy;
 import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
@@ -137,7 +138,6 @@ public class AudioPlayer {
     private static final ConcurrentHashMap<String, Object> CACHE_DOWNLOAD_LOCKS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Long> CACHE_DECODE_VALIDATION_SIGNATURES = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Long> SONG_FAILURE_BACKOFF_UNTIL_MS = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<String, String> SONG_FAILURE_BACKOFF_REASON = new ConcurrentHashMap<>();
     private static final ExecutorService NETEASE_MATERIALIZATION_EXECUTOR = Executors.newFixedThreadPool(3, runnable -> {
         Thread thread = new Thread(runnable, "mq-netease-materialize");
         thread.setDaemon(true);
@@ -281,8 +281,7 @@ public class AudioPlayer {
                 throw new IllegalArgumentException("不支持的音频源: " + audioSource);
             }
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] 播放失败: " + e.getMessage());
-            LOGGER.error("[AudioPlayer] 播放失败: ", e);
+            LOGGER.error("[AudioPlayer] 播放失败: " + MediaDiagnostics.failure(e));
         }
     }
 
@@ -311,8 +310,7 @@ public class AudioPlayer {
         try {
             path = Paths.get(filePath);
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] 解析文件路径失败: " + e.getMessage());
-            LOGGER.error("[AudioPlayer] 解析文件路径失败: ", e);
+            LOGGER.error("[AudioPlayer] 解析文件路径失败: " + MediaDiagnostics.failure(e));
             return new FileValidationResult(false, "无效的文件路径: " + e.getMessage());
         }
 
@@ -329,8 +327,7 @@ public class AudioPlayer {
                 return new FileValidationResult(false, "路径包含非法字符");
             }
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] 路径规范化失败: " + e.getMessage());
-            LOGGER.error("[AudioPlayer] 路径规范化失败: ", e);
+            LOGGER.error("[AudioPlayer] 路径规范化失败: " + MediaDiagnostics.failure(e));
             return new FileValidationResult(false, "路径规范化失败: " + e.getMessage());
         }
 
@@ -390,7 +387,7 @@ public class AudioPlayer {
         }
 
         File audioFile = new File(validation.getValidatedPath());
-        LOGGER.info("[AudioPlayer] 本地播放: " + audioFile.getAbsolutePath() + "，偏移=" + effectiveOffsetMs + "ms");
+        LOGGER.info("[AudioPlayer] 本地播放，偏移={}ms", effectiveOffsetMs);
 
         // 创建可直接输出到 SourceDataLine 的播放流（统一转换为 PCM）
         AudioInputStream stream = null;
@@ -415,8 +412,7 @@ public class AudioPlayer {
 
             initAndPlay(stream);
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] 本地文件播放初始化失败: " + e.getMessage());
-            LOGGER.error("[AudioPlayer] 本地文件播放初始化失败: ", e);
+            LOGGER.error("[AudioPlayer] 本地文件播放初始化失败: " + MediaDiagnostics.failure(e));
             safeCloseStream(stream);
             throw e;
         }
@@ -432,12 +428,12 @@ public class AudioPlayer {
      */
     private void playNeteaseMusicWithOffset(long offsetMs) throws Exception {
         long dynamicOffsetMs = computeDynamicSyncOffsetMs(offsetMs);
-        LOGGER.info("[AudioPlayer] 网易云播放请求，URL=" + sourceUrl + "，偏移=" + dynamicOffsetMs + "ms");
+        LOGGER.info("[AudioPlayer] 网易云播放请求，偏移={}ms", dynamicOffsetMs);
         String originalSourceUrl = this.sourceUrl;
         try {
             File cacheFile = resolveNeteaseToCacheFile();
             this.sourceUrl = cacheFile.getAbsolutePath();
-            LOGGER.info("[AudioPlayer] 网易云缓存就绪，转本地播放: " + this.sourceUrl);
+            LOGGER.info("[AudioPlayer] 音频缓存就绪，转本地播放");
             playLocalFileWithOffset(offsetMs);
         } finally {
             this.sourceUrl = originalSourceUrl;
@@ -454,13 +450,6 @@ public class AudioPlayer {
             c = c.getCause();
         }
         return false;
-    }
-
-    private static String trimUrlForLog(String url) {
-        if (url == null) {
-            return "";
-        }
-        return url.length() > 120 ? url.substring(0, 120) + "…" : url;
     }
 
     /** 从 CDN 等非常规 URL 中尽力提取数字 songId（至少 6 位） */
@@ -504,20 +493,12 @@ public class AudioPlayer {
 
         long now = System.currentTimeMillis();
         if (blockedUntil.longValue() <= now) {
-            SONG_FAILURE_BACKOFF_UNTIL_MS.remove(backoffKey);
-            SONG_FAILURE_BACKOFF_REASON.remove(backoffKey);
+            SONG_FAILURE_BACKOFF_UNTIL_MS.remove(backoffKey, blockedUntil);
             return false;
         }
 
         long remainingMs = blockedUntil.longValue() - now;
-        String reason = SONG_FAILURE_BACKOFF_REASON.get(backoffKey);
-        if (reason != null && !reason.isBlank()) {
-            LOGGER.error("[AudioPlayer] 歌曲处于短时熔断窗口，跳过重复拉流: " + backoffKey
-                    + "，剩余=" + remainingMs + "ms，原因=" + reason);
-        } else {
-            LOGGER.error("[AudioPlayer] 歌曲处于短时熔断窗口，跳过重复拉流: " + backoffKey
-                    + "，剩余=" + remainingMs + "ms");
-        }
+        LOGGER.debug("[AudioPlayer] 暂缓重复取流，剩余 {}ms", remainingMs);
         return true;
     }
 
@@ -527,7 +508,6 @@ public class AudioPlayer {
         }
 
         SONG_FAILURE_BACKOFF_UNTIL_MS.remove(backoffKey);
-        SONG_FAILURE_BACKOFF_REASON.remove(backoffKey);
     }
 
     private void markSongFailureBackoff(String backoffKey, Exception error) {
@@ -538,16 +518,8 @@ public class AudioPlayer {
         long blockedUntil = System.currentTimeMillis() + SONG_FAILURE_BACKOFF_MS;
         SONG_FAILURE_BACKOFF_UNTIL_MS.put(backoffKey, blockedUntil);
 
-        String reason = flattenErrorMessage(error);
-        if (reason != null && !reason.isBlank()) {
-            SONG_FAILURE_BACKOFF_REASON.put(backoffKey, reason);
-            LOGGER.error("[AudioPlayer] 歌曲短时熔断已开启: " + backoffKey + "，持续 "
-                    + SONG_FAILURE_BACKOFF_MS + "ms，原因=" + reason);
-        } else {
-            SONG_FAILURE_BACKOFF_REASON.remove(backoffKey);
-            LOGGER.error("[AudioPlayer] 歌曲短时熔断已开启: " + backoffKey + "，持续 "
-                    + SONG_FAILURE_BACKOFF_MS + "ms");
-        }
+        LOGGER.warn("[AudioPlayer] 暂停重复取流 {}ms，原因为 {}", SONG_FAILURE_BACKOFF_MS,
+                MediaDiagnostics.failure(error));
     }
 
     private boolean shouldOpenSongFailureBackoff(Exception error) {
@@ -625,13 +597,12 @@ public class AudioPlayer {
             if (cacheFile.exists() && cacheFile.isFile() && cacheFile.length() > 0) {
                 if (isCacheFileReadableAudio(cacheFile)) {
                     touchCacheFile(cacheFile);
-                    LOGGER.info("[AudioPlayer] 缓存命中: " + cacheFile.getAbsolutePath() + " (" + cacheFile.length()
-                            + " bytes)");
+                    LOGGER.info("[AudioPlayer] 缓存命中 ({} bytes)", cacheFile.length());
                     return cacheFile;
                 }
 
                 // 历史版本可能留下损坏/非音频缓存，命中后会导致“部分歌曲无法播放”。
-                LOGGER.error("[AudioPlayer] 缓存文件不可播放，删除并重新下载: " + cacheFile.getAbsolutePath());
+                LOGGER.warn("[AudioPlayer] 缓存文件不可播放，重新下载");
                 deleteFileQuietly(cacheFile, "删除损坏缓存失败");
             }
 
@@ -647,7 +618,6 @@ public class AudioPlayer {
 
             LOGGER.info("[AudioPlayer] 开始下载网易云音频");
 
-            LOGGER.info("[AudioPlayer] 目标缓存: " + cacheFile.getAbsolutePath());
             if (existingBytes > 0) {
                 LOGGER.info("[AudioPlayer] 检测到未完成下载，尝试断点续传，已下载 " + existingBytes + " bytes");
             }
@@ -729,7 +699,7 @@ public class AudioPlayer {
                 if (existingBytes > 0 && !append) {
                     LOGGER.info("[AudioPlayer] 服务器不支持断点续传，改为重新全量下载");
                     if (partFile.exists() && !partFile.delete()) {
-                        LOGGER.error("[AudioPlayer] 无法删除旧的临时文件: " + partFile.getAbsolutePath());
+                        LOGGER.error("[AudioPlayer] 无法删除旧的临时文件");
                     }
                     existingBytes = 0;
                 }
@@ -786,15 +756,14 @@ public class AudioPlayer {
                 }
 
                 touchCacheFile(cacheFile);
-                LOGGER.info("[AudioPlayer] 下载完成: " + cacheFile.getAbsolutePath() + " (" + cacheFile.length()
-                        + " bytes)");
+                LOGGER.info("[AudioPlayer] 下载完成 ({} bytes)", cacheFile.length());
                 return cacheFile;
             } catch (Exception e) {
                 if (e instanceof java.io.EOFException) {
                     Files.deleteIfExists(partFile.toPath());
                     Files.deleteIfExists(validator);
                 }
-                LOGGER.error("[AudioPlayer] 下载网易云音频失败: ", e);
+                LOGGER.error("[AudioPlayer] 下载网易云音频失败: {}", MediaDiagnostics.failure(e));
                 throw e;
             } finally {
                 if (connection != null) {
@@ -891,7 +860,7 @@ public class AudioPlayer {
 
             if (decodedBytes <= 0) {
                 CACHE_DECODE_VALIDATION_SIGNATURES.remove(cacheKey);
-                LOGGER.error("[AudioPlayer] 缓存完整性检查失败: " + cacheFile.getName() + " - 解码探测未读取到音频数据");
+                LOGGER.warn("[AudioPlayer] 缓存完整性检查失败，解码探测未读到音频数据");
                 return false;
             }
 
@@ -899,7 +868,7 @@ public class AudioPlayer {
             return true;
         } catch (Exception e) {
             CACHE_DECODE_VALIDATION_SIGNATURES.remove(cacheKey);
-            LOGGER.error("[AudioPlayer] 缓存完整性检查失败: " + cacheFile.getName() + " - " + e.getMessage());
+            LOGGER.error("[AudioPlayer] 缓存完整性检查失败: {}", MediaDiagnostics.failure(e));
             return false;
         }
     }
@@ -921,7 +890,7 @@ public class AudioPlayer {
         try {
             return Files.deleteIfExists(file.toPath());
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] " + errorPrefix + ": " + file.getAbsolutePath() + " - " + e.getMessage());
+            LOGGER.error("[AudioPlayer] " + errorPrefix + ": {}", MediaDiagnostics.failure(e));
             return false;
         }
     }
@@ -1028,7 +997,7 @@ public class AudioPlayer {
         Path cachePath = resolveCacheDirPath();
         if (!Files.exists(cachePath)) {
             Files.createDirectories(cachePath);
-            LOGGER.info("[AudioPlayer] 创建缓存目录: " + cachePath.toAbsolutePath());
+            LOGGER.info("[AudioPlayer] 创建缓存目录");
         }
 
         if (!Files.isDirectory(cachePath)) {
@@ -1234,7 +1203,7 @@ public class AudioPlayer {
                 CACHE_DECODE_VALIDATION_SIGNATURES.put(cacheKey, buildCacheValidationSignature(file));
             }
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] 更新缓存访问时间失败: " + file.getAbsolutePath() + " - " + e.getMessage());
+            LOGGER.error("[AudioPlayer] 更新缓存访问时间失败: {}", MediaDiagnostics.failure(e));
         }
     }
 
@@ -1301,13 +1270,13 @@ public class AudioPlayer {
                         deleted++;
                     }
                 } catch (Exception e) {
-                    LOGGER.error("[AudioPlayer] 删除缓存文件失败: " + file.getAbsolutePath() + " - " + e.getMessage());
+                    LOGGER.error("[AudioPlayer] 删除缓存文件失败: {}", MediaDiagnostics.failure(e));
                 }
             }
 
             return deleted;
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] 清理歌曲缓存失败: " + e.getMessage());
+            LOGGER.error("[AudioPlayer] 清理歌曲缓存失败: " + MediaDiagnostics.failure(e));
             return 0;
         }
     }
@@ -1331,7 +1300,7 @@ public class AudioPlayer {
                 if (url != null && !url.isBlank())
                     new AudioPlayer("precache", url).downloadNeteaseToCache(url, songId);
             } catch (Exception error) {
-                LOGGER.debug("[AudioPlayer] Precache failed for {}", songId);
+                LOGGER.debug("[AudioPlayer] 预缓存失败");
             } finally {
                 PRECACHE_INFLIGHT.remove(taskKey);
             }
@@ -1389,7 +1358,7 @@ public class AudioPlayer {
                 }
             }
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] 导入前缓存清理失败: " + e.getMessage());
+            LOGGER.error("[AudioPlayer] 导入前缓存清理失败: " + MediaDiagnostics.failure(e));
         }
     }
 
@@ -1397,7 +1366,7 @@ public class AudioPlayer {
         try {
             return FabricLoader.getInstance().getGameDir().resolve(CACHE_RELATIVE_PATH).normalize();
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] 获取 Minecraft 运行目录失败，回退到 user.dir: " + e.getMessage());
+            LOGGER.error("[AudioPlayer] 获取 Minecraft 运行目录失败，回退到 user.dir: " + MediaDiagnostics.failure(e));
             return Paths.get(System.getProperty("user.dir", ".")).resolve(CACHE_RELATIVE_PATH).normalize();
         }
     }
@@ -1543,7 +1512,7 @@ public class AudioPlayer {
                     return cacheFile;
                 } catch (Exception sharedError) {
                     lastError = sharedError;
-                    LOGGER.error("[AudioPlayer] 共享直链缓存失败: songId={}", songId, sharedError);
+                    LOGGER.warn("[AudioPlayer] 共享直链缓存失败 ({})", MediaDiagnostics.failure(sharedError));
                 }
             }
         }
@@ -1587,8 +1556,7 @@ public class AudioPlayer {
                 return cacheFile;
             } catch (Exception attemptError) {
                 lastError = attemptError;
-                LOGGER.error("[AudioPlayer] 网易云候选地址缓存失败: " + trimUrlForLog(candidateUrl)
-                        + "，原因=" + attemptError.getMessage());
+                LOGGER.warn("[AudioPlayer] 候选地址缓存失败 ({})", MediaDiagnostics.failure(attemptError));
             }
         }
 
@@ -1614,7 +1582,7 @@ public class AudioPlayer {
                 }
             } catch (Exception freshError) {
                 lastError = freshError;
-                LOGGER.error("[AudioPlayer] 客户端刷新取链失败: id=" + songId + " - " + freshError.getMessage());
+                LOGGER.warn("[AudioPlayer] 客户端刷新取链失败 ({})", MediaDiagnostics.failure(freshError));
             }
 
             if (policy.allowOuterFallback()) {
@@ -1633,8 +1601,7 @@ public class AudioPlayer {
                         return cacheFile;
                     } catch (Exception fallbackError) {
                         lastError = fallbackError;
-                        LOGGER.error("[AudioPlayer] 网易云 outer 兜底失败: " + trimUrlForLog(fallbackUrl)
-                                + "，原因=" + fallbackError.getMessage());
+                        LOGGER.warn("[AudioPlayer] 外链回退失败 ({})", MediaDiagnostics.failure(fallbackError));
                     }
                 }
             }
@@ -1679,8 +1646,7 @@ public class AudioPlayer {
     private File reuseNeteaseCache(File cacheFile, String backoffKey) {
         touchCacheFile(cacheFile);
         clearSongFailureBackoff(backoffKey);
-        LOGGER.info("[AudioPlayer] 按歌曲命中可播放缓存: {} ({} bytes)",
-                cacheFile.getAbsolutePath(), cacheFile.length());
+        LOGGER.info("[AudioPlayer] 按歌曲命中可播放缓存 ({} bytes)", cacheFile.length());
         return cacheFile;
     }
 
@@ -1694,8 +1660,7 @@ public class AudioPlayer {
                 return matcher.group(1);
             }
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] 提取 songId 失败: " + e.getMessage());
-            LOGGER.error("[AudioPlayer] 提取 songId 失败: ", e);
+            LOGGER.error("[AudioPlayer] 提取 songId 失败: " + MediaDiagnostics.failure(e));
         }
         return null;
     }
@@ -1713,8 +1678,7 @@ public class AudioPlayer {
             }
             return sb.toString();
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] 生成 MD5 失败，使用 hashCode 回退: " + e.getMessage());
-            LOGGER.error("[AudioPlayer] 生成 MD5 失败，使用 hashCode 回退: ", e);
+            LOGGER.error("[AudioPlayer] 生成 MD5 失败，使用 hashCode 回退: " + MediaDiagnostics.failure(e));
             return Integer.toHexString(text.hashCode());
         }
     }
@@ -1824,14 +1788,14 @@ public class AudioPlayer {
             input = new BufferedInputStream(new FileInputStream(audioFile));
             Object result = readerClass.getMethod("getAudioInputStream", InputStream.class).invoke(reader, input);
             if (result instanceof AudioInputStream) {
-                LOGGER.info("[AudioPlayer] 命中 MP3SPI 解码链路: " + audioFile.getName());
+                LOGGER.info("[AudioPlayer] 命中 MP3SPI 解码链路");
                 return (AudioInputStream) result;
             }
         } catch (ClassNotFoundException e) {
             // MP3SPI 依赖不存在时静默回退通用解码。
         } catch (Exception e) {
             Throwable root = e.getCause() != null ? e.getCause() : e;
-            LOGGER.error("[AudioPlayer] MP3SPI 优先解码失败，回退通用解码: " + root.getMessage());
+            LOGGER.error("[AudioPlayer] MP3SPI 优先解码失败，回退通用解码: " + MediaDiagnostics.failure(root));
         }
         closeInputQuietly(input);
         return null;
@@ -1853,8 +1817,7 @@ public class AudioPlayer {
                 return null;
             }
 
-            LOGGER.info("[AudioPlayer] 命中 FLACSPI 解码链路: " + audioFile.getName()
-                    + " format=" + flacStream.getFormat());
+            LOGGER.info("[AudioPlayer] 命中 FLACSPI 解码链路 format={}", flacStream.getFormat());
 
             AudioInputStream pcm = convertFlacStreamToPcm(flacStream);
             if (pcm != null) {
@@ -1862,10 +1825,10 @@ public class AudioPlayer {
             }
             return flacStream;
         } catch (ClassNotFoundException e) {
-            LOGGER.error("[AudioPlayer] jflac-codec 未加载，无法解码 FLAC: " + audioFile.getName());
+            LOGGER.error("[AudioPlayer] jflac-codec 未加载，无法解码 FLAC");
         } catch (Exception e) {
             Throwable root = e.getCause() != null ? e.getCause() : e;
-            LOGGER.error("[AudioPlayer] FLAC 解码失败: " + audioFile.getName() + " - " + root.getMessage());
+            LOGGER.error("[AudioPlayer] FLAC 解码失败 ({})", MediaDiagnostics.failure(root));
         }
         closeInputQuietly(input);
         return null;
@@ -1940,7 +1903,7 @@ public class AudioPlayer {
                 LOGGER.error("[AudioPlayer] jflac FormatConversionProvider 缺失");
             } catch (Exception e) {
                 Throwable root = e.getCause() != null ? e.getCause() : e;
-                LOGGER.error("[AudioPlayer] FlacFormatConversionProvider 失败: " + root.getMessage());
+                LOGGER.error("[AudioPlayer] FlacFormatConversionProvider 失败: " + MediaDiagnostics.failure(root));
             }
 
             // 2) AudioSystem 直接转换（SPI 可见时）
@@ -1982,7 +1945,7 @@ public class AudioPlayer {
                     return out;
                 }
             } catch (Exception e) {
-                LOGGER.error("[AudioPlayer] PCM 降采样失败，软件截断: " + e.getMessage());
+                LOGGER.error("[AudioPlayer] PCM 降采样失败，软件截断: " + MediaDiagnostics.failure(e));
             }
 
             // 4) 软件 24/32 → 16 截断（jflac 输出 little-endian）
@@ -1993,7 +1956,7 @@ public class AudioPlayer {
             }
             return pcmStream;
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] FLAC 转 PCM 失败: " + e.getMessage());
+            LOGGER.error("[AudioPlayer] FLAC 转 PCM 失败: " + MediaDiagnostics.failure(e));
         }
         return null;
     }
@@ -2109,7 +2072,7 @@ public class AudioPlayer {
 
             return new AudioInputStream(filtered, outFmt, frameLen);
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] software PCM downmix failed: " + e.getMessage());
+            LOGGER.error("[AudioPlayer] software PCM downmix failed: " + MediaDiagnostics.failure(e));
             return null;
         }
     }
@@ -2331,7 +2294,7 @@ public class AudioPlayer {
             LOGGER.error("[AudioPlayer] AAC" + phaseLabel + "解码后无法归一化为16-bit little-endian PCM: "
                     + decodedFormat);
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] AAC" + phaseLabel + "解码失败: " + e.getMessage());
+            LOGGER.error("[AudioPlayer] AAC" + phaseLabel + "解码失败: " + MediaDiagnostics.failure(e));
         }
 
         safeCloseStream(decodedPcmStream);
@@ -2415,8 +2378,7 @@ public class AudioPlayer {
             DataLine.Info info = new DataLine.Info(SourceDataLine.class, format);
             return AudioSystem.isLineSupported(info);
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] 检查数据线支持失败: " + e.getMessage());
-            LOGGER.error("[AudioPlayer] 检查数据线支持失败: ", e);
+            LOGGER.error("[AudioPlayer] 检查数据线支持失败: " + MediaDiagnostics.failure(e));
             return false;
         }
     }
@@ -2509,8 +2471,7 @@ public class AudioPlayer {
                 return;
             }
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] 使用 stream frameLength 估算时长失败: " + e.getMessage());
-            LOGGER.error("[AudioPlayer] 使用 stream frameLength 估算时长失败: ", e);
+            LOGGER.error("[AudioPlayer] 使用 stream frameLength 估算时长失败: " + MediaDiagnostics.failure(e));
         }
 
         try {
@@ -2533,8 +2494,7 @@ public class AudioPlayer {
                 return;
             }
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] 读取 AudioFileFormat 估算时长失败: " + e.getMessage());
-            LOGGER.error("[AudioPlayer] 读取 AudioFileFormat 估算时长失败: ", e);
+            LOGGER.error("[AudioPlayer] 读取 AudioFileFormat 估算时长失败: " + MediaDiagnostics.failure(e));
         }
 
         try {
@@ -2545,8 +2505,7 @@ public class AudioPlayer {
                 return;
             }
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] 解码扫描估算时长失败: " + e.getMessage());
-            LOGGER.error("[AudioPlayer] 解码扫描估算时长失败: ", e);
+            LOGGER.error("[AudioPlayer] 解码扫描估算时长失败: " + MediaDiagnostics.failure(e));
         }
 
         LOGGER.error("[AudioPlayer] 无法在播放前准确获取总时长，将在播放过程中动态更新");
@@ -2567,8 +2526,7 @@ public class AudioPlayer {
                 return Long.parseLong((String) durationProp);
             }
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] 解析 duration 属性失败: " + e.getMessage());
-            LOGGER.error("[AudioPlayer] 解析 duration 属性失败: ", e);
+            LOGGER.error("[AudioPlayer] 解析 duration 属性失败: " + MediaDiagnostics.failure(e));
         }
         return -1;
     }
@@ -2766,8 +2724,7 @@ public class AudioPlayer {
             syncOffsetMs = Math.max(syncOffsetMs, actualSkipMs);
             LOGGER.info("[AudioPlayer] 开播前时间轴追平: +" + (skippedMicros / 1000L) + "ms");
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] 开播前追平失败: " + e.getMessage());
-            LOGGER.error("[AudioPlayer] 开播前追平失败: ", e);
+            LOGGER.error("[AudioPlayer] 开播前追平失败: " + MediaDiagnostics.failure(e));
         }
     }
 
@@ -2816,7 +2773,7 @@ public class AudioPlayer {
                 currentMicroseconds = Math.max(currentMicroseconds, playbackBaseMicroseconds);
                 actualSkipMs = playbackBaseMicroseconds / 1000L;
             } catch (Exception e) {
-                LOGGER.error("[AudioPlayer] 运行时追平失败: " + e.getMessage());
+                LOGGER.error("[AudioPlayer] 运行时追平失败: " + MediaDiagnostics.failure(e));
             }
             return;
         }
@@ -3011,7 +2968,7 @@ public class AudioPlayer {
                         if (!stopRequested && isPlaying && !linePositionErrorLogged) {
                             linePositionErrorLogged = true;
                             LOGGER.error("[AudioPlayer] 读取 dataLine 时间位置失败（后续省略重复日志）: " +
-                                    e.getMessage());
+                                    MediaDiagnostics.failure(e));
                         }
                     }
 
@@ -3029,8 +2986,7 @@ public class AudioPlayer {
                 }
             } catch (Exception e) {
                 if (isPlaying) { // 如果不是主动停止才打印错误
-                    LOGGER.error("[AudioPlayer] 播放线程错误: " + e.getMessage());
-                    LOGGER.error("[AudioPlayer] 播放线程错误: ", e);
+                    LOGGER.error("[AudioPlayer] 播放线程错误: " + MediaDiagnostics.failure(e));
                 }
             } finally {
                 if (totalMicroseconds <= 0 && currentMicroseconds > 0) {
@@ -3050,8 +3006,7 @@ public class AudioPlayer {
                 dataLine.open(format, targetBufferBytes);
                 return;
             } catch (LineUnavailableException e) {
-                LOGGER.error("[AudioPlayer] 低延迟缓冲打开失败，回退默认缓冲: " + e.getMessage());
-                LOGGER.error("[AudioPlayer] 低延迟缓冲打开失败，回退默认缓冲: ", e);
+                LOGGER.error("[AudioPlayer] 低延迟缓冲打开失败，回退默认缓冲: " + MediaDiagnostics.failure(e));
             }
         }
 
@@ -3166,16 +3121,14 @@ public class AudioPlayer {
                 line.flush();
                 line.close();
             } catch (Exception e) {
-                LOGGER.error("[AudioPlayer] 关闭 dataLine 失败: " + e.getMessage());
-                LOGGER.error("[AudioPlayer] 关闭 dataLine 失败: ", e);
+                LOGGER.error("[AudioPlayer] 关闭 dataLine 失败: " + MediaDiagnostics.failure(e));
             }
         }
         if (stream != null) {
             try {
                 stream.close();
             } catch (Exception e) {
-                LOGGER.error("[AudioPlayer] 关闭 audioStream 失败: " + e.getMessage());
-                LOGGER.error("[AudioPlayer] 关闭 audioStream 失败: ", e);
+                LOGGER.error("[AudioPlayer] 关闭 audioStream 失败: " + MediaDiagnostics.failure(e));
             }
         }
     }
@@ -3195,8 +3148,7 @@ public class AudioPlayer {
                 long lineMicros = Math.max(0, dataLine.getMicrosecondPosition());
                 progressMicros = Math.max(progressMicros, playbackBaseMicroseconds + lineMicros);
             } catch (Exception e) {
-                LOGGER.error("[AudioPlayer] 获取播放进度失败: " + e.getMessage());
-                LOGGER.error("[AudioPlayer] 获取播放进度失败: ", e);
+                LOGGER.error("[AudioPlayer] 获取播放进度失败: " + MediaDiagnostics.failure(e));
             }
         }
 
@@ -3548,8 +3500,7 @@ public class AudioPlayer {
                 panControl.setValue(pan);
             }
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] 应用声像控制失败: " + e.getMessage());
-            LOGGER.error("[AudioPlayer] 应用声像控制失败: ", e);
+            LOGGER.error("[AudioPlayer] 应用声像控制失败: " + MediaDiagnostics.failure(e));
         }
     }
 
@@ -3558,8 +3509,7 @@ public class AudioPlayer {
             try {
                 stream.close();
             } catch (Exception e) {
-                LOGGER.error("[AudioPlayer] 关闭临时音频流失败: " + e.getMessage());
-                LOGGER.error("[AudioPlayer] 关闭临时音频流失败: ", e);
+                LOGGER.error("[AudioPlayer] 关闭临时音频流失败: " + MediaDiagnostics.failure(e));
             }
         }
     }
@@ -3571,7 +3521,7 @@ public class AudioPlayer {
         try {
             stream.close();
         } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] 关闭格式探测输入流失败: " + e.getMessage());
+            LOGGER.error("[AudioPlayer] 关闭格式探测输入流失败: " + MediaDiagnostics.failure(e));
         }
     }
 

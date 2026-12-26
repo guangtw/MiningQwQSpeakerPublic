@@ -133,7 +133,7 @@ public final class SoundfieldConfig {
             String text = Files.readString(path, StandardCharsets.UTF_8);
             return parseLooseJson(text);
         } catch (Exception e) {
-            LOGGER.error("[SoundfieldConfig] load failed, using defaults: " + e.getMessage());
+            LOGGER.error("[SoundfieldConfig] load failed, using defaults: " + e.getClass().getSimpleName());
             return defaults();
         }
     }

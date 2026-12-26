@@ -237,7 +237,7 @@ public final class SoundfieldEngine {
         try {
             pipeline.flushPlayback();
         } catch (Throwable t) {
-            LOGGER.error("[SoundfieldEngine] flushPlayback: " + t.getMessage());
+            LOGGER.error("[SoundfieldEngine] flushPlayback: " + t.getClass().getSimpleName());
         }
     }
 
@@ -349,7 +349,7 @@ public final class SoundfieldEngine {
                     continue;
                 }
             } catch (Throwable t) {
-                LOGGER.error("[SoundfieldEngine] output failed; retrying", t);
+                LOGGER.error("[SoundfieldEngine] output failed; retrying ({})", t.getClass().getSimpleName());
                 pipeline.end();
                 sessionOpen = false;
                 waitForDevice(mix);
@@ -414,7 +414,7 @@ public final class SoundfieldEngine {
             try {
                 runPropagation();
             } catch (Throwable t) {
-                LOGGER.error("[SoundfieldEngine] propagation error: " + t.getMessage());
+                LOGGER.error("[SoundfieldEngine] propagation error: " + t.getClass().getSimpleName());
             } finally {
                 propagationRunning.set(false);
             }

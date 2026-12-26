@@ -1,5 +1,6 @@
 package com.example;
 
+import com.example.util.MediaDiagnostics;
 import com.example.audio.ConcertAudioManager;
 import com.example.audio.NeteaseAudioSourceConfig;
 import com.example.block.ModBlocks;
@@ -47,9 +48,9 @@ public class MiningQwQMod implements ModInitializer {
         // 加载网易云音源方案配置（远程 API / 账号桥接 可切换）
         try {
             NeteaseAudioSourceConfig.ensureLoaded();
-            LOGGER.info("[NeteaseSource] {}", NeteaseAudioSourceConfig.get().summarizeForUi());
+            LOGGER.info("[NeteaseSource] Configuration loaded");
         } catch (Exception e) {
-            LOGGER.warn("[NeteaseSource] Config load failed: {}", e.getMessage());
+            LOGGER.warn("[NeteaseSource] Config load failed: {}", MediaDiagnostics.failure(e));
         }
 
         // 注册服务器生命周期事件
@@ -104,7 +105,7 @@ public class MiningQwQMod implements ModInitializer {
                 com.example.block.WebScreenBatchCoordinator.reset();
                 ConcertAudioManager.onServerStopping(server);
             } catch (Throwable t) {
-                LOGGER.error("[MiningQwQ] onServerStopping failed (continuing shutdown): {}", t.toString());
+                LOGGER.error("[MiningQwQ] onServerStopping failed (continuing shutdown): {}", MediaDiagnostics.failure(t));
             }
         });
 
@@ -127,7 +128,7 @@ public class MiningQwQMod implements ModInitializer {
                 ConcertAudioManager.tick(server);
             } catch (Throwable t) {
                 // 绝不能让模组 tick 异常打穿 server tick loop → 触发异常停服半截档
-                LOGGER.error("[MiningQwQ] server tick error (swallowed): {}", t.toString());
+                LOGGER.error("[MiningQwQ] server tick error (swallowed): {}", MediaDiagnostics.failure(t));
             }
         });
 
@@ -137,7 +138,7 @@ public class MiningQwQMod implements ModInitializer {
             try {
                 ConcertAudioManager.onPlayerJoined(handler.getPlayer());
             } catch (Throwable t) {
-                LOGGER.error("[MiningQwQ] onPlayerJoined failed: {}", t.toString());
+                LOGGER.error("[MiningQwQ] onPlayerJoined failed: {}", MediaDiagnostics.failure(t));
             }
         });
 

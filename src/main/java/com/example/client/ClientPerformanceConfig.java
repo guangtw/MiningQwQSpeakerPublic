@@ -1,5 +1,6 @@
 package com.example.client;
 
+import com.example.util.MediaDiagnostics;
 import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,7 +37,7 @@ public final class ClientPerformanceConfig {
             Files.writeString(PATH, "{\n  \"mode\": \"" + safe.name() + "\"\n}\n",
                     StandardCharsets.UTF_8);
         } catch (IOException e) {
-            LOGGER.warn("[ClientPerformance] Failed to save {}: {}", PATH, e.toString());
+            LOGGER.warn("[ClientPerformance] Cannot save settings ({})", MediaDiagnostics.failure(e));
         }
     }
 
@@ -55,7 +56,7 @@ public final class ClientPerformanceConfig {
                 return ClientPerformanceMode.parse(json.substring(quoteStart + 1, quoteEnd));
             }
         } catch (Exception e) {
-            LOGGER.warn("[ClientPerformance] Failed to load {}, using quality mode: {}", PATH, e.toString());
+            LOGGER.warn("[ClientPerformance] Cannot load settings, using quality mode ({})", MediaDiagnostics.failure(e));
         }
         return ClientPerformanceMode.QUALITY;
     }

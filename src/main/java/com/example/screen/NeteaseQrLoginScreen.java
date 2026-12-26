@@ -1,5 +1,6 @@
 package com.example.screen;
 
+import com.example.util.MediaDiagnostics;
 import com.example.MiningQwQMod;
 import com.example.audio.NeteaseAudioSourceConfig;
 import com.example.audio.NeteaseQrLoginClient;
@@ -114,8 +115,8 @@ public class NeteaseQrLoginScreen extends Screen {
                 }
                 if (error != null) {
                     Throwable cause = error.getCause() != null ? error.getCause() : error;
-                    setStatus("生成失败: " + cause.getMessage(), ConsoleTheme.ERROR);
-                    MiningQwQMod.LOGGER.warn("[NeteaseQr] start failed", error);
+                    setStatus("生成失败: " + MediaDiagnostics.failure(cause), ConsoleTheme.ERROR);
+                    MiningQwQMod.LOGGER.warn("[NeteaseQr] start failed ({})", MediaDiagnostics.failure(error));
                     return;
                 }
                 applySession(session);
@@ -134,8 +135,8 @@ public class NeteaseQrLoginScreen extends Screen {
             setStatus("请使用网易云 App 扫码", ConsoleTheme.CYAN);
             pollCooldown = 10;
         } catch (Exception e) {
-            setStatus("二维码显示失败: " + e.getMessage(), ConsoleTheme.ERROR);
-            MiningQwQMod.LOGGER.warn("[NeteaseQr] texture failed", e);
+            setStatus("二维码显示失败: " + MediaDiagnostics.failure(e), ConsoleTheme.ERROR);
+            MiningQwQMod.LOGGER.warn("[NeteaseQr] texture failed ({})", MediaDiagnostics.failure(e));
         }
     }
 
@@ -213,7 +214,7 @@ public class NeteaseQrLoginScreen extends Screen {
                     return;
                 }
                 if (error != null) {
-                    setStatus("检查失败: " + error.getMessage(), ConsoleTheme.WARN);
+                    setStatus("检查失败: " + MediaDiagnostics.failure(error), ConsoleTheme.WARN);
                     return;
                 }
                 handleCheckResult(result);
@@ -244,10 +245,10 @@ public class NeteaseQrLoginScreen extends Screen {
             return;
         }
         if (st == Status.SUCCESS) {
-            setStatus(result.message() != null ? result.message() : "登录成功但 Cookie 无效", ConsoleTheme.ERROR);
+            setStatus("登录失败，请重新扫码", ConsoleTheme.ERROR);
             return;
         }
-        setStatus(result.message() != null ? result.message() : "未知状态", ConsoleTheme.WARN);
+        setStatus("登录状态暂不可用，请重试", ConsoleTheme.WARN);
     }
 
     private void onLoginSuccess(QrCheckResult result) {
@@ -263,8 +264,7 @@ public class NeteaseQrLoginScreen extends Screen {
                 ? result.nickname()
                 : "网易云账号";
         setStatus("登录成功（" + who + "），已切换到账号桥接", ConsoleTheme.ACCENT);
-        MiningQwQMod.LOGGER.info("[NeteaseQr] Login success, cookie length={}",
-                result.cookieHeader() != null ? result.cookieHeader().length() : 0);
+        MiningQwQMod.LOGGER.info("[NeteaseQr] Login success");
         com.example.audio.NeteaseAccountProfile.refreshAsyncIfNeeded(true);
     }
 

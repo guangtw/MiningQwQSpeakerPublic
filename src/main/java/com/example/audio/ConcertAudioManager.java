@@ -1,5 +1,6 @@
 package com.example.audio;
 
+import com.example.util.MediaDiagnostics;
 import com.example.block.MusicConsoleBlockEntity;
 import com.example.block.SpeakerBlockEntity;
 import com.example.util.LoadedWorldAccess;
@@ -123,7 +124,7 @@ public class ConcertAudioManager {
                 }
             }
         } catch (Throwable t) {
-            LOGGER.error("[ConcertAudioManager] shutdown silence failed: " + t.getMessage());
+            LOGGER.error("[ConcertAudioManager] shutdown silence failed: " + MediaDiagnostics.failure(t));
         }
         // 音箱只清内存播放态，绝不 markDirty / 发包
         try {
@@ -141,7 +142,7 @@ public class ConcertAudioManager {
                 }
             }
         } catch (Throwable t) {
-            LOGGER.error("[ConcertAudioManager] speaker silence failed: " + t.getMessage());
+            LOGGER.error("[ConcertAudioManager] speaker silence failed: " + MediaDiagnostics.failure(t));
         }
         activeConsoles.clear();
         registeredSpeakers.clear();

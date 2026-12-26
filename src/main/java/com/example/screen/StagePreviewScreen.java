@@ -168,7 +168,7 @@ public class StagePreviewScreen extends Screen {
             }
         } catch (Throwable t) {
             feedback("后退失败");
-            MiningQwQMod.LOGGER.debug("[StageRemote] goBack: {}", t.toString());
+            MiningQwQMod.LOGGER.debug("[StageRemote] goBack: {}", t.getClass().getSimpleName());
         }
     }
 
@@ -188,7 +188,7 @@ public class StagePreviewScreen extends Screen {
             }
         } catch (Throwable t) {
             feedback("前进失败");
-            MiningQwQMod.LOGGER.debug("[StageRemote] goForward: {}", t.toString());
+            MiningQwQMod.LOGGER.debug("[StageRemote] goForward: {}", t.getClass().getSimpleName());
         }
     }
 
@@ -203,7 +203,7 @@ public class StagePreviewScreen extends Screen {
             syncUrlFieldFromBrowserSoon();
         } catch (Throwable t) {
             feedback("刷新失败");
-            MiningQwQMod.LOGGER.debug("[StageRemote] reload: {}", t.toString());
+            MiningQwQMod.LOGGER.debug("[StageRemote] reload: {}", t.getClass().getSimpleName());
         }
     }
 
@@ -368,7 +368,7 @@ public class StagePreviewScreen extends Screen {
                 }
             } catch (Throwable t) {
                 status = "渲染失败";
-                MiningQwQMod.LOGGER.debug("[StageRemote] render: {}", t.toString());
+                MiningQwQMod.LOGGER.debug("[StageRemote] render: {}", t.getClass().getSimpleName());
             }
         } else {
             context.drawCenteredTextWithShadow(textRenderer, Text.literal(status),
@@ -454,7 +454,7 @@ public class StagePreviewScreen extends Screen {
         try {
             browser.executeJavaScript(js, browser.getURL() != null ? browser.getURL() : "", 0);
         } catch (Throwable t) {
-            MiningQwQMod.LOGGER.debug("[StageRemote] js focus: {}", t.toString());
+            MiningQwQMod.LOGGER.debug("[StageRemote] js focus: {}", t.getClass().getSimpleName());
         }
     }
 
@@ -470,7 +470,7 @@ public class StagePreviewScreen extends Screen {
                 CefMouseBridge.release(browser, mouseDownPx, mouseDownPy, mouseButton);
             }
         } catch (Throwable t) {
-            MiningQwQMod.LOGGER.debug("[StageRemote] force release: {}", t.toString());
+            MiningQwQMod.LOGGER.debug("[StageRemote] force release: {}", t.getClass().getSimpleName());
         }
         mouseDown = false;
     }
@@ -503,7 +503,7 @@ public class StagePreviewScreen extends Screen {
                 return true;
             } catch (Throwable t) {
                 feedback("点击失败: " + t.getClass().getSimpleName());
-                MiningQwQMod.LOGGER.debug("[StageRemote] click press failed: {}", t.toString());
+                MiningQwQMod.LOGGER.debug("[StageRemote] click press failed: {}", t.getClass().getSimpleName());
             }
         }
         return super.mouseClicked(mouseX, mouseY, button);
@@ -532,7 +532,7 @@ public class StagePreviewScreen extends Screen {
                     MiningQwQMod.LOGGER.debug("[StageRemote] release btn={} at {},{} held={}ms dist={}",
                             releaseBtn, p[0], p[1], held, dist);
                 } catch (Throwable t) {
-                    MiningQwQMod.LOGGER.debug("[StageRemote] click release failed: {}", t.toString());
+                    MiningQwQMod.LOGGER.debug("[StageRemote] click release failed: {}", t.getClass().getSimpleName());
                 }
             }
             mouseDown = false;
@@ -593,7 +593,7 @@ public class StagePreviewScreen extends Screen {
                 }
                 return true;
             } catch (Throwable t) {
-                MiningQwQMod.LOGGER.debug("[StageRemote] scroll: {}", t.toString());
+                MiningQwQMod.LOGGER.debug("[StageRemote] scroll: {}", t.getClass().getSimpleName());
             }
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
@@ -632,7 +632,7 @@ public class StagePreviewScreen extends Screen {
                 MiningQwQMod.LOGGER.debug("[StageRemote] keyPress vk={} glfw={}", vk, keyCode);
                 return true;
             } catch (Throwable t) {
-                MiningQwQMod.LOGGER.debug("[StageRemote] keyPress: {}", t.toString());
+                MiningQwQMod.LOGGER.debug("[StageRemote] keyPress: {}", t.getClass().getSimpleName());
             }
         }
         return super.keyPressed(keyCode, scanCode, modifiers);

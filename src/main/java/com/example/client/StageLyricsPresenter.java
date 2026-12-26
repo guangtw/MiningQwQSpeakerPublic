@@ -1,5 +1,6 @@
 package com.example.client;
 
+import com.example.util.MediaDiagnostics;
 import com.example.util.LoadedWorldAccess;
 import com.example.MiningQwQMod;
 import com.example.audio.LyricData;
@@ -239,7 +240,7 @@ public final class StageLyricsPresenter {
                         try {
                             if (client.world == null || !sessionActive || !sid.equals(sessionSongId)) return;
                             if (err != null) {
-                                MiningQwQMod.LOGGER.warn("[StageLyrics] fetch failed: {}", err.toString());
+                                MiningQwQMod.LOGGER.warn("[StageLyrics] fetch failed: {}", MediaDiagnostics.failure(err));
                                 if (status != null) {
                                     status.accept("歌词获取失败: " + shortErr(err));
                                 }
@@ -295,7 +296,7 @@ public final class StageLyricsPresenter {
             // 返回短协议标记（供 UI 显示），不是 file://
             return StageLyricsUrls.MARKER_URL;
         } catch (Throwable t) {
-            MiningQwQMod.LOGGER.warn("[StageLyrics] write/navigate failed: {}", t.toString());
+            MiningQwQMod.LOGGER.warn("[StageLyrics] write/navigate failed: {}", MediaDiagnostics.failure(t));
             return null;
         }
     }

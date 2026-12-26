@@ -1,5 +1,6 @@
 package com.example.audio.netease;
 
+import com.example.util.MediaDiagnostics;
 import com.example.MiningQwQMod;
 
 import javax.crypto.Cipher;
@@ -47,7 +48,7 @@ public final class NeteaseCookieCrypto {
             buf.put(cipherBytes);
             return PREFIX + Base64.getEncoder().encodeToString(buf.array());
         } catch (Exception e) {
-            MiningQwQMod.LOGGER.error("[NeteaseCookieCrypto] encrypt failed: {}", e.getMessage());
+            MiningQwQMod.LOGGER.error("[NeteaseCookieCrypto] encrypt failed: {}", MediaDiagnostics.failure(e));
             // 加密失败时不回退写明文，避免误存
             throw new IllegalStateException("Cookie 加密失败: " + e.getMessage(), e);
         }
@@ -75,7 +76,7 @@ public final class NeteaseCookieCrypto {
             byte[] plain = cipher.doFinal(cipherBytes);
             return new String(plain, StandardCharsets.UTF_8).trim();
         } catch (Exception e) {
-            MiningQwQMod.LOGGER.warn("[NeteaseCookieCrypto] decrypt failed (wrong machine/user?): {}", e.getMessage());
+            MiningQwQMod.LOGGER.warn("[NeteaseCookieCrypto] decrypt failed (wrong machine/user?): {}", MediaDiagnostics.failure(e));
             return "";
         }
     }

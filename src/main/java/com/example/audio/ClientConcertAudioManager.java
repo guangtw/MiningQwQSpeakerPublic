@@ -1,5 +1,6 @@
 package com.example.audio;
 
+import com.example.util.MediaDiagnostics;
 import com.example.util.LoadedWorldAccess;
 import com.example.audio.soundfield.RadiatorRole;
 import com.example.audio.soundfield.SoundfieldEngine;
@@ -686,7 +687,7 @@ public class ClientConcertAudioManager {
             try {
                 session.stop();
             } catch (Throwable t) {
-                LOGGER.error("[ClientConcertAudioManager] stop STAGE WEB: " + t.getMessage());
+                LOGGER.error("[ClientConcertAudioManager] stop STAGE WEB: " + MediaDiagnostics.failure(t));
             }
         }
         ConcertPlaybackSession mapped = consoleSessions.remove(STAGE_WEB_SESSION_KEY);

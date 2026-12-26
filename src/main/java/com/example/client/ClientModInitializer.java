@@ -97,7 +97,7 @@ public class ClientModInitializer implements net.fabricmc.api.ClientModInitializ
             SoundfieldClientCommands.register();
             SoundfieldRayDebugRenderer.register();
         } catch (Throwable t) {
-            MiningQwQMod.LOGGER.warn("[MiningQwQ] soundfield debug HUD/commands/rays unavailable: {}", t.toString());
+            MiningQwQMod.LOGGER.warn("[MiningQwQ] soundfield debug HUD/commands/rays unavailable: {}", t.getClass().getSimpleName());
         }
         // 尽早挂上 CEF 音频捕获（MCEF 可能稍后才 init，tick 里会重试）
         StageCefAudioBridge.get().tryRegister();
@@ -110,7 +110,7 @@ public class ClientModInitializer implements net.fabricmc.api.ClientModInitializ
                 StageCefAudioBridge.get().clientTick();
             } catch (Throwable t) {
                 // 渲染线程钩子：绝不能让模组 tick 异常打穿客户端主循环（历史：OcclusionTracker NPE 崩溃 → 退档半截）
-                MiningQwQMod.LOGGER.error("[MiningQwQ] client tick error (swallowed): {}", t.toString());
+                MiningQwQMod.LOGGER.error("[MiningQwQ] client tick error (swallowed): {}", t.getClass().getSimpleName());
             }
             // 不在远程操控界面时，仅在仍占焦点时释放（防每 tick 刷 setFocus(false)）
             try {
@@ -184,7 +184,7 @@ public class ClientModInitializer implements net.fabricmc.api.ClientModInitializ
                     StagePresentationDelay.get().captureFromStageBrowserIfNeeded();
                 } catch (Throwable t) {
                     // 渲染线程钩子：异常不允许打穿渲染主循环
-                    MiningQwQMod.LOGGER.error("[MiningQwQ] render hook error (swallowed): {}", t.toString());
+                    MiningQwQMod.LOGGER.error("[MiningQwQ] render hook error (swallowed): {}", t.getClass().getSimpleName());
                 }
             });
             WorldRenderEvents.AFTER_ENTITIES.register(context -> {

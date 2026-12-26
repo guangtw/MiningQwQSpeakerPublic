@@ -112,7 +112,7 @@ public final class SoundfieldPipeline {
             }
             LOGGER.info("[SoundfieldPipeline] ON fdn-javasound sr={}", this.sampleRate);
         } catch (Exception e) {
-            LOGGER.error("[SoundfieldPipeline] begin failed", e);
+            LOGGER.error("[SoundfieldPipeline] begin failed ({})", e.getClass().getSimpleName());
         } finally {
             if (candidate != null) closeLater(candidate);
             if (!sessionOpen.get()) mixer.close();
@@ -189,7 +189,7 @@ public final class SoundfieldPipeline {
                 if (current == line && sessionOpen.get()) current.start();
             }
         } catch (Throwable t) {
-            LOGGER.error("[SoundfieldPipeline] flush: " + t.getMessage());
+            LOGGER.error("[SoundfieldPipeline] flush: " + t.getClass().getSimpleName());
         }
     }
 
@@ -364,7 +364,7 @@ public final class SoundfieldPipeline {
             writeScratch = new byte[Math.max(WRITE_CHUNK_FRAMES * 4, 4096)];
             return device;
         } catch (Throwable t) {
-            LOGGER.error("[SoundfieldPipeline] openLine: " + t.getMessage());
+            LOGGER.error("[SoundfieldPipeline] openLine: " + t.getClass().getSimpleName());
             if (device != null) closeLater(device);
             return null;
         }

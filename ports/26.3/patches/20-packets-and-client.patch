@@ -358,7 +358,7 @@
                      ClientConcertAudioManager.getInstance().renderTick();
                      // 在世界渲染开始时捕获一帧 CEF 贴图，供巨幕延迟采样
 @@ -170,14 +168,14 @@
-                     MiningQwQMod.LOGGER.error("[MiningQwQ] render hook error (swallowed): {}", t.toString());
+                     MiningQwQMod.LOGGER.error("[MiningQwQ] render hook error (swallowed): {}", t.getClass().getSimpleName());
                  }
              });
 -            WorldRenderEvents.AFTER_ENTITIES.register(context -> {

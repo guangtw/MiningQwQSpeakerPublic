@@ -1,5 +1,6 @@
 package com.example.block;
 
+import com.example.util.MediaDiagnostics;
 import com.example.audio.soundfield.MicDucking;
 import com.example.util.SafeUrlPolicy;
 import com.example.audio.AudioPlayer;
@@ -504,7 +505,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
             applyStageScreenToNearbyScreens();
         }
         broadcastStageLyricsIfActive();
-        LOGGER.info("[MusicConsole] Started playback: " + sourceUrl);
+        LOGGER.info("[MusicConsole] Started playback");
     }
 
     public boolean canResumePlayback() {
@@ -567,8 +568,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
             applyStageScreenToNearbyScreens();
         }
         broadcastStageLyricsIfActive();
-        LOGGER.info("[MusicConsole] Resumed playback with precision sync at " + playProgress +
-                "ms, speakers=" + speakers.size() + ", epoch=" + syncEpoch + ": " + sourceUrl);
+        LOGGER.info("[MusicConsole] Resumed at {}ms, speakers={}, epoch={}", playProgress, speakers.size(), syncEpoch);
     }
 
     private boolean ensurePlayableSource() {
@@ -1392,7 +1392,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
         syncToClients();
         SongListUpdatePacket.broadcast(this);
 
-        LOGGER.info("[MusicConsole] 修复缺失播放链接: id=" + normalizedId + " name=" + song.getDisplayName());
+        LOGGER.info("[MusicConsole] 修复缺失播放链接");
         return true;
     }
 
@@ -1580,7 +1580,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
         }
         AudioStatePacket.broadcastLoading(requestWorld, pos, songName);
 
-        LOGGER.info("[MusicConsole] 异步播放-获取直链: " + fetchSongId + " (" + songName + ")");
+        LOGGER.debug("[MusicConsole] 异步解析播放链接");
 
         NeteaseMusicAPI.resolvePlayUrlAsync(fetchSongId).whenComplete((url, error) -> {
             requestWorld.getServer().execute(() -> {
@@ -1589,7 +1589,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
                         return;
                     }
                     if (error != null) {
-                        LOGGER.error("[MusicConsole] 解析播放链接异常: " + songName + " - " + error.getMessage());
+                        LOGGER.warn("[MusicConsole] 解析播放链接异常 ({})", MediaDiagnostics.failure(error));
                     }
 
                     if (url != null && !url.isBlank()) {
@@ -1614,7 +1614,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
                             onComplete.run();
                         }
                     } else {
-                        LOGGER.error("[MusicConsole] 无法获取歌曲播放链接，自动跳过: " + songName);
+                        LOGGER.warn("[MusicConsole] 无法获取歌曲播放链接，自动跳过");
                         isLoadingSong = false;
                         loadingSongName = "";
                         markDirty();
@@ -1722,7 +1722,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
                 syncToClients();
                 SongListUpdatePacket.broadcast(this);
             }
-            LOGGER.info("[MusicConsole] 添加歌曲: " + song.getDisplayName());
+            LOGGER.debug("[MusicConsole] 添加歌曲");
         }
         return changed;
     }
@@ -2295,7 +2295,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
         if (broadcast) {
             SongListUpdatePacket.broadcast(this);
         }
-        LOGGER.info("[MusicConsole] 添加到播放队列: " + songId);
+        LOGGER.debug("[MusicConsole] 添加到播放队列");
     }
 
     public void removeFromPlayQueue(int index) {

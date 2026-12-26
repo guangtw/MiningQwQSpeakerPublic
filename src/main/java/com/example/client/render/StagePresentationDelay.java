@@ -1,5 +1,6 @@
 package com.example.client.render;
 
+import com.example.util.MediaDiagnostics;
 import de.keksuccino.rinku.RinkuBrowser;
 import com.example.MiningQwQMod;
 import com.example.audio.StageCefAudioBridge;
@@ -237,6 +238,6 @@ public final class StagePresentationDelay {
             return;
         }
         lastErrorLogMs = now;
-        MiningQwQMod.LOGGER.debug("[StagePresentationDelay] {}: {}", stage, t.toString());
+        MiningQwQMod.LOGGER.debug("[StagePresentationDelay] {}: {}", stage, MediaDiagnostics.failure(t));
     }
 }

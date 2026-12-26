@@ -1,5 +1,6 @@
 package com.example.audio;
 
+import com.example.util.MediaDiagnostics;
 import com.example.util.SafeUrlPolicy;
 import com.example.audio.netease.EmbeddedNeteaseClient;
 import com.google.gson.JsonArray;
@@ -170,7 +171,7 @@ public final class NeteasePlaylistClient {
                 return url;
             }
         } catch (Exception e) {
-            LOGGER.error("[NeteasePlaylistClient] 刷新播放链接失败: " + e.getMessage());
+            LOGGER.error("[NeteasePlaylistClient] 刷新播放链接失败: " + MediaDiagnostics.failure(e));
         }
         return null;
     }

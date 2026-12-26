@@ -1,5 +1,6 @@
 package com.example.audio;
 
+import com.example.util.MediaDiagnostics;
 import com.example.audio.soundfield.SoundfieldEngine;
 import com.example.audio.soundfield.SoundfieldMixCoordinator;
 import net.minecraft.util.math.BlockPos;
@@ -295,7 +296,7 @@ public final class ConcertPlaybackSession {
             try {
                 onEnded.accept(this);
             } catch (Exception e) {
-                LOGGER.error("[ConcertPlaybackSession] onEnded 回调失败: " + e.getMessage());
+                LOGGER.error("[ConcertPlaybackSession] onEnded 回调失败: " + MediaDiagnostics.failure(e));
             }
         }
     }
@@ -400,8 +401,7 @@ public final class ConcertPlaybackSession {
                     + " voices=" + voices.size());
             runLiveMasterLoop();
         } catch (Exception e) {
-            LOGGER.error("[ConcertPlaybackSession] LIVE 会话失败: " + e.getMessage());
-            LOGGER.error("[ConcertPlaybackSession] LIVE 会话失败: ", e);
+            LOGGER.error("[ConcertPlaybackSession] LIVE 会话失败: " + MediaDiagnostics.failure(e));
         } finally {
             running.set(false);
             SoundfieldEngine.endSessionIfPresent(mixHandle);
@@ -513,7 +513,7 @@ public final class ConcertPlaybackSession {
                     }
                     LOGGER.error("[ConcertPlaybackSession] 音频准备失败，将在 " + retryDelayMs
                             + "ms 后重试（attempt=" + completedAttempts + ", epoch=" + syncEpoch + "): "
-                            + preparationError.getMessage());
+                            + MediaDiagnostics.failure(preparationError));
                     try {
                         Thread.sleep(retryDelayMs);
                     } catch (InterruptedException interrupted) {
@@ -595,8 +595,7 @@ public final class ConcertPlaybackSession {
             runMasterLoop(stream);
         } catch (Exception e) {
             if (preparationCancelled() || e instanceof InterruptedException) return;
-            LOGGER.error("[ConcertPlaybackSession] 会话失败 epoch=" + syncEpoch + ": " + e.getMessage());
-            LOGGER.error("[ConcertPlaybackSession] 会话失败 epoch=" + syncEpoch + ": ", e);
+            LOGGER.error("[ConcertPlaybackSession] 会话失败 epoch=" + syncEpoch + ": " + MediaDiagnostics.failure(e));
         } finally {
             running.set(false);
             SoundfieldEngine.endSessionIfPresent(mixHandle);
@@ -679,7 +678,7 @@ public final class ConcertPlaybackSession {
         try {
             SoundfieldEngine.get().flushPlayback();
         } catch (Throwable t) {
-            LOGGER.error("[ConcertPlaybackSession] flushPlayback: " + t.getMessage());
+            LOGGER.error("[ConcertPlaybackSession] flushPlayback: " + MediaDiagnostics.failure(t));
         }
     }
 

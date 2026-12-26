@@ -1,5 +1,6 @@
 package com.example.audio;
 
+import com.example.util.MediaDiagnostics;
 import com.example.MiningQwQMod;
 import com.example.audio.netease.NeteaseAccountGuard;
 import com.example.audio.netease.NeteaseCookieCrypto;
@@ -120,10 +121,7 @@ public final class NeteaseAudioSourceConfig {
             NeteaseAccountGuard.resetCircuit();
             com.example.audio.netease.EmbeddedNeteaseClient.resetQualityFailures();
             loaded = true;
-            MiningQwQMod.LOGGER.info("[NeteaseSource] Reloaded config: mode={}, quality={}, cookie={}",
-                    instance.getMode().getId(),
-                    instance.getPreferredQuality(),
-                    instance.hasCookie() ? ("set(len=" + instance.getCookie().length() + ")") : "empty");
+            MiningQwQMod.LOGGER.info("[NeteaseSource] Reloaded settings");
         }
     }
 
@@ -141,11 +139,7 @@ public final class NeteaseAudioSourceConfig {
             if (changed) NeteaseAccountGuard.clearUrlCache();
             loaded = true;
             writeToDisk(instance);
-            MiningQwQMod.LOGGER.info("[NeteaseSource] Saved config: mode={}, quality={}, api={}, cookie={}",
-                    instance.getMode().getId(),
-                    instance.getPreferredQuality(),
-                    instance.getApiBaseUrl(),
-                    instance.hasCookie() ? ("encrypted(len=" + instance.getCookie().length() + ")") : "empty");
+            MiningQwQMod.LOGGER.info("[NeteaseSource] Saved settings");
             if (lastPermissionHardenFailed) {
                 MiningQwQMod.LOGGER.warn("[NeteaseSource] 配置文件权限未能完全收紧，请勿把 config/miningqwq 共享给他人");
             }
@@ -172,14 +166,14 @@ public final class NeteaseAudioSourceConfig {
                             MiningQwQMod.LOGGER.info("[NeteaseSource] Migrated plaintext cookie → cookieEnc");
                         } catch (Exception e) {
                             MiningQwQMod.LOGGER.warn("[NeteaseSource] Cookie migration rewrite failed: {}",
-                                    e.getMessage());
+                                    MediaDiagnostics.failure(e));
                         }
                     }
                     return parsed;
                 }
             }
         } catch (Exception e) {
-            MiningQwQMod.LOGGER.warn("[NeteaseSource] Failed to load config, using defaults: {}", e.getMessage());
+            MiningQwQMod.LOGGER.warn("[NeteaseSource] Failed to load config, using defaults: {}", MediaDiagnostics.failure(e));
         }
         NeteaseAudioSourceConfig defaults = new NeteaseAudioSourceConfig();
         defaults.normalizeInPlace();
@@ -214,7 +208,7 @@ public final class NeteaseAudioSourceConfig {
                 Files.deleteIfExists(pending);
             }
         } catch (IOException e) {
-            MiningQwQMod.LOGGER.error("[NeteaseSource] Failed to write config: {}", e.getMessage());
+            MiningQwQMod.LOGGER.error("[NeteaseSource] Failed to write config: {}", MediaDiagnostics.failure(e));
         }
     }
 
@@ -236,7 +230,7 @@ public final class NeteaseAudioSourceConfig {
         } catch (UnsupportedOperationException ignored) {
             // Windows 等非 POSIX
         } catch (Exception e) {
-            MiningQwQMod.LOGGER.debug("[NeteaseSource] POSIX chmod skipped: {}", e.getMessage());
+            MiningQwQMod.LOGGER.debug("[NeteaseSource] POSIX chmod skipped: {}", MediaDiagnostics.failure(e));
         }
         if (!ok) {
             try {
@@ -251,14 +245,14 @@ public final class NeteaseAudioSourceConfig {
                     ok = true;
                 }
             } catch (Exception ex) {
-                MiningQwQMod.LOGGER.warn("[NeteaseSource] 无法收紧配置文件权限: {}", ex.getMessage());
+                MiningQwQMod.LOGGER.warn("[NeteaseSource] 无法收紧配置文件权限: {}", MediaDiagnostics.failure(ex));
                 lastPermissionHardenFailed = true;
                 return;
             }
         }
         if (!ok) {
             lastPermissionHardenFailed = true;
-            MiningQwQMod.LOGGER.warn("[NeteaseSource] 配置文件权限收紧未完全成功: {}", path);
+            MiningQwQMod.LOGGER.warn("[NeteaseSource] 配置文件权限收紧未完全成功");
         }
     }
 
@@ -297,7 +291,7 @@ public final class NeteaseAudioSourceConfig {
             // 内存仍保留明文供运行时
             this.cookie = plain;
         } catch (Exception e) {
-            MiningQwQMod.LOGGER.error("[NeteaseSource] Cookie 加密失败，拒绝落盘明文: {}", e.getMessage());
+            MiningQwQMod.LOGGER.error("[NeteaseSource] Cookie 加密失败，拒绝落盘明文: {}", MediaDiagnostics.failure(e));
             // 保持内存 cookie，但 cookieEnc 留空避免写坏；writeToDisk 会写空 cookie 字段
             this.legacyCookiePlain = "";
         }

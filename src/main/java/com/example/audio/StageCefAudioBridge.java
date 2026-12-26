@@ -1,5 +1,6 @@
 package com.example.audio;
 
+import com.example.util.MediaDiagnostics;
 import de.keksuccino.rinku.Rinku;
 import de.keksuccino.rinku.RinkuBrowser;
 import de.keksuccino.rinku.RinkuClient;
@@ -85,7 +86,7 @@ public final class StageCefAudioBridge implements CefAudioHandler {
             registered.set(true);
             MiningQwQMod.LOGGER.info("[StageCefAudio] capture registered → ConcertPlaybackSession fan-out");
         } catch (Throwable t) {
-            MiningQwQMod.LOGGER.warn("[StageCefAudio] register failed: {}", t.toString());
+            MiningQwQMod.LOGGER.warn("[StageCefAudio] register failed: {}", MediaDiagnostics.failure(t));
         }
     }
 
@@ -307,7 +308,7 @@ public final class StageCefAudioBridge implements CefAudioHandler {
             try {
                 if (!externalTrack) ClientConcertAudioManager.getInstance().startStageWebAudio(streamSampleRate.get(), venue);
             } catch (Throwable t) {
-                MiningQwQMod.LOGGER.warn("[StageCefAudio] start concert session failed: {}", t.toString());
+                MiningQwQMod.LOGGER.warn("[StageCefAudio] start concert session failed: {}", MediaDiagnostics.failure(t));
             }
         });
     }
@@ -346,7 +347,7 @@ public final class StageCefAudioBridge implements CefAudioHandler {
     @Override
     public void onAudioStreamError(CefBrowser browser, String message) {
         if (browser == null || browser != StageBrowserHub.peek() || !captureBrowser.compareAndSet(browser, null)) return;
-        MiningQwQMod.LOGGER.warn("[StageCefAudio] stream error: {}", message);
+        MiningQwQMod.LOGGER.warn("[StageCefAudio] stream error");
         streamLive.set(false);
         clearRing();
         try {

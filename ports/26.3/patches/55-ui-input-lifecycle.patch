@@ -45,7 +45,7 @@
                          + " · " + btnName + "键 (" + p[0] + "," + p[1] + ")";
 @@ -470,6 +476,10 @@
                  feedback("点击失败: " + t.getClass().getSimpleName());
-                 MiningQwQMod.LOGGER.debug("[StageRemote] click press failed: {}", t.toString());
+                 MiningQwQMod.LOGGER.debug("[StageRemote] click press failed: {}", t.getClass().getSimpleName());
              }
 +        }
 +        if (urlField != null && urlField.isMouseOver(mouseX, mouseY)) {
@@ -94,7 +94,7 @@
 +                pressedKeys.put(event.key(), event);
                  return true;
              } catch (Throwable t) {
-                 MiningQwQMod.LOGGER.debug("[StageRemote] keyPress: {}", t.toString());
+                 MiningQwQMod.LOGGER.debug("[StageRemote] keyPress: {}", t.getClass().getSimpleName());
 @@ -620,7 +625,9 @@
          ensureBrowserRef();
          if (browser != null) {

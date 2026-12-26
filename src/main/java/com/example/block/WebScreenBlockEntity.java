@@ -1,5 +1,6 @@
 package com.example.block;
 
+import com.example.util.MediaDiagnostics;
 import com.example.util.SafeUrlPolicy;
 import com.example.util.LoadedWorldAccess;
 import de.keksuccino.rinku.RinkuBrowser;
@@ -434,7 +435,7 @@ public class WebScreenBlockEntity extends BlockEntity {
             long now = System.currentTimeMillis();
             if (now >= nextBrowserErrorLogAtMs) {
                 nextBrowserErrorLogAtMs = now + 5000L;
-                MiningQwQMod.LOGGER.warn("[WebScreen] Failed to create/update browser at {}: {}", pos, t.toString());
+                MiningQwQMod.LOGGER.warn("[WebScreen] Failed to create/update browser at {}: {}", pos, MediaDiagnostics.failure(t));
             }
             return null;
         }
@@ -514,7 +515,7 @@ public class WebScreenBlockEntity extends BlockEntity {
                 }
             }
         } catch (Throwable t) {
-            MiningQwQMod.LOGGER.debug("[WebScreen] Browser input failed at {}", pos, t);
+            MiningQwQMod.LOGGER.debug("[WebScreen] Browser input failed at {} ({})", pos, MediaDiagnostics.failure(t));
         }
     }
 
@@ -583,7 +584,7 @@ public class WebScreenBlockEntity extends BlockEntity {
         try {
             activeBrowser.executeJavaScript(js, clientLoadedUrl != null ? clientLoadedUrl : "", 0);
         } catch (Throwable t) {
-            MiningQwQMod.LOGGER.debug("[WebScreen] Keyboard text inject failed at {}", pos, t);
+            MiningQwQMod.LOGGER.debug("[WebScreen] Keyboard text inject failed at {} ({})", pos, MediaDiagnostics.failure(t));
         }
     }
 
@@ -612,7 +613,7 @@ public class WebScreenBlockEntity extends BlockEntity {
         try {
             activeBrowser.executeJavaScript(js, clientLoadedUrl != null ? clientLoadedUrl : "", 0);
         } catch (Throwable t) {
-            MiningQwQMod.LOGGER.debug("[WebScreen] Special key inject failed at {}", pos, t);
+            MiningQwQMod.LOGGER.debug("[WebScreen] Special key inject failed at {} ({})", pos, MediaDiagnostics.failure(t));
         }
     }
 
@@ -645,7 +646,7 @@ public class WebScreenBlockEntity extends BlockEntity {
         try {
             activeBrowser.executeJavaScript(js, clientLoadedUrl != null ? clientLoadedUrl : "", 0);
         } catch (Throwable t) {
-            MiningQwQMod.LOGGER.debug("[WebScreen] Scroll inject failed at {}", pos, t);
+            MiningQwQMod.LOGGER.debug("[WebScreen] Scroll inject failed at {} ({})", pos, MediaDiagnostics.failure(t));
         }
     }
 
@@ -1003,7 +1004,7 @@ public class WebScreenBlockEntity extends BlockEntity {
         try {
             ScreenClusterRegistry.onWebScreenRemoved(this);
         } catch (Throwable t) {
-            MiningQwQMod.LOGGER.error("[WebScreen] onBlockBroken cluster cleanup failed: " + t.getMessage());
+            MiningQwQMod.LOGGER.error("[WebScreen] onBlockBroken cluster cleanup failed: " + MediaDiagnostics.failure(t));
         }
     }
 

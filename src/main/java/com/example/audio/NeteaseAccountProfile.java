@@ -1,5 +1,6 @@
 package com.example.audio;
 
+import com.example.util.MediaDiagnostics;
 import com.example.MiningQwQMod;
 import com.example.audio.netease.EmbeddedNeteaseClient;
 import com.google.gson.JsonObject;
@@ -66,7 +67,7 @@ public final class NeteaseAccountProfile {
             try {
                 return EmbeddedNeteaseClient.fetchAccountProfile(cookie);
             } catch (Exception e) {
-                MiningQwQMod.LOGGER.debug("[NeteaseAccount] profile fetch failed: {}", e.getMessage());
+                MiningQwQMod.LOGGER.debug("[NeteaseAccount] profile fetch failed: {}", MediaDiagnostics.failure(e));
                 return null;
             }
         }, EXEC).thenAccept(json -> {
@@ -75,7 +76,7 @@ public final class NeteaseAccountProfile {
             }
             Snapshot s = parse(json);
             SNAPSHOT.set(s);
-            MiningQwQMod.LOGGER.info("[NeteaseAccount] profile: {} {}", s.nickname(), s.vipLabel());
+            MiningQwQMod.LOGGER.debug("[NeteaseAccount] Profile refreshed");
         });
     }
 

@@ -116,10 +116,10 @@ public record AddSongPacket(BlockPos consolePos, String songId, String songName,
                     song.duration = packet.duration();
                     song.albumPic = packet.albumPic();
                     if (packet.playNow()) {
-                        LOGGER.info("[AddSongPacket] 搜索直达播放: " + song.name);
+                        LOGGER.debug("[AddSongPacket] 搜索直达播放");
                         console.playSongNow(song);
                     } else {
-                        LOGGER.info("[AddSongPacket] 添加歌曲到控制台: " + song.name);
+                        LOGGER.debug("[AddSongPacket] 添加歌曲到控制台");
                         console.addImportedSong(song);
                         if (com.example.stagelink.Asset.valid(song.playUrl)) {
                             com.example.stagelink.StageDirectory.imported(context.player(),song.playUrl);
@@ -147,8 +147,7 @@ public record AddSongPacket(BlockPos consolePos, String songId, String songName,
             LOGGER.error("[AddSongPacket] 无法发送歌曲: BlockPos为null");
             return;
         }
-        LOGGER.info("[AddSongPacket] 准备发送歌曲: " + song.name + " (ID: " + song.id + ")"
-                + (playNow ? " [playNow]" : ""));
+        LOGGER.debug("[AddSongPacket] 准备发送歌曲，立即播放={}", playNow);
         ClientPlayNetworking.send(new AddSongPacket(consolePos, song, playNow));
     }
 

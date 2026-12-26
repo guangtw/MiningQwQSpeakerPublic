@@ -1,5 +1,6 @@
 package com.example.audio;
 
+import com.example.util.MediaDiagnostics;
 import com.example.util.SafeUrlPolicy;
 import com.example.audio.netease.EmbeddedNeteaseClient;
 import com.example.audio.netease.NeteaseAccountGuard;
@@ -155,7 +156,7 @@ public class NeteaseMusicAPI {
         }
 
         if (url == null) {
-            LOGGER.error("[NeteaseMusicAPI] 无法从输入中识别网易云链接: " + rawInput);
+            LOGGER.warn("[NeteaseMusicAPI] 无法识别网易云链接");
             return null;
         }
 
@@ -164,14 +165,14 @@ public class NeteaseMusicAPI {
 
         // 验证 URL 格式
         if (!isValidNeteaseUrl(url)) {
-            LOGGER.error("[NeteaseMusicAPI] 无效的网易云音乐链接: " + url);
+            LOGGER.warn("[NeteaseMusicAPI] 无效的网易云音乐链接");
             return null;
         }
 
         // 提取歌曲 ID
         String songId = extractSongId(url);
         if (songId == null || songId.isEmpty()) {
-            LOGGER.error("[NeteaseMusicAPI] 无法从链接中提取歌曲 ID: " + url);
+            LOGGER.warn("[NeteaseMusicAPI] 无法从链接中提取歌曲 ID");
             return null;
         }
 
@@ -179,11 +180,11 @@ public class NeteaseMusicAPI {
             SongInfo songInfo = fetchSongInfoInternal(songId);
             if (songInfo != null && songInfo.playUrl != null && !songInfo.playUrl.isEmpty()) {
                 // 播放阶段的惰性 /song/url 解析会获取最新直链，导入期不再做可播放性预检。
-                LOGGER.info("[NeteaseMusicAPI] 成功获取歌曲信息: " + songInfo.getDisplayName());
+                LOGGER.info("[NeteaseMusicAPI] 歌曲信息获取成功");
                 return songInfo;
             }
         } catch (Exception e) {
-            LOGGER.error("[NeteaseMusicAPI] 获取歌曲信息失败: " + e.getMessage());
+            LOGGER.error("[NeteaseMusicAPI] 获取歌曲信息失败: " + MediaDiagnostics.failure(e));
         }
 
         LOGGER.error("[NeteaseMusicAPI] 获取歌曲信息失败");
@@ -230,7 +231,7 @@ public class NeteaseMusicAPI {
                 return playUrl;
             }
         } catch (Exception e) {
-            LOGGER.error("[NeteaseMusicAPI] 解析播放直链失败: " + e.getMessage());
+            LOGGER.error("[NeteaseMusicAPI] 解析播放直链失败: " + MediaDiagnostics.failure(e));
         }
         return buildOuterPlayUrl(songId);
     }
@@ -600,7 +601,7 @@ public class NeteaseMusicAPI {
         try {
             fetchDetailedInfo(songInfo, songId);
         } catch (Exception e) {
-            LOGGER.error("[NeteaseMusicAPI] 获取详细信息失败，使用基本信息: " + e.getMessage());
+            LOGGER.error("[NeteaseMusicAPI] 获取详细信息失败，使用基本信息: " + MediaDiagnostics.failure(e));
         }
 
         return songInfo;
@@ -678,7 +679,7 @@ public class NeteaseMusicAPI {
                 }
             }
         } catch (Exception e) {
-            LOGGER.error("[NeteaseMusicAPI] 解析歌曲详情失败: " + e.getMessage());
+            LOGGER.error("[NeteaseMusicAPI] 解析歌曲详情失败: " + MediaDiagnostics.failure(e));
         }
     }
 
@@ -688,7 +689,7 @@ public class NeteaseMusicAPI {
             PlayUrlCandidate candidate = requestSongUrlV1RemoteOnly(requireRelayBaseUrl(), songId);
             return candidate != null ? candidate.url : null;
         } catch (IOException e) {
-            LOGGER.debug("[NeteaseMusicAPI] 中转取链失败 id={}: {}", songId, e.getMessage());
+            LOGGER.debug("[NeteaseMusicAPI] 中转取链失败 ({})", MediaDiagnostics.failure(e));
             return null;
         }
     }
@@ -735,17 +736,13 @@ public class NeteaseMusicAPI {
                     config.isRejectTrialInAccountMode());
             if (result != null && result.playable()) {
                 PlaybackQualityState.setFromLevel(result.level(), result.br());
-                LOGGER.info("[NeteaseMusicAPI] 官方直连取链成功: id=" + songId
-                        + " level=" + result.level()
-                        + " br=" + result.br()
-                        + (result.trial() ? " trial" : "")
-                        + " cookie=encrypted-session");
+                LOGGER.info("[NeteaseMusicAPI] 官方直连取链成功，码率={}，试听={}", result.br(), result.trial());
                 return result.url();
             }
-            LOGGER.error("[NeteaseMusicAPI] 官方直连取链失败: id=" + songId);
+            LOGGER.warn("[NeteaseMusicAPI] 官方直连取链失败");
             return null;
         } catch (Exception e) {
-            LOGGER.error("[NeteaseMusicAPI] 官方直连异常: " + e.getMessage());
+            LOGGER.error("[NeteaseMusicAPI] 官方直连异常: " + MediaDiagnostics.failure(e));
             return null;
         }
     }
@@ -1004,15 +1001,12 @@ public class NeteaseMusicAPI {
 
                 SearchResult parsed = parseSearchResultJson(responseBody, limit, offset);
                 if (parsed != null) {
-                    LOGGER.info("[NeteaseMusicAPI] 中转搜索成功: path=/" + path
-                            + " q=\"" + keywords + "\" hit=" + parsed.songs.size()
-                            + "/" + parsed.totalCount
-                            + " via=" + requireRelayBaseUrl());
+                    LOGGER.debug("[NeteaseMusicAPI] 中转搜索完成，命中 {}/{}", parsed.songs.size(), parsed.totalCount);
                     return parsed;
                 }
             } catch (Exception e) {
                 lastError = e;
-                LOGGER.error("[NeteaseMusicAPI] 中转搜索失败 path=/" + path + ": " + e.getMessage());
+                LOGGER.warn("[NeteaseMusicAPI] 中转搜索失败 ({})", MediaDiagnostics.failure(e));
             }
         }
         if (lastError != null) {
@@ -1030,12 +1024,10 @@ public class NeteaseMusicAPI {
             String cookie = config != null && config.hasCookie() ? config.getCookie() : null;
             JsonObject result = EmbeddedNeteaseClient.searchSongs(keywords, limit, offset, cookie);
             SearchResult parsed = parseSearchResultObject(result, limit, offset);
-            LOGGER.info("[NeteaseMusicAPI] 官方直连搜索成功: q=\"" + keywords + "\" hit="
-                    + parsed.songs.size() + "/" + parsed.totalCount
-                    + (cookie != null ? " cookie=yes" : " cookie=anon"));
+            LOGGER.debug("[NeteaseMusicAPI] 官方搜索完成，命中 {}/{}", parsed.songs.size(), parsed.totalCount);
             return parsed;
         } catch (Exception e) {
-            LOGGER.error("[NeteaseMusicAPI] 官方直连搜索失败: " + e.getMessage());
+            LOGGER.error("[NeteaseMusicAPI] 官方直连搜索失败: " + MediaDiagnostics.failure(e));
             throw new RuntimeException("官方直连搜索失败: " + e.getMessage(), e);
         }
     }
@@ -1143,13 +1135,12 @@ public class NeteaseMusicAPI {
             lrc = raw.lrc;
             tlyric = raw.tlyric;
         } catch (Exception e) {
-            LOGGER.error("[NeteaseMusicAPI] 获取歌词失败 id=" + id + ": " + e.getMessage());
+            LOGGER.warn("[NeteaseMusicAPI] 获取歌词失败 ({})", MediaDiagnostics.failure(e));
         }
 
         LyricData data = LyricData.fromLrc(id, title, artist, lrc, tlyric);
         if (!data.isEmpty()) {
-            LOGGER.info("[NeteaseMusicAPI] 歌词就绪: id=" + id + " lines=" + data.lines.size()
-                    + (data.hasTranslation ? " +tr" : ""));
+            LOGGER.debug("[NeteaseMusicAPI] 获取歌词成功，行数={}，翻译={}", data.lines.size(), data.hasTranslation);
         }
         return new LyricBundle(lrc, tlyric, data);
     }
@@ -1205,7 +1196,7 @@ public class NeteaseMusicAPI {
             }
             return new ParsedLyric(lrc, tlyric);
         } catch (Exception e) {
-            LOGGER.error("[NeteaseMusicAPI] 解析歌词 JSON 失败: " + e.getMessage());
+            LOGGER.error("[NeteaseMusicAPI] 解析歌词 JSON 失败: " + MediaDiagnostics.failure(e));
             return new ParsedLyric("", "");
         }
     }

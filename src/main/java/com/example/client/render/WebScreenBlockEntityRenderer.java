@@ -1,5 +1,6 @@
 package com.example.client.render;
 
+import com.example.util.MediaDiagnostics;
 import de.keksuccino.rinku.RinkuBrowser;
 import com.example.MiningQwQMod;
 import com.example.block.WebScreenBlock;
@@ -167,8 +168,7 @@ public class WebScreenBlockEntityRenderer implements BlockEntityRenderer<WebScre
         }
 
         if (NEXT_ERROR_LOG_AT_MS.compareAndSet(next, now + ERROR_LOG_INTERVAL_MS)) {
-            MiningQwQMod.LOGGER.warn("[WebScreen] {} failed, skipping frame: {}", stage, throwable.toString());
-            MiningQwQMod.LOGGER.debug("[WebScreen] {} stack trace", stage, throwable);
+            MiningQwQMod.LOGGER.warn("[WebScreen] {} failed, skipping frame: {}", stage, MediaDiagnostics.failure(throwable));
         }
     }
 

@@ -1,5 +1,6 @@
 package com.example.screen;
 
+import com.example.util.MediaDiagnostics;
 import com.example.audio.*;
 import com.example.network.*;
 import net.minecraft.client.MinecraftClient;
@@ -145,10 +146,7 @@ final class ConsoleDiscovery {
                                 showStatus("搜索已取消");
                                 return;
                             }
-                            String msg = cause != null && cause.getMessage() != null
-                                    ? cause.getMessage()
-                                    : "搜索失败";
-                            showStatus(trim("搜索失败: " + msg.replace('\n', ' '), 28));
+                            showStatus("搜索失败 · " + MediaDiagnostics.failure(cause));
                             return;
                         }
                         if (result == null) {
@@ -465,12 +463,7 @@ final class ConsoleDiscovery {
             return "导入失败";
         }
 
-        String message = cause.getMessage();
-        if (message == null || message.isBlank()) {
-            return "导入失败: " + cause.getClass().getSimpleName();
-        }
-
-        return "导入失败: " + trim(message.replace('\n', ' ').replace('\r', ' '), 18);
+        return "导入失败 · " + MediaDiagnostics.failure(cause);
     }
 
     private boolean isExpiredDirectLinkError(Throwable cause) {

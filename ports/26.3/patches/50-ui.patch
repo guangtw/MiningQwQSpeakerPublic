@@ -245,7 +245,7 @@
 -        try {
 -            browser.sendMousePress(x, y, glfwButton);
 -        } catch (Throwable t) {
--            MiningQwQMod.LOGGER.debug("[CefMouse] press fallback: {}", t.toString());
+-            MiningQwQMod.LOGGER.debug("[CefMouse] press fallback: {}", t.getClass().getSimpleName());
 -        }
 -    }
 -
@@ -262,7 +262,7 @@
 -        try {
 -            browser.sendMouseRelease(x, y, glfwButton);
 -        } catch (Throwable t) {
--            MiningQwQMod.LOGGER.debug("[CefMouse] release fallback: {}", t.toString());
+-            MiningQwQMod.LOGGER.debug("[CefMouse] release fallback: {}", t.getClass().getSimpleName());
 -        }
 -    }
 -
@@ -301,7 +301,7 @@
 -            sendMouseEventMethod.invoke(browser, event);
 -            return true;
 -        } catch (Throwable t) {
--            MiningQwQMod.LOGGER.debug("[CefMouse] sendDirect failed: {}", t.toString());
+-            MiningQwQMod.LOGGER.debug("[CefMouse] sendDirect failed: {}", t.getClass().getSimpleName());
 -            return false;
 -        }
 -    }
@@ -362,7 +362,7 @@
 -        } catch (Throwable t) {
 -            reflectFailed = true;
 -            MiningQwQMod.LOGGER.warn("[CefMouse] reflect init failed, mouse may only work with middle button: {}",
--                    t.toString());
+-                    t.getClass().getSimpleName());
 -            return false;
 +    public static void release(RinkuBrowser browser, int x, int y, int button) {
 +        int id = nativeButton(button);
@@ -1011,7 +1011,7 @@
                  }
              } catch (Throwable t) {
 @@ -371,15 +348,15 @@
-                 MiningQwQMod.LOGGER.debug("[StageRemote] render: {}", t.toString());
+                 MiningQwQMod.LOGGER.debug("[StageRemote] render: {}", t.getClass().getSimpleName());
              }
          } else {
 -            context.drawCenteredString(font, Component.literal(status),
@@ -1066,7 +1066,7 @@
                  int[] p = mapToBrowserPixel(mouseX, mouseY);
                  liveUrlSync.arm(System.currentTimeMillis());
 @@ -506,12 +471,14 @@
-                 MiningQwQMod.LOGGER.debug("[StageRemote] click press failed: {}", t.toString());
+                 MiningQwQMod.LOGGER.debug("[StageRemote] click press failed: {}", t.getClass().getSimpleName());
              }
          }
 -        return super.mouseClicked(mouseX, mouseY, button);
@@ -1164,7 +1164,7 @@
 +                browser.sendKeyPress(event);
                  return true;
              } catch (Throwable t) {
-                 MiningQwQMod.LOGGER.debug("[StageRemote] keyPress: {}", t.toString());
+                 MiningQwQMod.LOGGER.debug("[StageRemote] keyPress: {}", t.getClass().getSimpleName());
              }
          }
 -        return super.keyPressed(keyCode, scanCode, modifiers);

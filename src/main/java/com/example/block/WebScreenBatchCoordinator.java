@@ -103,7 +103,7 @@ public final class WebScreenBatchCoordinator {
                 ScreenClusterRegistry.rebuildClustersFromSeeds(
                         entry.getKey(), entry.getValue().positions, entry.getValue().notifyPlayer);
             } catch (Throwable error) {
-                MiningQwQMod.LOGGER.error("[WebScreen] Failed to rebuild a completed placement batch", error);
+                MiningQwQMod.LOGGER.error("[WebScreen] Failed to rebuild a completed placement batch ({})", error.getClass().getSimpleName());
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.example.audio;
 
+import com.example.util.MediaDiagnostics;
 import com.example.MiningQwQMod;
 import com.example.audio.netease.EmbeddedNeteaseClient;
 
@@ -74,12 +75,11 @@ public final class NeteaseQrLoginClient {
             if (key.pngBytes() == null || key.pngBytes().length == 0) {
                 throw new IllegalStateException("二维码图片生成失败");
             }
-            MiningQwQMod.LOGGER.info("[NeteaseQr-Direct] session created, unikeyLen={}",
-                    key.unikey().length());
+            MiningQwQMod.LOGGER.debug("[NeteaseQr-Direct] Session created");
             return new QrSession(key.unikey(), key.pngBytes());
         } catch (Exception e) {
-            MiningQwQMod.LOGGER.warn("[NeteaseQr-Direct] startSession failed: {}", e.getMessage());
-            throw new IllegalStateException("官方扫码会话创建失败: " + e.getMessage(), e);
+            MiningQwQMod.LOGGER.warn("[NeteaseQr-Direct] startSession failed: {}", MediaDiagnostics.failure(e));
+            throw new IllegalStateException("官方扫码会话创建失败: " + MediaDiagnostics.failure(e), e);
         }
     }
 
@@ -103,8 +103,8 @@ public final class NeteaseQrLoginClient {
             }
             return new QrCheckResult(status, poll.code(), message, cookie, null);
         } catch (Exception e) {
-            MiningQwQMod.LOGGER.warn("[NeteaseQr-Direct] check failed: {}", e.getMessage());
-            return new QrCheckResult(Status.ERROR, -1, e.getMessage(), null, null);
+            MiningQwQMod.LOGGER.warn("[NeteaseQr-Direct] check failed: {}", MediaDiagnostics.failure(e));
+            return new QrCheckResult(Status.ERROR, -1, MediaDiagnostics.failure(e), null, null);
         }
     }
 }

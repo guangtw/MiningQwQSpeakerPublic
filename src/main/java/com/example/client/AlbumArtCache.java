@@ -1,5 +1,6 @@
 package com.example.client;
 
+import com.example.util.MediaDiagnostics;
 import com.example.util.SafeUrlPolicy;
 import com.example.MiningQwQMod;
 import net.minecraft.client.MinecraftClient;
@@ -59,7 +60,7 @@ public final class AlbumArtCache {
                 bytes -> decodeOnClient(key, bytes, ticket),
                 error -> {
                     recordFailure(key, ticket);
-                    MiningQwQMod.LOGGER.debug("Album art download failed after retry: {}", key, error);
+                    MiningQwQMod.LOGGER.debug("Album art download failed after retry ({})", MediaDiagnostics.failure(error));
                 });
         return null;
     }
@@ -115,7 +116,7 @@ public final class AlbumArtCache {
                     image.close();
                 }
                 recordFailure(key, ticket);
-                MiningQwQMod.LOGGER.debug("Album art unavailable: {}", key, exception);
+                MiningQwQMod.LOGGER.debug("Album art unavailable ({})", MediaDiagnostics.failure(exception));
             }
         });
     }

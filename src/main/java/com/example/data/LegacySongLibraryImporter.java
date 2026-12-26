@@ -1,5 +1,6 @@
 package com.example.data;
 
+import com.example.util.MediaDiagnostics;
 import com.google.gson.Gson;
 import com.google.gson.JsonSyntaxException;
 import net.fabricmc.loader.api.FabricLoader;
@@ -58,7 +59,7 @@ public final class LegacySongLibraryImporter {
             }
             return Optional.of(List.copyOf(songs));
         } catch (IOException | JsonSyntaxException error) {
-            LOGGER.error("[LegacySongLibraryImporter] 无法读取旧曲库: " + error.getMessage());
+            LOGGER.error("[LegacySongLibraryImporter] 无法读取旧曲库: " + MediaDiagnostics.failure(error));
             return Optional.empty();
         }
     }

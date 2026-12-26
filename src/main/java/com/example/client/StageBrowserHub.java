@@ -1,5 +1,6 @@
 package com.example.client;
 
+import com.example.util.MediaDiagnostics;
 import com.example.util.SafeUrlPolicy;
 import de.keksuccino.rinku.Rinku;
 import de.keksuccino.rinku.RinkuBrowser;
@@ -137,7 +138,7 @@ public final class StageBrowserHub {
             if (pending.isEmpty()) navigate(seed);
             return browser;
         } catch (Throwable t) {
-            MiningQwQMod.LOGGER.warn("[StageBrowser] attach failed: {}", t.toString());
+            MiningQwQMod.LOGGER.warn("[StageBrowser] attach failed: {}", MediaDiagnostics.failure(t));
             return browser;
         }
     }
@@ -218,7 +219,7 @@ public final class StageBrowserHub {
             MiningQwQMod.LOGGER.debug("[StageBrowser] navigated");
             nudgeVisible(true);
         } catch (Throwable t) {
-            MiningQwQMod.LOGGER.warn("[StageBrowser] navigate failed: {}", t.toString());
+            MiningQwQMod.LOGGER.warn("[StageBrowser] navigate failed: {}", MediaDiagnostics.failure(t));
         }
     }
 
@@ -263,7 +264,7 @@ public final class StageBrowserHub {
                 }
             });
         } catch (Throwable t) {
-            MiningQwQMod.LOGGER.warn("[StageBrowser] popup guard install failed: {}", t.toString());
+            MiningQwQMod.LOGGER.warn("[StageBrowser] popup guard install failed: {}", MediaDiagnostics.failure(t));
         }
         injectPopupGuard(browser);
     }
@@ -335,7 +336,7 @@ public final class StageBrowserHub {
             MiningQwQMod.LOGGER.info("[StageBrowser] local canvas resized {}x{} ({})",
                     wantW, wantH, ClientPerformanceConfig.mode().name().toLowerCase());
         } catch (Throwable t) {
-            MiningQwQMod.LOGGER.warn("[StageBrowser] resize failed: {}", t.toString());
+            MiningQwQMod.LOGGER.warn("[StageBrowser] resize failed: {}", MediaDiagnostics.failure(t));
         }
     }
 

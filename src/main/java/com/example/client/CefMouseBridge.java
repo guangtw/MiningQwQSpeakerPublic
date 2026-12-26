@@ -60,7 +60,7 @@ public final class CefMouseBridge {
         try {
             browser.sendMousePress(x, y, glfwButton);
         } catch (Throwable t) {
-            MiningQwQMod.LOGGER.debug("[CefMouse] press fallback: {}", t.toString());
+            MiningQwQMod.LOGGER.debug("[CefMouse] press fallback: {}", t.getClass().getSimpleName());
         }
     }
 
@@ -77,7 +77,7 @@ public final class CefMouseBridge {
         try {
             browser.sendMouseRelease(x, y, glfwButton);
         } catch (Throwable t) {
-            MiningQwQMod.LOGGER.debug("[CefMouse] release fallback: {}", t.toString());
+            MiningQwQMod.LOGGER.debug("[CefMouse] release fallback: {}", t.getClass().getSimpleName());
         }
     }
 
@@ -116,7 +116,7 @@ public final class CefMouseBridge {
             sendMouseEventMethod.invoke(browser, event);
             return true;
         } catch (Throwable t) {
-            MiningQwQMod.LOGGER.debug("[CefMouse] sendDirect failed: {}", t.toString());
+            MiningQwQMod.LOGGER.debug("[CefMouse] sendDirect failed: {}", t.getClass().getSimpleName());
             return false;
         }
     }
@@ -166,7 +166,7 @@ public final class CefMouseBridge {
         } catch (Throwable t) {
             reflectFailed = true;
             MiningQwQMod.LOGGER.warn("[CefMouse] reflect init failed, mouse may only work with middle button: {}",
-                    t.toString());
+                    t.getClass().getSimpleName());
             return false;
         }
     }
