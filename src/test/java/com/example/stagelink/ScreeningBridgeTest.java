@@ -13,6 +13,28 @@ import java.util.concurrent.LinkedBlockingQueue;
 import static org.junit.Assert.*;
 
 public class ScreeningBridgeTest {
+    @Test(timeout=10000) public void localControlRepliesFlushWhileIdlePollsCanReuseTheirSocket() throws Exception {
+        try (var http=HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+                .proxy(HttpClient.Builder.NO_PROXY).build();
+             var bridge=ScreeningBridge.host(true)) {
+            var request=HttpRequest.newBuilder(bridge.page().resolve("events"))
+                    .header("X-StageLink","1").timeout(Duration.ofSeconds(5)).GET().build();
+            var poll=http.send(request,HttpResponse.BodyHandlers.ofString());
+            assertEquals(200,poll.statusCode());
+            assertEquals("[]",poll.body());
+            assertFalse(poll.headers().allValues("Connection").contains("close"));
+            bridge.post("video",java.util.UUID.randomUUID(),"1");
+            bridge.post(Screening.KEYFRAME,java.util.UUID.randomUUID(),"");
+            var control=http.send(request,HttpResponse.BodyHandlers.ofString());
+            assertEquals(200,control.statusCode());
+            assertTrue(control.headers().allValues("Connection").contains("close"));
+            assertTrue(control.body().contains("video"));
+            assertTrue(control.body().contains(Screening.KEYFRAME));
+            assertEquals("no-store",control.headers().firstValue("Cache-Control").orElse(""));
+            assertEquals(204,post(http,bridge,"route",true));
+        }
+    }
+
     @Test(timeout=12000) public void localPageHasNoMediaOrConfigurationUntilServerGrant() throws Exception {
         try (var http=HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build();
              var bridge=ScreeningBridge.receiver(2,true,true)) {

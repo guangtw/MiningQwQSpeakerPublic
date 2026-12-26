@@ -304,6 +304,7 @@ final class ScreeningBridge implements AutoCloseable {
                 return;
             }
             if (get && route.equals("config")) {
+                out.set("Connection","close");
                 lastRequest=System.nanoTime();
                 if (pageRequestNs==0) pageRequestNs=lastRequest;
                 // Only this virtual HTTP worker waits. No ICE data may leave
@@ -345,6 +346,11 @@ final class ScreeningBridge implements AutoCloseable {
                 var next = toPage.poll(1100,TimeUnit.MILLISECONDS);
                 if (next != null) events.add(next);
                 toPage.drainTo(events,15);
+                // HttpServer can flush headers ahead of a short body. On a
+                // reused loopback socket a delayed ACK then holds signalling
+                // for a frame or more. Finish only the sparse control replies.
+                // PCM, page notifications and idle polls keep their sockets.
+                if (!events.isEmpty()) out.set("Connection","close");
                 respond(ex,"application/json",JSON.toJson(events).getBytes(UTF_8));
                 return;
             }
