@@ -42,6 +42,16 @@ public class ConcertAudioManagerWorldAccessSafetyTest {
     }
 
     @Test
+    public void clientOrientationAndDelayUseOneLoadedColumn() throws IOException {
+        String manager = Files.readString(Path.of("src/main/java/com/example/audio/ClientConcertAudioManager.java"));
+        String read = methodBody(manager, "private void pushRadiatorToSoundfield(BlockPos speakerPos, SpeakerSpatialState spatial,BlockPos owner)");
+        assertTrue(read.contains("LoadedWorldAccess.getChunk("));
+        assertTrue(read.contains("chunk.getBlockEntity(speakerPos)"));
+        assertTrue(read.contains("chunk.getBlockState(speakerPos)"));
+        assertFalse(read.contains("world.getBlockState("));
+    }
+
+    @Test
     public void deviceIndexesRetainDimensionIdentity() throws IOException {
         String source = Files.readString(MANAGER);
 

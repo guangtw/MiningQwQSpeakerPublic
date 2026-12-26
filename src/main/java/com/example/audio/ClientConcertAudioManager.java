@@ -402,8 +402,11 @@ public class ClientConcertAudioManager {
         double y = speakerPos.getY() + 0.5;
         double z = speakerPos.getZ() + 0.5;
 
-        if (world != null) {
-            BlockEntity be = LoadedWorldAccess.getBlockEntity(world, speakerPos);
+        // Streaming may remove the column between a play packet and the next
+        // tick. Use the same loaded chunk for the controls and orientation.
+        var chunk = LoadedWorldAccess.getChunk(world, speakerPos.getX() >> 4, speakerPos.getZ() >> 4);
+        if (chunk != null) {
+            BlockEntity be = chunk.getBlockEntity(speakerPos);
             if (be instanceof SpeakerBlockEntity speaker) {
                 role = RadiatorRole.fromSpeakerType(speaker.getSpeakerType());
                 delayMs = Math.max(0, speaker.getDelay());
@@ -412,7 +415,7 @@ public class ClientConcertAudioManager {
                 } catch (Throwable ignored) {
                 }
             }
-            BlockState state = world.getBlockState(speakerPos);
+            BlockState state = chunk.getBlockState(speakerPos);
             if (state.contains(LineArraySpeakerBlock.LAYER)) arrayLayer = state.get(LineArraySpeakerBlock.LAYER);
             if (state.contains(Properties.HORIZONTAL_FACING)) {
                 facing = state.get(Properties.HORIZONTAL_FACING);
