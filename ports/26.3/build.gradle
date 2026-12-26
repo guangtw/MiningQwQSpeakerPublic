@@ -134,12 +134,7 @@ sourceSets {
     }
     acousticTest {
         java.srcDirs = [new File(generated, 'test'), new File(port, 'src/test/java')]
-        java.include '**/SpeakerAlignmentTest.java', '**/SpeakerAlignmentLineTest.java'
-        java.include '**/SoundfieldMixCoordinatorTest.java', '**/PipelineLifecycleTest.java', '**/PropagationCadenceTest.java'
-        java.include '**/LoadedRayTest.java', '**/GeometryListeningTest.java', '**/TracedDecayTest.java', '**/NaturalTuningTest.java', '**/ConcertListeningFixtureTest.java', '**/DirectionalAcousticsTest.java',
-                '**/DistantWallReflectionsTest.java', '**/LargeVenueResponseTest.java',
-                '**/RoomSemanticsTest.java', '**/SoundfieldDualConcertMixTest.java',
-                '**/WallTransmissionFilterTest.java', '**/StepSoundPathTest.java', '**/MaterialTableTest.java'
+        java.include(new File(publicRoot,'verification/acoustics.tests').readLines('UTF-8'))
         compileClasspath += sourceSets.acoustic.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
     }
 }
@@ -162,6 +157,9 @@ tasks.named('test', Test) {
 }
 tasks.register('acousticParity', Test) {
     useJUnit()
+    // Shared world-thread tests inspect the remapped implementation in this edition.
+    dependsOn testTree
+    workingDir testProject.get().asFile
     testClassesDirs = sourceSets.acousticTest.output.classesDirs
     // Run the acoustic reference without initializing client rendering or UI.
     classpath = sourceSets.acoustic.output + sourceSets.acousticTest.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath

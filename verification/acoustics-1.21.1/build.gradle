@@ -30,7 +30,7 @@ sourceSets.main.java.srcDir('../../ports/1.21.1/java')
 
 sourceSets.test.java {
     srcDir('../../src/test/java')
-    include('com/example/audio/soundfield/**', 'com/example/client/ClientPerformanceModeTest.java')
+    include(file('../acoustics.tests').readLines('UTF-8'))
 }
 
 tasks.withType(Test).configureEach {
