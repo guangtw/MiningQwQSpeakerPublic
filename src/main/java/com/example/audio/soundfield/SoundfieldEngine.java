@@ -177,9 +177,8 @@ public final class SoundfieldEngine {
 
     private synchronized SoundfieldMixCoordinator.Handle begin(BlockPos owner,float sampleRate,Input input) {
         if (mixCoordinator == null || mixCoordinator.activeCount() == 0) {
-            float outputRate = SoundfieldPipeline.chooseOutputRate(sampleRate);
-            int capacity = Math.max(2048, Math.round(outputRate * 0.25f));
-            mixCoordinator = new SoundfieldMixCoordinator(outputRate, capacity);
+            int capacity = Math.max(2048, Math.round(sampleRate * 0.25f));
+            mixCoordinator = new SoundfieldMixCoordinator(sampleRate, capacity);
         }
         SoundfieldMixCoordinator.Handle handle = switch (input) {
             case PROGRAM -> mixCoordinator.open(owner, sampleRate);
@@ -272,6 +271,19 @@ public final class SoundfieldEngine {
         }
     }
 
+    // Submitting PCM normally wakes the worker on every block. Never let
+    // those notifications turn an unplugged device into an open/close loop.
+    private void waitForDevice(SoundfieldMixCoordinator mix) {
+        long start=System.nanoTime();
+        synchronized (mixWake) {
+            while (mixCoordinator==mix && !Thread.currentThread().isInterrupted()) {
+                long remaining=500_000_000L-(System.nanoTime()-start);
+                if (remaining<=0) return;
+                waitForMixer((remaining+999_999)/1_000_000);
+            }
+        }
+    }
+
     private void runMixWorker() {
         float openedRate = 0f;
         SoundfieldMixCoordinator openedMix = null;
@@ -286,14 +298,22 @@ public final class SoundfieldEngine {
                 openedRate = 0f;
                 primed = false;
                 clearRayDebug();
-                waitForMixer(1000L);
+                // An input can arrive during teardown, before we start waiting.
+                synchronized (mixWake) {
+                    if (mixCoordinator == mix && (mix == null || mix.activeCount() == 0))
+                        waitForMixer(1000L);
+                }
                 continue;
             }
             if (!pipeline.isSessionOpen() || openedRate != mix.outputRate() || openedMix != mix) {
+                boolean active = openedMix == mix ?
+                        mix.restoreOutput(SoundfieldPipeline::chooseOutputRate) :
+                        mix.prepareOutput(SoundfieldPipeline::chooseOutputRate);
+                if (!active || mixCoordinator != mix) continue;
                 pipeline.begin(mix.outputRate(), 2);
                 if (!pipeline.isSessionOpen()) {
                     sessionOpen = false;
-                    waitForMixer(500L);
+                    waitForDevice(mix);
                     continue;
                 }
                 if (mixCoordinator != mix || mix.activeCount() == 0) {
@@ -323,11 +343,16 @@ public final class SoundfieldEngine {
                     buses = List.of(new SoundfieldRenderer.PcmBus(new byte[MIX_BLOCK_FRAMES * 4], Set.of()));
                 }
                 pipeline.processBuses(buses, MIX_BLOCK_FRAMES, listener);
+                if (!pipeline.isSessionOpen()) {
+                    sessionOpen = false;
+                    waitForDevice(mix);
+                    continue;
+                }
             } catch (Throwable t) {
                 LOGGER.error("[SoundfieldEngine] output failed; retrying", t);
                 pipeline.end();
                 sessionOpen = false;
-                waitForMixer(500L);
+                waitForDevice(mix);
             }
             waitForMixer(1L);
         }

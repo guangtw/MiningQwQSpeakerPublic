@@ -39,8 +39,8 @@ public final class SoundfieldMixCoordinator {
         final Handle handle;
         final float[] left;
         final float[] right;
-        final float[][] filter;
-        final double step;
+        float[][] filter;
+        double step;
         long first;
         long next;
         double cursor;
@@ -59,18 +59,23 @@ public final class SoundfieldMixCoordinator {
 
         Bus(Handle handle, float outputRate, int capacity) {
             this.handle = handle;
-            this.step = handle.sourceRate / outputRate;
+            configure(outputRate);
             int sourceCapacity = Math.max(16, (int) Math.ceil(capacity * step));
             this.left = new float[sourceCapacity];
             this.right = new float[sourceCapacity];
+        }
+
+        void configure(float outputRate) {
+            this.step = handle.sourceRate / outputRate;
             this.filter = Math.abs(step - 1.0) < 1e-6 ? null : filterTable(handle.sourceRate, outputRate);
             this.fadeInRemaining = Math.max(1, Math.round(outputRate * FADE_SECONDS));
         }
     }
 
-    private final float outputRate;
-    private final int capacity;
-    private final int fadeFrames;
+    private volatile float outputRate;
+    private int capacity;
+    private int fadeFrames;
+    private boolean rendered;
     private final Map<Long, Bus> buses = new LinkedHashMap<>();
     private final Map<BlockPos, Long> owners = new HashMap<>();
     private long nextId;
@@ -82,6 +87,45 @@ public final class SoundfieldMixCoordinator {
         this.outputRate = outputRate;
         this.capacity = capacityFrames;
         this.fadeFrames = Math.max(1, Math.round(outputRate * FADE_SECONDS));
+    }
+
+    interface RateProbe { float choose(float preferred); }
+
+    /** Output worker only. JavaSound may block in a native provider. Never hold
+     * the input lock during the probe. Queues store source frames, so fallback
+     * before the first render changes the resampler, not submitted samples. */
+    boolean prepareOutput(RateProbe probe) {
+        return configureDevice(probe, false);
+    }
+
+    /** Called by the same worker after the previous device has detached. */
+    boolean restoreOutput(RateProbe probe) {
+        return configureDevice(probe, true);
+    }
+
+    private boolean configureDevice(RateProbe probe, boolean restoring) {
+        float rate = probe.choose(outputRate);
+        synchronized (this) {
+            if (buses.isEmpty()) return false;
+            if (rate == outputRate && !restoring) return true;
+            if (!Float.isFinite(rate) || rate <= 0) throw new IllegalArgumentException("Invalid device rate");
+            if (rendered && !restoring) throw new IllegalStateException("Cannot retime a running mix");
+            capacity = Math.max(16, Math.round(capacity * (rate / outputRate)));
+            fadeFrames = Math.max(1, Math.round(rate * FADE_SECONDS));
+            for (Bus bus : buses.values()) {
+                if (rate != outputRate) bus.configure(rate);
+                if (restoring) {
+                    // Source cursors stay in their own sample rates. Do not
+                    // interpolate a new device from an old speaker's tail.
+                    bus.hold = Math.round(bus.hold * (rate / outputRate));
+                    bus.lastL = bus.lastR = bus.recoveryL = bus.recoveryR = 0f;
+                    bus.fadeOutRemaining = 0;
+                    bus.fadeInRemaining = fadeFrames;
+                }
+            }
+            outputRate = rate;
+            return true;
+        }
     }
 
     public synchronized Handle open(BlockPos owner, float sourceRate) {
@@ -196,6 +240,7 @@ public final class SoundfieldMixCoordinator {
 
     public synchronized List<SoundfieldRenderer.PcmBus> render(int frames) {
         if (frames <= 0) return List.of();
+        rendered = true;
         List<SoundfieldRenderer.PcmBus> result = new ArrayList<>(buses.size());
         for (Bus bus : buses.values()) {
             if (bus.paused || bus.voices.isEmpty()) continue;

@@ -142,6 +142,7 @@ public final class SoundfieldPipeline {
             modeTag = "off";
             doomed = line;
             line = null;
+            queuedMs = 0;
         }
         if (doomed != null) {
             Thread.ofPlatform().daemon().name("SoundfieldClose").start(() -> {
@@ -160,6 +161,15 @@ public final class SoundfieldPipeline {
 
     private void closeLater(SourceDataLine device) {
         Thread.ofPlatform().daemon().name("SoundfieldClose").start(() -> closeLine(device));
+    }
+
+    // Called while holding the write monitor. A stale writer never detaches
+    // another device. The output worker will re-probe the default mixer.
+    private void outputLost(SourceDataLine failed) {
+        if (!sessionOpen.get() || line!=failed) return;
+        underruns++;
+        droppedChunks++;
+        detach();
     }
 
     public synchronized void flushPlayback() {
@@ -197,7 +207,7 @@ public final class SoundfieldPipeline {
         }
         SourceDataLine out = line;
         if (out == null || !out.isOpen()) {
-            underruns++;
+            outputLost(out);
             return;
         }
         // Device buffer is 200 ms for stability, but do not render 200 ms ahead of producers.
@@ -207,7 +217,7 @@ public final class SoundfieldPipeline {
         try {
             while (sessionOpen.get() && line == out && out.isOpen()
                     && out.getBufferSize() - out.available() > targetQueuedBytes) {
-                if (System.nanoTime() - waitStart >= STALL_NS) { droppedChunks++; return; }
+                if (System.nanoTime() - waitStart >= STALL_NS) { outputLost(out); return; }
                 Thread.sleep(1L);
             }
         } catch (InterruptedException interrupted) {
@@ -242,11 +252,13 @@ public final class SoundfieldPipeline {
                 int written = 0;
                 long lastProgress = System.nanoTime();
                 while (written < bytes) {
-                    if (!sessionOpen.get() || line != out || !out.isOpen()) return;
+                    if (!sessionOpen.get() || line != out) return;
+                    if (!out.isOpen()) { outputLost(out); return; }
                     int w = out.write(writeScratch, written, bytes - written);
-                    if (w < 0 || (w == 0 && System.nanoTime() - lastProgress >= STALL_NS)) {
-                        underruns++;
-                        droppedChunks++;
+                    if (!sessionOpen.get() || line != out) return;
+                    if (w < 0 || w > bytes-written || (w & 3)!=0 ||
+                            (w == 0 && System.nanoTime() - lastProgress >= STALL_NS)) {
+                        outputLost(out);
                         return;
                     }
                     if (w == 0) {
@@ -263,18 +275,23 @@ public final class SoundfieldPipeline {
                     written += w;
                 }
             } catch (Throwable t) {
-                underruns++;
-                droppedChunks++;
-                LOGGER.error("[SoundfieldPipeline] write: " + t.getMessage());
-                break;
+                outputLost(out);
+                LOGGER.warn("[SoundfieldPipeline] Output disconnected ({})",t.getClass().getSimpleName());
+                return;
             }
             offset += chunk;
         }
         // Sample only on the output worker, never block the render thread on a closing device.
+        int queued;
         try {
-            queuedMs = Math.max(0, Math.round((out.getBufferSize() - out.available()) * 250f / sampleRate));
-        } catch (RuntimeException ignored) { queuedMs = 0; }
-        clock.advance(n);
+            queued = Math.max(0, Math.round((out.getBufferSize() - out.available()) * 250f / sampleRate));
+        } catch (RuntimeException ignored) { queued = 0; }
+        synchronized (lifecycle) {
+            if (line==out && sessionOpen.get()) {
+                queuedMs=queued;
+                clock.advance(n);
+            }
+        }
     }
 
     public String debugLine() {

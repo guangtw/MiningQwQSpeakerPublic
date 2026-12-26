@@ -5,12 +5,87 @@ import net.minecraft.util.math.BlockPos;
 import org.junit.Test;
 
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.*;
 
 public class SoundfieldMixCoordinatorTest {
     private static final BlockPos A = new BlockPos(1, 2, 3);
     private static final BlockPos B = new BlockPos(20, 2, 3);
+
+    @Test public void selectingFallbackAfterQueuedFilmVoiceAndMusicIsSampleExact() {
+        for (int rate : new int[]{44100,48000}) {
+            int preferred=rate==44100 ? 48000 : 44100;
+            var pending=new SoundfieldMixCoordinator(preferred,preferred/4);
+            var reference=new SoundfieldMixCoordinator(rate,rate/4);
+            for (var mix : new SoundfieldMixCoordinator[]{pending,reference}) {
+                var music=mix.open(A,44100);
+                var film=mix.openScreening(A);
+                var voice=mix.openMicrophone(A);
+                var other=mix.open(B,32000);
+                byte[] tone=new byte[4096*4];
+                for (int i=0;i<4096;i++) write(tone,i,(short)(9100*Math.sin(.06*i)));
+                mix.submit(music,tone,4096,Set.of(A));
+                mix.submit(film,tone,4096,Set.of(A));
+                mix.submit(voice,constant(4096,(short)1300),4096,Set.of(A));
+                mix.submit(other,tone,4096,Set.of(B));
+            }
+            assertTrue(pending.prepareOutput(value->rate));
+            for (int n=0;n<8;n++) {
+                var actual=pending.render(512);
+                var expected=reference.render(512);
+                assertEquals(2,actual.size());
+                for (int i=0;i<2;i++) assertArrayEquals(expected.get(i).pcm,actual.get(i).pcm);
+            }
+            assertThrows(IllegalStateException.class,()->pending.prepareOutput(value->preferred));
+        }
+    }
+
+    @Test(timeout=6000) public void disconnectAndInputNeverWaitForTheDeviceProbe() throws Exception {
+        var mix=new SoundfieldMixCoordinator(48000,12000);
+        var film=mix.openScreening(A);
+        var started=new CountDownLatch(1);
+        var finish=new CountDownLatch(1);
+        var selection=new FutureTask<>(()->mix.prepareOutput(rate->{
+            assertFalse(Thread.holdsLock(mix));
+            started.countDown();
+            try { assertTrue(finish.await(3,TimeUnit.SECONDS)); }
+            catch (InterruptedException e) { throw new AssertionError(e); }
+            return 44100;
+        }));
+        Thread.ofPlatform().daemon().start(selection);
+        try {
+            assertTrue(started.await(2,TimeUnit.SECONDS));
+            mix.submit(film,constant(960,(short)5400),960,Set.of(A));
+            assertEquals(20,mix.pendingMs(film));
+            mix.close(film);
+            assertEquals(-1,mix.pendingMs(film));
+        } finally { finish.countDown(); }
+        assertFalse(selection.get(2,TimeUnit.SECONDS));
+        assertEquals(48000,mix.outputRate(),0);
+    }
+
+    @Test public void replacingDeviceKeepsSourceTimeAndFadesInWithoutReplayingOldAudio() {
+        var mix=new SoundfieldMixCoordinator(48000,12000);
+        var film=mix.openScreening(A);
+        mix.submit(film,constant(2400,(short)8000),2400,Set.of(A));
+        mix.submit(film,constant(4800,(short)-6400),4800,Set.of(A));
+        assertEquals(8000,sample(mix.render(2400).getFirst().pcm,2300),1);
+        assertEquals(100,mix.pendingMs(film));
+        assertTrue(mix.restoreOutput(previous->44100));
+        assertEquals(100,mix.pendingMs(film));
+        var resumed=mix.render(2205).getFirst().pcm;
+        assertEquals(0,sample(resumed,0));
+        assertEquals(-6400,sample(resumed,512),1);
+        assertEquals(50,mix.pendingMs(film));
+        assertTrue(mix.restoreOutput(previous->previous));
+        resumed=mix.render(512).getFirst().pcm;
+        assertEquals(0,sample(resumed,0));
+        assertEquals(-6400,sample(resumed,500),1);
+        assertEquals(38,mix.pendingMs(film));
+    }
 
     @Test public void filmPreservesStereoAndLeavesTheMusicCursorAndOtherDeskAlive() {
         var mix = new SoundfieldMixCoordinator(48000, 16384);
