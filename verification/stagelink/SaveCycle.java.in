@@ -1,0 +1,129 @@
+package qa.stagelink;
+
+import com.example.block.LightCue;
+import com.example.block.MusicConsoleBlockEntity;
+import com.example.block.ShowTimeline.*;
+import com.example.block.SpeakerBlockEntity;
+import com.example.block.StageLampEntity;
+import com.example.data.WorldMusicLibraryService;
+import com.example.data.WorldSong;
+import com.example.network.StageRigPacket.Lamp;
+import com.example.screen.ScreenDisplayMode;
+import com.example.util.SaveSafety;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import java.util.List;
+
+/** One client process per pass. Every edit and every world assertion runs on the integrated server. */
+public final class SaveCycle implements ClientModInitializer {
+    static final BlockPos DESK=new BlockPos(2,64,0), CABINET=new BlockPos(2,64,4), LAMP=new BlockPos(0,65,4);
+    static final String PAGE="https://stage.example/set";
+    static final String SECRET="https://stage.example/track?signature=mq-obsolete-test-link";
+    static final WorldSong A=new WorldSong("mq_a","序曲 01","原声测试","合成","https://stage.example/a.wav",48000,"");
+    static final WorldSong B=new WorldSong("mq_b","终曲 02","原声测试","合成","https://stage.example/b.wav",64000,"");
+    static final LightCue BEAM=LightCue.DEFAULT.edit(LightCue.Edit.COLOR,0x32a6c1)
+            .edit(LightCue.Edit.GROUP,2).edit(LightCue.Edit.STEP,7);
+    static final Program SHOW=new Program(30000,true,List.of(new Cue(0,Lane.SONG,A.id()),
+            new Cue(200,Lane.LIGHT,"2"),new Cue(500,Lane.FILM,"play"),
+            new Cue(1000,Lane.MIX,"75,60,40,25"),new Cue(17000,Lane.FILM,"hold")));
+    final int pass=Integer.getInteger("probe.pass",-1);
+    int age;
+    volatile boolean finished;
+
+    public void onInitializeClient() {
+        ClientTickEvents.END_CLIENT_TICK.register(c->{
+            if (finished) { c.scheduleStop(); return; }
+            var s=c.getServer();
+            if (s==null || c.player==null) return;
+            int tick=++age;
+            if (tick==10 && pass==0) s.execute(()->{
+                for (String line:new String[]{"gamemode creative @a","tp @a 2 68 2"})
+                    s.getCommandManager().executeWithPrefix(s.getCommandSource(),line);
+            });
+            if (tick==52 && pass==0) s.execute(()->{
+                for (String line:new String[]{"fill -4 63 -5 8 63 8 stone","fill -4 64 -5 8 75 8 air",
+                        "setblock 2 64 0 miningqwq:music_console","setblock 2 64 4 miningqwq:surround_speaker",
+                        "setblock 0 64 4 miningqwq:scaffold","setblock 0 65 4 miningqwq:stage_lamp"})
+                    s.getCommandManager().executeWithPrefix(s.getCommandSource(),line);
+            });
+            if (tick==88) s.execute(()->{
+                try {
+                    var world=s.getOverworld();
+                    require(SaveSafety.isDirtyWriteAllowed(world),"dirty window did not reopen");
+                    verify(world);
+                    // Request a non-flushing save and observe the mixin's effective argument in the log.
+                    require(s.saveAll(true,false,true),"saveAll failed");
+                    require(!SaveSafety.isInWorldSaveWindow() && SaveSafety.isDirtyWriteAllowed(world),"save window still open");
+                    System.out.println("[SL-SAVE] checked pass="+pass);
+                } catch (Throwable error) {
+                    System.out.println("[SL-SAVE] failed pass="+pass+" "+error.getClass().getSimpleName());
+                    error.printStackTrace();
+                } finally {
+                    finished=true;
+                }
+            });
+        });
+    }
+
+    void verify(ServerWorld world) {
+        var console=(MusicConsoleBlockEntity)world.getBlockEntity(DESK);
+        var speaker=(SpeakerBlockEntity)world.getBlockEntity(CABINET);
+        var light=(StageLampEntity)world.getBlockEntity(LAMP);
+        require(console!=null && speaker!=null && light!=null,"missing devices");
+        var catalog=WorldMusicLibraryService.get(world);
+        var showLamp=new Lamp(LAMP,true,Direction.NORTH,BEAM,23);
+        if (pass==0) {
+            for (var song:List.of(A,B,new WorldSong("mq_old","旧条目","测试","",SECRET,8000,""))) {
+                require(catalog.upsertCatalogSong(song),"catalog seed");
+                require(catalog.addToLibrary(song.id()),"library seed");
+            }
+            catalog.setFavorite(B.id(),true);
+            // Do not play, fetch artwork or resolve a URL. Preserve two occurrences of the first song.
+            console.appendCatalogSongs(List.of(A,B,A));
+            console.setMasterVolume(63);
+            console.timeline().replace(SHOW);
+            require(console.scenes().store(2,ScreenDisplayMode.CONCERT,true,PAGE,SECRET,63,List.of(showLamp)),"look seed");
+            console.renameConsole("试音台 · 甲");
+            speaker.setConsolePos(DESK);
+            speaker.setVolume(72);
+            speaker.setRange(24);
+            speaker.setDelay(37);
+            light.apply(BEAM,DESK.asLong());
+        }
+        boolean revised=pass==2;
+        require(A.equals(catalog.getSong(A.id())) && B.equals(catalog.getSong(B.id()))
+                && catalog.isInLibrary(A.id()) && catalog.isFavorite(B.id()),"catalog fields");
+        var retained=catalog.getSong("mq_old");
+        require(retained!=null && retained.name().equals("旧条目"),"legacy catalog item lost");
+        require(console.getPlayQueue().equals(List.of(A.id(),B.id(),A.id())),"queue order");
+        var entries=console.getPlaybackQueueEntries();
+        require(entries.size()==3 && entries.stream().map(e->e.entryId()).distinct().count()==3,"queue identities");
+        require(console.getConsoleDisplayName().equals(revised?"试音台 · 乙":"试音台 · 甲"),"display name");
+        require(console.getMasterVolume()==(revised?54:63),"master");
+        require(console.timeline().program().equals(revised?SHOW.resize(36000):SHOW),"four tracks");
+        var look=console.scenes().recall(2);
+        require(look!=null && look.lyrics() && look.display()==ScreenDisplayMode.CONCERT
+                && look.volume()==63 && look.page().equals(PAGE) && showLamp.equals(look.fixtures().get(LAMP)),"look");
+        boolean legacy=pass==0 && Boolean.getBoolean("probe.legacy");
+        require(retained.playUrl().equals(legacy?SECRET:"") && look.audio().equals(legacy?SECRET:""),"private source migration");
+        require(DESK.equals(speaker.getConsolePos()) && speaker.getVolume()==72
+                && speaker.getRange()==24 && speaker.getDelay()==(revised?61:37),"speaker settings");
+        require(BEAM.equals(light.cue()),"lamp program");
+        require(!console.isPlaying(),"unexpected autoplay");
+        System.out.println("[SL-SAVE] queue="+entries.get(0).entryId()+","+entries.get(1).entryId()+","+entries.get(2).entryId());
+        if (pass==1) {
+            console.setMasterVolume(54);
+            console.timeline().replace(SHOW.resize(36000));
+            console.renameConsole("试音台 · 乙");
+            speaker.setDelay(61);
+        }
+    }
+
+    static void require(boolean ok,String failure) {
+        if (!ok) throw new AssertionError(failure);
+    }
+}
