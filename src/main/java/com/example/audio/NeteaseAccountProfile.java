@@ -3,12 +3,12 @@ package com.example.audio;
 import com.example.util.MediaDiagnostics;
 import com.example.MiningQwQMod;
 import com.example.audio.netease.EmbeddedNeteaseClient;
+import com.example.audio.netease.NeteaseAccountGuard;
 import com.google.gson.JsonObject;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 官方直连账号展示缓存（昵称 / VIP），不落 Cookie。
@@ -20,8 +20,10 @@ public final class NeteaseAccountProfile {
         return t;
     });
 
-    private static final AtomicReference<Snapshot> SNAPSHOT = new AtomicReference<>(Snapshot.empty());
-    private static volatile long lastFetchAtMs;
+    private static final Snapshot EMPTY = Snapshot.empty();
+    private static Snapshot snapshot = EMPTY;
+    private static long lastFetchAtMs, account;
+    private static Object pending;
 
     private NeteaseAccountProfile() {
     }
@@ -43,41 +45,53 @@ public final class NeteaseAccountProfile {
         }
     }
 
-    public static Snapshot get() {
-        return SNAPSHOT.get();
+    public static synchronized Snapshot get() {
+        if (account != NeteaseAccountGuard.generation()) clear();
+        return snapshot;
     }
 
-    public static void clear() {
-        SNAPSHOT.set(Snapshot.empty());
+    public static synchronized void clear() {
+        account = NeteaseAccountGuard.generation();
+        pending = null;
+        snapshot = EMPTY;
+        lastFetchAtMs = 0;
+    }
+
+    static synchronized Object begin(long generation, long now, boolean force) {
+        if (generation != NeteaseAccountGuard.generation()) return null;
+        if (account != generation) clear();
+        if (pending != null || (!force && now - lastFetchAtMs < 60_000L && snapshot.hasUser())) return null;
+        lastFetchAtMs = now;
+        return pending = new Object();
+    }
+
+    static synchronized void complete(Object ticket, Snapshot value) {
+        if (ticket == null || ticket != pending) return;
+        pending = null;
+        if (account != NeteaseAccountGuard.generation()) clear();
+        else if (value != null) snapshot = value;
     }
 
     public static void refreshAsyncIfNeeded(boolean force) {
+        long generation = NeteaseAccountGuard.generation();
         NeteaseAudioSourceConfig cfg = NeteaseAudioSourceConfig.get();
         if (!cfg.isAccountBridge() || !cfg.hasCookie()) {
             clear();
             return;
         }
-        long now = System.currentTimeMillis();
-        if (!force && now - lastFetchAtMs < 60_000L && SNAPSHOT.get().hasUser()) {
-            return;
-        }
-        lastFetchAtMs = now;
         String cookie = cfg.getCookie();
+        Object ticket = begin(generation, System.currentTimeMillis(), force);
+        if (ticket == null) return;
         CompletableFuture.supplyAsync(() -> {
+            if (!NeteaseAudioSourceConfig.matchesAccount(generation,cookie)) return null;
             try {
-                return EmbeddedNeteaseClient.fetchAccountProfile(cookie);
+                JsonObject json = EmbeddedNeteaseClient.fetchAccountProfile(cookie);
+                return json != null ? parse(json) : null;
             } catch (Exception e) {
                 MiningQwQMod.LOGGER.debug("[NeteaseAccount] profile fetch failed: {}", MediaDiagnostics.failure(e));
                 return null;
             }
-        }, EXEC).thenAccept(json -> {
-            if (json == null) {
-                return;
-            }
-            Snapshot s = parse(json);
-            SNAPSHOT.set(s);
-            MiningQwQMod.LOGGER.debug("[NeteaseAccount] Profile refreshed");
-        });
+        }, EXEC).whenComplete((value,error) -> complete(ticket,value));
     }
 
     private static Snapshot parse(JsonObject root) {
