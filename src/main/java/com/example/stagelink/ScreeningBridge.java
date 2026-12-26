@@ -40,13 +40,16 @@ final class ScreeningBridge implements AutoCloseable {
     // Local monotonic observation. A compositor callback is distinct from a connected
     // transport or a CEF texture, either of which can still contain a blank page.
     volatile long firstVideoFrameNs;
-    private volatile boolean repaintRequested;
+    private final ScreeningPaint paints=new ScreeningPaint();
     private boolean viewerConfigured;
-    private boolean liveFrameSeen;
     volatile long viewPaintNs;
     long worldFrameNs;
-    private final java.util.function.Consumer<org.cef.browser.CefPaintEvent> firstPaint=event->{
-        if (!event.getPopup() && viewPaintNs==0) viewPaintNs=System.nanoTime();
+    private final java.util.function.Consumer<org.cef.browser.CefPaintEvent> firstPaint=
+            event->paints.painted(event.getPopup(),System.nanoTime());
+    private final java.util.function.LongConsumer handoff=paint->{
+        viewPaintNs=paint;
+        de.keksuccino.rinku.RinkuRenderCoordinator.pumpOnRenderThread();
+        worldFrameNs=System.nanoTime();
     };
     final ScreeningPump startup = new ScreeningPump();
     volatile String phase = "加载放映组件";
@@ -86,7 +89,10 @@ final class ScreeningBridge implements AutoCloseable {
             browser = Rinku.createBrowser(page().toString(),false,width,width*9/16);
             browser.useBrowserControls(false);
             if (probe) browser.setWindowlessFrameRate(5);
-            else startPresentation();
+            else {
+                if (quality>0) browser.addOnPaintListener(firstPaint);
+                startPresentation();
+            }
         } catch (RuntimeException | LinkageError failure) {
             close();
             throw new IOException("无法启动放映组件");
@@ -118,29 +124,19 @@ final class ScreeningBridge implements AutoCloseable {
     // WebRTC can submit a decoded video frame while CEF still has a clean, black
     // off-screen surface. Invalidate once per newly playing track, on the client thread.
     void presentVideo() {
-        if (!repaintRequested || browser==null || closed) return;
-        repaintRequested=false;
-        browser.removeOnPaintListener(firstPaint);
+        if (browser==null || closed || !paints.requestRepaint()) return;
         viewPaintNs=worldFrameNs=0;
-        liveFrameSeen=false;
-        browser.addOnPaintListener(firstPaint);
         browser.invalidate(org.cef.browser.CefPaintElementType.PET_VIEW);
     }
 
     // An OSR paint may still be in Rinku's render-thread mailbox. Show the
     // live texture for that handoff before copying anything to GPU history.
     boolean canCaptureHistory() {
-        if (liveFrameSeen) return true;
-        if (viewPaintNs!=0 && browser!=null) {
-            browser.removeOnPaintListener(firstPaint);
-            // Rinku normally drains its mailbox at runTick HEAD. The first
-            // paint can arrive during the ticks preceding this world render.
-            // Drain once at handoff, before any tile can choose a texture.
-            de.keksuccino.rinku.RinkuRenderCoordinator.pumpOnRenderThread();
-            worldFrameNs=System.nanoTime();
-            liveFrameSeen=true;
-        }
-        return false;
+        if (browser==null || closed) return false;
+        // The notification can also land after the last tick but before
+        // world extraction. Drain the mailbox once, before any tile draws.
+        presentVideo();
+        return paints.historyReady(handoff);
     }
 
     URI page() { return URI.create("http://"+authority+base); }
@@ -191,8 +187,9 @@ final class ScreeningBridge implements AutoCloseable {
             }
             if (get && route.startsWith("phase-")) {
                 if (!host && !probe && quality>0 && route.equals("phase-frame")) {
-                    if (firstVideoFrameNs==0) firstVideoFrameNs=System.nanoTime();
-                    repaintRequested=true;
+                    long now=System.nanoTime();
+                    if (firstVideoFrameNs==0) firstVideoFrameNs=now;
+                    paints.submitted(now);
                 }
                 phase = switch (route) {
                     case "phase-offer" -> "正在协商音画格式";
