@@ -23,6 +23,8 @@
 
 ## 云端测试开发版
 
+[开发状态](.agent/STATE.md) · [路线图](docs/roadmap.md) · [维护与回归](docs/maintenance.md) · [Linux 双客户端验证](verification/stagelink/linux.md)
+
 在仓库根目录执行对应版本的命令。Linux 环境需要 Git、Python 3.10 以上（命令名 `python`）及对应的 JDK。将 `JAVA21_HOME` 和 `JAVA25_HOME` 分别设为 JDK 安装目录并导出。仅测 1.21.x 时只需 JDK 21。首次构建需要联网下载 Gradle、游戏和模组依赖。
 
 ```sh

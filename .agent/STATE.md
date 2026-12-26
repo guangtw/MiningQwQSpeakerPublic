@@ -1,5 +1,14 @@
 # 公开版项目状态
 
+## 当前交接进度
+
+工作分支为 `codex/stagelink-first-frame`，基于 `codex/stagelink-cloud-test` 的 `01f8b91`。仅维护公开版。查阅[回归与路线图](../docs/roadmap.md)、[模块和线程](../docs/maintenance.md)、[Linux 验证](../verification/stagelink/linux.md)和[发行审计](../docs/public-release-audit.md)。
+
+- `01f8b91` 恢复三版 449、448、465 项完整模组测试。1.21.1 转播加时间轴的黑屏在 Linux 双客户端复现，最早的原定截图在 11025 ms，巨幕六色带到 14605 ms 才测全。不能用网页打开、纹理编号或伴音代替画面。
+- `f064ae4` 在隔离游戏存档上分别通过 513、512、529 项测试，合计 1554 项，零失败、零跳过。独立声学与材质工程 181 和 90 项有覆盖重叠。与[托管 CI](https://github.com/guangtw/MiningQwQSpeakerPublic/actions/runs/51953434019) 的三份开发包逐字节相同。托管环境使用合成 Anvil 格式样本。
+- 已分别处理开播前音画泄漏、迟到观众关键帧、CEF 离屏绘制、帧内纹理交接、历史缓冲、伴音拉流与反复追时。原始截图和色带断言保留。1.21.1 出现过开场正常但省流恢复全黑，26.3 出现过解码后整轮没有新世界帧，仍需区分每个阶段的剩余延迟。
+- 独立复现了 JCEF 初始化阶段立即取消的原生崩溃。修复后三版各完成 24 次取消并正常退出。已验证缓存损坏恢复、第三人接力、小屏时间轴编辑及同刻连续命令。以上使用真实 Fabric 客户端、虚拟显示和软件渲染，音频为合成信号。真实显卡、实体声卡与话筒外放、公网 NAT 和云服务仍待验证。
+
 ## StageLink 开发候选
 
 三版同步支持[共听、同屏](../docs/stagelink.md)、[四路现场扩声](../docs/microphones.md)和[演出时间轴](../docs/show.md)。新增硬件与 FIELD 音箱共用建模、距离分级和渲染缓存。限额中转默认关闭，可选服务见[服主设置](../docs/self-hosting.md)。使用同一批服务端和客户端。验收及局限见[实机记录](../verification/stagelink/README.md)。本轮未对外发布。
