@@ -16,6 +16,14 @@ import wall
 
 
 class LaunchTest(unittest.TestCase):
+    def test_audio_setup_times_keep_the_signed_offset_but_no_device_name(self):
+        line='[FILM-AUDIO-SETUP] 1,-27,9,310,1,342'
+        data=concert.audio_setup_samples(line+'\r\n'+line+'\n'+line+',1\n'+line.replace(',1,342',',speakers,342'))
+        self.assertEqual(len(data),2)
+        self.assertEqual(data[0]['audioAnswerMs'],-27)
+        self.assertEqual(data[0]['contextCreateMs'],310)
+        self.assertEqual(data[0]['silentOutput'],1)
+
     def test_receiver_observations_are_bounded_numeric_samples_only(self):
         raw = '[FILM-RTP] 2,30,84,91,101,-1,3,130,132,2,1,0,9,1,1,0'
         samples = concert.receiver_samples('test '+raw+'\r\n'+raw+',123\n'+raw+'x\n'+raw[:-2])

@@ -33,6 +33,12 @@ def receiver_samples(lines):
             re.finditer(r'\[FILM-RTP\] ([1-9][0-9]?(?:,-?[0-9]{1,6}){15})\r?$',lines,re.MULTILINE)]
 
 
+def audio_setup_samples(lines):
+    keys=('generation','audioAnswerMs','contextStartMs','contextCreateMs','silentOutput','longestTaskMs')
+    return [dict(zip(keys,map(int,m.group(1).split(',')))) for m in
+            re.finditer(r'\[FILM-AUDIO-SETUP\] ([1-9][0-9]?(?:,-?[0-9]{1,6}){3},(?:-1|0|1),-?[0-9]{1,6})\r?$',lines,re.MULTILINE)]
+
+
 def build_mod(tmp, version, cp, jdk, roles='ab', *, console=False, bank=False, account=False, clock=False, stall=False):
     source = (HERE/'Concert.java.in').read_text('utf8')
     modern = version == '26.3'
@@ -513,6 +519,7 @@ def concert(tmp, args):
             report['paintOnly']=args.observe_paint
             if args.sample_pixels:
                 report['videoReceiver']=receiver_samples(lines)
+                report['audioSetup']=audio_setup_samples(lines)
                 checkpoints=['probeReady','firstSample','decodedBands','paintBands']
                 checkpoints+=['liveBands','wallBands']
                 if v!='26.3':

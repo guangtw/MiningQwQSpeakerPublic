@@ -51,9 +51,12 @@
                     e.sendResponseHeaders(403,-1);
                     return;
                 }
-                var data=new String(e.getRequestBody().readNBytes(192),java.nio.charset.StandardCharsets.US_ASCII);
-                if (data.matches("[1-9][0-9]?(,-?[0-9]{1,6}){15}"))
-                    System.out.println("[FILM-RTP] "+data);
+                var data=new String(e.getRequestBody().readNBytes(224),java.nio.charset.StandardCharsets.US_ASCII);
+                if (data.matches("[1-9][0-9]?(,-?[0-9]{1,6}){15}/[1-9][0-9]?(,-?[0-9]{1,6}){5}")) {
+                    int split=data.indexOf('/');
+                    System.out.println("[FILM-RTP] "+data.substring(0,split));
+                    System.out.println("[FILM-AUDIO-SETUP] "+data.substring(split+1));
+                }
                 e.sendResponseHeaders(204,-1);
             }
         });
@@ -103,11 +106,29 @@
                     // Retain only relative durations and counts. Never export
                     // the description, tracks, RTP identifiers or candidates.
                     let generation=0;
+                    let audioAt, contextAt, contextMs, silent, longest=0;
+                    if (window.AudioContext) window.AudioContext=new Proxy(window.AudioContext,{
+                        construct(Target,args,Receiver) {
+                            const before=performance.now();
+                            const ctx=Reflect.construct(Target,args,Receiver);
+                            contextAt=before;
+                            contextMs=performance.now()-before;
+                            silent=ctx.sinkId?.type==='none'?1:0;
+                            return ctx;
+                        }
+                    });
+                    if (globalThis.PerformanceObserver?.supportedEntryTypes?.includes('longtask')) {
+                        new PerformanceObserver(entries=>{
+                            for (const e of entries.getEntries()) longest=Math.max(longest,e.duration);
+                        }).observe({type:'longtask'});
+                    }
                     const proto=RTCPeerConnection.prototype;
                     const apply=proto.setRemoteDescription;
                     proto.setRemoteDescription=function(...args) {
-                        if (!this.getReceivers().some(r=>r.track.kind==='video'))
+                        if (!this.getReceivers().some(r=>r.track.kind==='video')) {
+                            if (this.getReceivers().some(r=>r.track.kind==='audio')) audioAt=performance.now();
                             return apply.apply(this,args);
+                        }
                         const index=++generation, start=performance.now();
                         const elapsed=()=>Math.round(performance.now()-start);
                         let trackAt,ice,dtls,unmute;
@@ -132,7 +153,9 @@
                                         record.framesReceived,record.framesDecoded,record.framesDropped,
                                         record.jitterBufferDelay*1000,record.jitterBufferEmittedCount,
                                         record.pliCount,record.nackCount];
-                                    const body=values.map(n=>Number.isFinite(n)?Math.round(n):-1).join(',');
+                                    const numbers=a=>a.map(n=>Number.isFinite(n)?Math.round(n):-1).join(',');
+                                    const audio=[index,audioAt-start,contextAt-start,contextMs,silent,longest];
+                                    const body=numbers(values)+'/'+numbers(audio);
                                     return fetch('qa-rtp',{method:'POST',body,headers:{'X-StageLink':'1'}});
                                 }).catch(()=>{});
                             });
