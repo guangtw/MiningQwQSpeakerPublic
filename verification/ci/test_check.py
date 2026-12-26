@@ -19,6 +19,22 @@ import terrain
 
 
 class VerificationTest(unittest.TestCase):
+    def test_independent_acoustic_sets_must_match_even_with_the_same_case_count(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            case = '<testsuite><testcase classname="{}" name="{}"/></testsuite>'
+            def write(name, method):
+                (root/f'TEST-{name}.xml').write_text(case.format(name,method),'utf8')
+            write('com.example.audio.soundfield.dsp.DelayTest','wrap')
+            write('com.example.client.ClientPerformanceModeTest','shared')
+            write('com.example.other.UITest','gui')
+            original = check.acoustic_cases(root)
+            self.assertEqual(len(original),2)
+            check.compare_cases(original,check.acoustic_cases(root))
+            write('com.example.audio.soundfield.dsp.DelayTest','different')
+            with self.assertRaisesRegex(ValueError,'wrap'):
+                check.compare_cases(original,check.acoustic_cases(root))
+
     def test_only_maven_resolution_rate_limits_retry_the_same_invocation_once(self):
         output = ("FAILURE: Build failed with an exception.\n"
                   "> Could not resolve all files for configuration ':compileClasspath'.\n"

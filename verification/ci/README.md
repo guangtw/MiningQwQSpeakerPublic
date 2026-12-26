@@ -28,6 +28,7 @@ python -B verification/ci/check.py --saves-root "$worlds" --out "$root/worlds"
 
 - 默认依次构建 1.21.1、1.21.4、26.3，分别运行完整模组，另跑 1.21.1 的独立声学及材质注册和 26.3 的独立声学。用 `--edition 1.21.4` 可单测一版。只有同时运行三版才检查跨版一致性。
 - 强制重新运行测试任务。解析 Gradle JUnit XML，核对总数、重复项、失败、错误、跳过以及关键回归用例。独立测试与整包覆盖有重叠，单列。检查成品包的标识、Minecraft 与 Java 依赖、Rinku 和放映页是否与源码一致。请用干净检出，避免多份历史包造成歧义。
+- 两个独立工程共用[生产源码清单](../acoustics.sources)和[测试范围](../acoustics.tests)。检查三版整包中声场与性能模式的类名和测试方法名，再与各自独立套件逐项比较。`acousticCaseSha256` 记录排序后的测试标识摘要。1.21.1 通过 Knot 运行的材质注册单独列出。
 - [声学对比](../listening/README.md)检查历史指纹、四组 PCM 和射线统计，保留未经增益归一化的 WAV。成功后输出 `verified.json` 与 `listening/metrics.json`。共享运行器的耗时仅供排查，不能证明实体声卡或大型演出的实时性。
 - [工作流](../../.github/workflows/public-checks.yml)另跑 Python、JavaScript 和本机 Chromium + MediaMTX 验证。网页从本次 JAR 读取，服务器时间和游戏桥接由测试程序模拟。它不登录游戏，不上传世界、日志和制品，不发布版本。
 - 出错时先看触发失败的任务及本地测试报告。外发资料只取脱敏统计，保留失败记录。不要通过降低阈值、更新旧参考值或复用成功截图修补报告。

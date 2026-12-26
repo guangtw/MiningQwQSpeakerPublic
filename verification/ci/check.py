@@ -38,6 +38,23 @@ def verify_xml(folder, minimum, required=()):
     return len(cases)
 
 
+def acoustic_cases(directory):
+    # Compare actual discoveries, including method names. A replacement test can
+    # otherwise conceal a port dropping one class while preserving the count.
+    return {case.get('classname')+'.'+case.get('name')
+            for report in directory.glob('TEST-com.example.*.xml')
+            if 'soundfield.' in report.name or report.name.endswith('.ClientPerformanceModeTest.xml')
+            for case in xml.parse(report).iter('testcase')
+            if case.get('classname').startswith('com.example.audio.soundfield.')
+            or case.get('classname') == 'com.example.client.ClientPerformanceModeTest'}
+
+
+def compare_cases(reference, candidate):
+    if reference != candidate:
+        raise ValueError(f'Acoustic suite mismatch. Missing {sorted(reference-candidate)}, '
+                         f'extra {sorted(candidate-reference)}')
+
+
 def check_jar(directory, edition):
     matching = []
     for candidate in directory.glob('MiningQwQ-*.jar'):
@@ -193,8 +210,13 @@ def build(edition, args, saves):
     if edition=='26.3':
         required.append('com.example.client.render.BrowserPixelUploadTest.fullRowsMatchTheBundledRinkuIncludingOffsetOddWidthAndAlpha')
     tests = verify_xml(output/'test-results/test', MIN_TESTS[edition], required)
+    common = acoustic_cases(output/'test-results/test')
+    if len(common) < 194:
+        raise ValueError('Incomplete common soundfield and performance tests')
     jar = check_jar(output/'libs', edition)
     report = dict(tests=tests, jar=jar.name, jarSha256=sha256(jar.read_bytes()).hexdigest(),
+                  sharedAcousticTests=len(common),
+                  acousticCaseSha256=sha256('\n'.join(sorted(common)).encode('utf8')).hexdigest(),
                   contentsSha256=fingerprints(jar))
     if edition in ACOUSTIC:
         independent = ROOT/'verification/acoustics-1.21.1/build' if edition=='1.21.1' else output
@@ -203,8 +225,7 @@ def build(edition, args, saves):
         separate.mkdir()
         run(edition, [arg for task in tasks for arg in (task,'--rerun')], args, separate)
         counts = {task:verify_xml(independent/'test-results'/task,1) for task in tasks}
-        if sum(counts.values()) < (191 if edition=='1.21.1' else 100):
-            raise ValueError('Incomplete acoustic suite')
+        compare_cases(common, acoustic_cases(independent/'test-results'/tasks[-1]))
         report['independentOverlapping'] = counts
         for name in ['concert.pcm', 'alignment.pcm', *(f'geometry/{s}.{ext}' for s in ('open','hall','rock','lined')
                                      for ext in ('csv','pcm'))]:
@@ -239,6 +260,8 @@ def main():
                         or any(p.name != 'probe' and p.is_dir() for p in saves.iterdir())):
                     raise ValueError(f'Missing or redirected disposable {version} save')
             summary['editions'][version] = build(version,args,saves)
+    if len({edition['acousticCaseSha256'] for edition in summary['editions'].values()}) != 1:
+        raise ValueError('The editions did not execute the same acoustic cases')
     subprocess.run([sys.executable,ROOT/'verification/listening/compare.py',
                     *(args.out/v for v in summary['editions']), '--out', args.out/'listening'], check=True)
     summary['fullTests'] = sum(s['tests'] for s in summary['editions'].values())
