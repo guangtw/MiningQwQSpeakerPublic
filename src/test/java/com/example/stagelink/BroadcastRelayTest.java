@@ -46,13 +46,30 @@ public class BroadcastRelayTest {
         String a="v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n";
         String v="v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n";
         String av=a+v.substring(5);
-        assertEquals(a,offer(description(a),AUDIO));
-        assertEquals(v,offer(description(v),VIDEO));
-        assertEquals(av,offer(description(av),PUBLISH));
+        assertEquals(a,offer(description(a),AUDIO).sdp());
+        assertEquals(v,offer(description(v),VIDEO).sdp());
+        assertEquals(av,offer(description(av),PUBLISH).sdp());
         assertThrows(IllegalArgumentException.class,()->offer(description(av),AUDIO));
         assertThrows(IllegalArgumentException.class,()->offer(description(a),PUBLISH));
         assertThrows(IllegalArgumentException.class,()->offer(description(a),VIDEO));
         assertThrows(IllegalArgumentException.class,()->offer(description(v+"m=application 9 UDP"),PUBLISH));
+    }
+
+    @Test public void onlyTheVideoSeatMayEchoItsBoundedLeaseCounter() {
+        String v="v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n";
+        var gson=new Gson();
+        var legacy=offer(description(v),VIDEO);
+        assertNull(legacy.viewId());
+        assertFalse(legacy.answer(v).contains("viewId"));
+        for (String id:new String[]{"v","v1","v310"}) {
+            String input=gson.toJson(new Description("offer",v,id));
+            var request=offer(input,VIDEO);
+            assertEquals(v,request.sdp());
+            assertEquals(new Description("answer",v,id),gson.fromJson(request.answer(v),Description.class));
+            assertThrows(IllegalArgumentException.class,()->offer(input,PUBLISH));
+        }
+        for (String id:new String[]{"a","", "v0", "v-1", "v012", "v12345678901", "v1|opaque"})
+            assertThrows(IllegalArgumentException.class,()->offer(gson.toJson(new Description("offer",v,id)),VIDEO));
     }
 
     private static String description(String sdp) {

@@ -49,6 +49,8 @@ final class ScreeningBridge implements AutoCloseable {
     volatile long videoOfferNs, videoTrackNs;
     long videoSentNs, videoAnswerNs, refreshNs;
     long resubscribeNs;
+    private int replacements;
+    private volatile String picture="v";
     private final ScreeningPaint paints=new ScreeningPaint();
     private boolean viewerConfigured;
     volatile long viewPaintNs;
@@ -178,16 +180,43 @@ final class ScreeningBridge implements AutoCloseable {
 
     URI page() { return URI.create("http://"+authority+base); }
 
+    boolean currentVideo(String id) { return !id.isEmpty() && picture.equals(id); }
+
+    // HTTP events from the previous MediaStream can be in flight when the
+    // player resumes. Keep frame submission and the reset in the same order.
+    private synchronized String switchPicture(boolean enabled) {
+        if (!enabled) return picture="";
+        picture="v"+(++replacements);
+        paints.reset();
+        videoOfferNs=videoSentNs=videoAnswerNs=videoTrackNs=refreshNs=0;
+        firstVideoFrameNs=viewPaintNs=worldFrameNs=0;
+        resubscribeNs=System.nanoTime();
+        return picture;
+    }
+
+    private synchronized String picturePhase(String route) {
+        int tag=route.indexOf("-v", "phase-".length());
+        String id=tag<0?"v":route.substring(tag+1);
+        if (tag>=0) route=route.substring(0,tag);
+        if (!currentVideo(id)) return "";
+        if (route.equals("phase-video") && videoTrackNs==0) videoTrackNs=System.nanoTime();
+        if (route.equals("phase-frame") && firstVideoFrameNs==0) {
+            firstVideoFrameNs=System.nanoTime();
+            paints.submitted(firstVideoFrameNs);
+            var wake=onSignal;
+            if (wake!=null) wake.run();
+        }
+        return route;
+    }
+
     void post(String type, UUID id, String body) {
-        if (relay && !host && type.equals("video") && body.equals("1")) {
-            paints.reset();
-            videoOfferNs=videoSentNs=videoAnswerNs=videoTrackNs=refreshNs=0;
-            firstVideoFrameNs=viewPaintNs=worldFrameNs=0;
-            resubscribeNs=System.nanoTime();
+        String label=id.toString();
+        if (relay && !host && type.equals("video")) {
+            label=switchPicture(body.equals("1"));
         }
         if (!host && videoAnswerNs==0 && type.equals("relay") && body.startsWith("v|"))
             videoAnswerNs=System.nanoTime();
-        if (!closed && !toPage.offer(new Event(type,id.toString(),body))) close();
+        if (!closed && !toPage.offer(new Event(type,label,body))) close();
     }
 
     // During a slow world frame the client can process scheduled tasks before
@@ -257,15 +286,8 @@ final class ScreeningBridge implements AutoCloseable {
                 return;
             }
             if (get && route.startsWith("phase-")) {
-                if (!host && !probe && route.equals("phase-video") && videoTrackNs==0)
-                    videoTrackNs=System.nanoTime();
-                if (!host && !probe && quality>0 && route.equals("phase-frame")) {
-                    long now=System.nanoTime();
-                    if (firstVideoFrameNs==0) firstVideoFrameNs=now;
-                    paints.submitted(now);
-                    var wake=onSignal;
-                    if (wake!=null) wake.run();
-                }
+                if (!host && !probe && quality>0 && (route.startsWith("phase-video") || route.startsWith("phase-frame")))
+                    route=picturePhase(route);
                 phase = switch (route) {
                     case "phase-offer" -> "正在协商音画格式";
                     case "phase-sound" -> "正在连接音轨";
@@ -304,7 +326,7 @@ final class ScreeningBridge implements AutoCloseable {
                     if (bytes.length > 2 * MAX) { ex.sendResponseHeaders(413,-1); return; }
                     var event = JSON.fromJson(new String(bytes,UTF_8),Event.class);
                     if (!host && !probe && event!=null && "offer".equals(event.type)
-                            && "v".equals(event.id) && videoOfferNs==0) videoOfferNs=System.nanoTime();
+                            && event.id!=null && currentVideo(event.id) && videoOfferNs==0) videoOfferNs=System.nanoTime();
                     if (event == null || event.type == null || !event.type.matches("[a-z-]{1,24}") ||
                             event.body == null || event.body.getBytes(UTF_8).length > MAX ||
                             event.id == null || event.id.length() > 36 || !toGame.offer(event)) {

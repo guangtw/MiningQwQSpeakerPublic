@@ -2,14 +2,14 @@
 (async () => {
     const link=StageLink;
     const peers=new Map();
-    let ctx, node, ended=false, announced=false, rendered;
+    let ctx, node, ended=false, announced=false, rendered, picture='v';
     const video=document.getElementById('screen');
     // Chromium needs a playing sink to pull incoming WebRTC audio on some
     // backends. Give WHEP its own muted sink, kept alive across video re-joins.
     // Only the worklet may feed the stage speakers.
     const soundtrack=new Audio();
     soundtrack.muted=true;
-    const phase=name=>link.call('phase-'+name).catch(()=>{});
+    const phase=(name,lease)=>link.call('phase-'+name+(lease && lease!=='v'?'-'+lease:'')).catch(()=>{});
     const media=new MediaStream();
     function close() {
         if (ended) return;
@@ -62,12 +62,12 @@
             };
             ctx.createMediaStreamSource(stream).connect(node);
         }
-        function acceptTrack(pc,key,{track}) {
+        function acceptTrack(pc,key,{track},lease) {
             if (track.kind==='video' && quality===0) return fail();
             if (relay && track.kind!==(key==='v'?'video':'audio')) return fail();
             if (track.kind==='audio' && (ctx || !hasAudio)) return fail();
             if (media.getTracks().some(t=>t.kind===track.kind)) return fail();
-            phase(track.kind==='video'?'video':'sound');
+            phase(track.kind==='video'?'video':'sound',lease);
             if (track.kind==='audio') {
                 const stream=new MediaStream([track]);
                 sound(stream).catch(fail);
@@ -83,20 +83,20 @@
                 const frame=()=>{
                     if (ended || peers.get(key)!==pc || rendered===pc || !video.videoWidth) return;
                     rendered=pc;
-                    phase('frame');
+                    phase('frame',lease);
                     ready().catch(fail);
                 };
                 if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(frame);
                 else video.onplaying=frame;
             }
-            video.play().catch(e=>{ if (e.name!=='AbortError') fail(); });
+            video.play().catch(e=>{ if (peers.get(key)===pc && e.name!=='AbortError') fail(); });
         };
-        function peer(key) {
+        function peer(key,lease) {
             const pc=new RTCPeerConnection({iceServers:ice,iceTransportPolicy:policy||"all"});
             peers.set(key,pc);
             let lostAt=0, requested=false;
             pc.ontrack=event=>{
-                if (peers.get(key)===pc) acceptTrack(pc,key,event);
+                if (peers.get(key)===pc) acceptTrack(pc,key,event,lease);
             };
             pc.onconnectionstatechange=()=>{
                 if (ended || peers.get(key)!==pc) return;
@@ -110,7 +110,7 @@
                         requested=true;
                         const refresh=()=>{
                             if (!ended && peers.get(key)===pc && pc.connectionState==='connected' && rendered!==pc)
-                                link.send('keyframe').catch(()=>{});
+                                link.send('keyframe',lease).catch(()=>{});
                         };
                         refresh();
                         setTimeout(refresh,900);
@@ -133,9 +133,10 @@
         }
         async function subscribe(key) {
             if (ended || peers.has(key)) return;
-            const pc=peer(key);
+            const lease=key==='v'?picture:undefined;
+            const pc=peer(key,lease);
             pc.addTransceiver(key==='v'?'video':'audio',{direction:'recvonly'});
-            try { await link.publish(pc,key,'offer'); }
+            try { await link.publish(pc,lease||key,'offer',false,lease); }
             catch (e) { if (peers.get(key)===pc) throw e; }
         }
         function pausePicture() {
@@ -150,10 +151,18 @@
             if (relay) {
                 if (type==='video') {
                     if (body==='0') pausePicture();
-                    else if (quality>0) await subscribe('v');
+                    else if (quality>0 && !peers.has('v')) {
+                        picture=/^v[1-9][0-9]{0,9}$/.test(id)?id:'v';
+                        await subscribe('v');
+                    }
                 } else if (type==='relay') {
-                    const pc=peers.get(body[0]);
-                    if (pc && body[1]==='|') await link.accept(pc,body.slice(2),'answer');
+                    const key=body[0], pc=peers.get(key);
+                    if (!pc || body[1]!=='|') return;
+                    try { await link.accept(pc,body.slice(2),'answer',key==='v'?picture:undefined); }
+                    catch (e) {
+                        // A canceled WHEP answer must never tear down the independent PA.
+                        if (peers.get(key)===pc) throw e;
+                    }
                 }
                 return;
             }

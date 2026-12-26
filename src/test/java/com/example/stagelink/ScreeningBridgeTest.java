@@ -46,6 +46,40 @@ public class ScreeningBridgeTest {
         }
     }
 
+    @Test(timeout=10000) public void staleVideoCannotStartAReplacementDelayHistory() throws Exception {
+        try (var http=HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build();
+             var bridge=ScreeningBridge.receiver(2,true,true)) {
+            var patch=new Screening.Patch(net.minecraft.util.math.BlockPos.ORIGIN,80,java.util.Set.of(),java.util.Set.of());
+            bridge.grant(patch,true,false);
+            assertTrue(bridge.currentVideo("v"));
+            phase(http,bridge,"frame");
+            assertNotEquals(0,bridge.firstVideoFrameNs);
+            for (int i=1;i<=3;i++) {
+                String id="v"+i,previous=i==1?"":"-v"+(i-1);
+                bridge.post("video",Screening.ZERO,"0");
+                assertFalse(bridge.currentVideo(""));
+                assertFalse(bridge.currentVideo(id));
+                bridge.post("video",Screening.ZERO,"1");
+                assertFalse(bridge.currentVideo("v"));
+                assertTrue(bridge.currentVideo(id));
+                phase(http,bridge,"video"+previous);
+                phase(http,bridge,"frame"+previous);
+                assertEquals(0,bridge.videoTrackNs);
+                assertEquals(0,bridge.firstVideoFrameNs);
+                phase(http,bridge,"video-"+id);
+                phase(http,bridge,"frame-"+id);
+                assertTrue(bridge.videoTrackNs>=bridge.resubscribeNs);
+                assertTrue(bridge.firstVideoFrameNs>=bridge.videoTrackNs);
+            }
+        }
+    }
+
+    private static void phase(HttpClient http, ScreeningBridge bridge, String stage) throws Exception {
+        var request=HttpRequest.newBuilder(bridge.page().resolve("phase-"+stage))
+                .timeout(Duration.ofSeconds(3)).header("X-StageLink","1").GET().build();
+        assertEquals(204,http.send(request,HttpResponse.BodyHandlers.discarding()).statusCode());
+    }
+
     @Test public void cancelledLocalPageCannotAcceptALateGrant() throws Exception {
         var bridge=ScreeningBridge.receiver(1,true,true);
         bridge.close();

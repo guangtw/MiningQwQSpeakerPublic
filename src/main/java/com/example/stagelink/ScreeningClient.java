@@ -475,15 +475,16 @@ public final class ScreeningClient {
             switch (event.type()) {
                 case "answer" -> { if (!relayed) send(FILM_ANSWER,seat,event.body()); }
                 case Screening.KEYFRAME -> {
-                    if (relayed && !paused && wanted>0) {
+                    if (relayed && !paused && wanted>0 && viewer.currentVideo(event.id())) {
                         if (viewer.refreshNs==0) viewer.refreshNs=System.nanoTime();
                         send(FILM_RELAY,seat,Screening.KEYFRAME);
                     }
                 }
                 case "offer" -> {
-                    if (relayed && event.id().matches("[av]") && event.body().length()<=16382) {
-                        if (event.id().equals("v") && viewer.videoSentNs==0) viewer.videoSentNs=System.nanoTime();
-                        send(FILM_RELAY,seat,event.id()+"|"+event.body());
+                    boolean audio=event.id().equals("a");
+                    if (relayed && (audio || !paused && wanted>0 && viewer.currentVideo(event.id())) && event.body().length()<=16382) {
+                        if (!audio && viewer.videoSentNs==0) viewer.videoSentNs=System.nanoTime();
+                        send(FILM_RELAY,seat,(audio?"a|":"v|")+event.body());
                     }
                 }
                 case "connected" -> {

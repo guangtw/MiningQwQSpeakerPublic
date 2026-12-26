@@ -19,7 +19,11 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  */
 final class BroadcastRelayProvider {
     enum Track { PUBLISH, AUDIO, VIDEO }
-    private record Description(String type, String sdp) {}
+    record Description(String type, String sdp, String viewId) {
+        String answer(String body) {
+            return JSON.toJson(new Description("answer",body,viewId));
+        }
+    }
     private static final Gson JSON = new Gson();
     private static final int MAX = 16_384;
     private final URI base;
@@ -51,10 +55,14 @@ final class BroadcastRelayProvider {
         } catch (IllegalArgumentException invalid) { return null; }
     }
 
-    static String offer(String request, Track track) {
+    static Description offer(String request, Track track) {
         var d = JSON.fromJson(request, Description.class);
         if (d==null || !"offer".equals(d.type) || d.sdp==null || !d.sdp.startsWith("v=0\r\n")
                 || d.sdp.getBytes(UTF_8).length>MAX || d.sdp.indexOf('\0')>=0)
+            throw new IllegalArgumentException();
+        // Older viewers omit this field. It is never sent to MediaMTX, the
+        // host or a different seat, and cannot contain a URL or a credential.
+        if (d.viewId!=null && (track!=Track.VIDEO || !d.viewId.matches("v([1-9][0-9]{0,9})?")))
             throw new IllegalArgumentException();
         int audio=0, video=0;
         for (String line : d.sdp.split("\\r?\\n")) {
@@ -65,7 +73,7 @@ final class BroadcastRelayProvider {
         }
         if (audio>1 || video>1 || (track==Track.AUDIO ? audio!=1 || video!=0 :
                 video!=1 || track==Track.VIDEO && audio!=0)) throw new IllegalArgumentException();
-        return d.sdp;
+        return d;
     }
 
     private HttpURLConnection connection(URI url, String method) throws IOException {
@@ -116,12 +124,12 @@ final class BroadcastRelayProvider {
         }
     }
 
-    private String post(URI url, String sdp, Lease lease) throws IOException {
+    private String post(URI url, Description offer, Lease lease) throws IOException {
         var c = connection(url,"POST");
         try {
             c.setRequestProperty("Content-Type","application/sdp");
             c.setRequestProperty("Accept","application/sdp");
-            byte[] body = sdp.getBytes(UTF_8);
+            byte[] body = offer.sdp.getBytes(UTF_8);
             c.setDoOutput(true);
             c.setFixedLengthStreamingMode(body.length);
             try (var out = c.getOutputStream()) { out.write(body); }
@@ -133,7 +141,7 @@ final class BroadcastRelayProvider {
             try (var in = c.getInputStream()) {
                 String answer = new String(in.readNBytes(MAX+1),UTF_8);
                 if (!answer.startsWith("v=0\r\n")) throw new IOException();
-                String encoded = JSON.toJson(new Description("answer",answer));
+                String encoded = offer.answer(answer);
                 if (encoded.getBytes(UTF_8).length>MAX-2) throw new IOException();
                 return encoded;
             }

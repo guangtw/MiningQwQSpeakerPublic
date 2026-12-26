@@ -73,18 +73,22 @@ const StageLink = (() => {
             check();
         });
     }
-    async function publish(pc, id, type, restart=false) {
+    async function publish(pc, id, type, restart=false, viewId) {
         const local=type==='offer'?await pc.createOffer({iceRestart:restart}):await pc.createAnswer();
         await pc.setLocalDescription(stereo(local));
         await gather(pc);
         if (!alive || pc.signalingState === 'closed') return;
-        const encoded = JSON.stringify(pc.localDescription);
+        const {sdp}=pc.localDescription;
+        // Optional local correlation only. The game server passes raw SDP to
+        // the relay and echoes this small per-viewer counter in its answer.
+        const encoded = JSON.stringify(viewId?{type,sdp,viewId}:pc.localDescription);
         if (new TextEncoder().encode(encoded).length > 16384) throw Error('oversize');
         await send(type,id,encoded);
     }
-    function accept(pc, body, expected) {
+    function accept(pc, body, expected, viewId) {
         const description = JSON.parse(body);
         if (description.type !== expected || typeof description.sdp !== 'string') throw Error('role');
+        if (viewId && description.viewId!==undefined && description.viewId!==viewId) return;
         return pc.setRemoteDescription({type:expected,sdp:description.sdp});
     }
     async function route(pc) {

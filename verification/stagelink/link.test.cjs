@@ -67,6 +67,24 @@ test('stop waiting immediately on either a peer close or a bridge shutdown',asyn
     }
 });
 
+test('only the current WHEP answer can bind, including a legacy broker without tags',async()=>{
+    const {pc,posts,published,link,clean}=await offer(true);
+    await published;
+    await link.publish(pc,'v2','offer',true,'v2');
+    const fresh=JSON.parse(posts[1].body);
+    assert.deepEqual(fresh,{type:'offer',sdp:pc.localDescription.sdp,viewId:'v2'});
+    assert.equal(posts[1].id,'v2');
+    const accepted=[];
+    pc.setRemoteDescription=async description=>accepted.push(description);
+    for (const viewId of ['v','v1','v12','v2',undefined]) {
+        const body=JSON.stringify({viewId,type:'answer',sdp:'v=0\r\n'});
+        await link.accept(pc,body,'answer','v2');
+    }
+    assert.equal(accepted.length,2);
+    assert.ok(accepted.every(d=>d.viewId===undefined && d.type==='answer'));
+    clean();
+});
+
 test('retain the existing ICE timeout and the already complete path',async()=>{
     for (const complete of [true,false]) {
         const {posts,published,timers,clean}=await offer(complete);

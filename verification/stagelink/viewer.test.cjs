@@ -68,7 +68,7 @@ async function setup(quality,relay=true,grant=null) {
         grant.release();
     }
     await boot;
-    const event=async(type,body='')=>{receive({type,id:'seat',body});await turn();};
+    const event=async(type,body='',id='seat')=>{receive({type,id,body});await turn();};
     return {video,sink,offers,audio,posts,callbacks,timers,event,disconnect,turn,
         frame:()=>callbacks.shift()(),pcm:()=>port.onmessage({data:new Uint8Array(3840)})};
 }
@@ -144,6 +144,29 @@ test('audio-only and direct seats keep their original tracks',async()=>{
     assert.deepEqual(Array.from(direct.video.srcObject.getTracks(),t=>t.kind),['audio','video']);
     assert.equal(direct.sink.plays,0);
     direct.disconnect();
+});
+
+test('a late callback cannot claim a replacement picture or use its keyframe budget',async()=>{
+    const c=await setup(2);
+    const [{pc:first},{pc:audio}]=c.offers;
+    const soundtrack=audio.track('audio');
+    first.track('video');
+    await c.turn();
+    await c.event('video','0');
+    await c.event('video','1','v1');
+    const next=c.offers.at(-1);
+    assert.equal(next.key,'v1');
+    next.pc.track('video');
+    first.connect();
+    c.frame();
+    assert.ok(!c.posts.includes('phase-frame') && !c.posts.includes('phase-frame-v1'));
+    assert.ok(!c.posts.includes('keyframe'));
+    next.pc.connect();
+    c.frame();
+    assert.ok(c.posts.includes('phase-video-v1') && c.posts.includes('phase-frame-v1'));
+    assert.equal(c.posts.filter(t=>t==='keyframe').length,1);
+    assert.ok(!audio.closed && !soundtrack.stopped && !c.sink.paused);
+    c.disconnect();
 });
 
 test('a wrong or duplicate track terminates the seat without a second audio sink',async()=>{
