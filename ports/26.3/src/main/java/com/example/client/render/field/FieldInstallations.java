@@ -132,9 +132,12 @@ public final class FieldInstallations {
         var frustum = context.camera().getCullFrustum();
         for (var section : chunks.values()) {
             if (frustum != null && !frustum.isVisible(section.bounds)) continue;
+            var loaded=com.example.util.LoadedWorldAccess.getChunk(world,
+                    (int)section.bounds.minX>>4,(int)section.bounds.minZ>>4);
+            if (loaded==null) continue;
             for (var pos : section.positions) {
                 if (frustum != null && !frustum.isVisible(new AABB(pos))) continue;
-                var state = world.getBlockState(pos);
+                var state = loaded.getBlockState(pos);
                 if (!supported(state)) continue;
                 boolean screen = state.is(ModBlocks.WEB_SCREEN_BLOCK);
                 var facing = screen ? state.getValue(BlockStateProperties.HORIZONTAL_FACING) : Direction.NORTH;

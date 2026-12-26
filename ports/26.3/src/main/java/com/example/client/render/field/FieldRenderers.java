@@ -128,22 +128,27 @@ public final class FieldRenderers {
                 render.tilt=render.mount==Direction.DOWN ? -fixture.pitch() : fixture.pitch();
                 if ((block.getValue(BlockStateProperties.LIT) || fixture.white() || fixture.fading() || fixture.cue().aim()!=0) && world instanceof net.minecraft.client.multiplayer.ClientLevel level
                         && (frustum == null || frustum.isVisible(new AABB(pos).inflate(29))))
-                    render.beam = StageBeam.sample(level, pos, render.facing, eye);
+                    render.beam = StageBeam.sample(level, pos, fixture, render.facing, eye,
+                            focalPixels(client), camera.forwardVector());
             } else if (!block.is(ModBlocks.MUSIC_CONSOLE_BLOCK)) {
                 var center = new Vector3f(.5f);
                 if (array) render.arrayTransform.transformPosition(center);
                 var forward = camera.forwardVector();
                 double depth = (pos.getX()-eye.x+center.x)*forward.x() + (pos.getY()-eye.y+center.y)*forward.y()
                         + (pos.getZ()-eye.z+center.z)*forward.z();
-                double focalPixels = .5 * client.gameRenderer.mainRenderTarget().height / Math.tan(Math.toRadians(camera.getFov()) * .5);
                 var previous = detailLevels.get(entity);
-                var detail = CabinetDetail.select(focalPixels, Math.abs(depth), previous);
+                var detail = CabinetDetail.select(focalPixels(client), Math.abs(depth), previous);
                 if (detail != previous) detailLevels.put(entity, detail);
                 mesh = detail.prefix + mesh;
             }
             if (FieldMesh.INSTANCE.hasControls(mesh)) render.meters = MicHardware.sample(entity);
             render.mesh = mesh;
             render.lighting = Lighting.sample(world, pos, render.facing, render.lightCoords);
+        }
+
+        private static double focalPixels(Minecraft client) {
+            return .5 * client.gameRenderer.mainRenderTarget().height /
+                    Math.tan(Math.toRadians(client.gameRenderer.mainCamera().getFov()) * .5);
         }
 
         @Override public void submit(State state, PoseStack matrices, SubmitNodeCollector collector, CameraRenderState camera) {

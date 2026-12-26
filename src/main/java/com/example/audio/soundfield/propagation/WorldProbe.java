@@ -1,5 +1,6 @@
 package com.example.audio.soundfield.propagation;
 
+import com.example.util.LoadedRay;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.world.ClientWorld;
@@ -28,9 +29,11 @@ public final class WorldProbe implements RayEnvironment {
     private final ClientWorld world;
     // A new probe is constructed for every propagation pass, so data-pack changes cannot leave stale tags.
     private final IdentityHashMap<BlockState, AcousticMaterial> materials = new IdentityHashMap<>();
+    private final LoadedRay.Columns columns;
 
     public WorldProbe(ClientWorld world) {
         this.world = world;
+        this.columns = (x,z) -> world!=null && world.isChunkLoaded(x,z);
     }
 
     public ClientWorld world() {
@@ -42,46 +45,56 @@ public final class WorldProbe implements RayEnvironment {
     }
 
     public BlockHitResult clipBlocks(Vec3d from, Vec3d to, ShapeMode mode) {
+        return cast(from,to,mode,false);
+    }
+
+    // A bounce may hit a known surface before an unloaded column. A
+    // line-of-sight check, however, must cover the entire segment.
+    private BlockHitResult cast(Vec3d from, Vec3d to, ShapeMode mode, boolean visibility) {
         if (world == null || from == null || to == null) {
-            return miss(to != null ? to : Vec3d.ZERO);
+            return visibility ? null : miss(to != null ? to : Vec3d.ZERO);
         }
         try {
             Entity entity = resolveEntity();
             if (entity == null) {
-                return miss(to);
+                return visibility ? null : miss(to);
             }
             // RaycastContext 要求非 null ShapeType / entity；旧崩溃：NPE at ClipContext.<init>
             RaycastContext.ShapeType shapeType = mode == ShapeMode.VISUAL
                     ? RaycastContext.ShapeType.VISUAL
                     : RaycastContext.ShapeType.COLLIDER;
             if (shapeType == null) {
-                return miss(to);
+                return visibility ? null : miss(to);
             }
+            double limit=LoadedRay.fraction(from.x,from.z,to.x,to.z,columns);
+            if (visibility && limit<1) return null;
+            if (limit<=0) return miss(to);
             RaycastContext ctx = new RaycastContext(
                     from,
-                    to,
+                    limit==1 ? to : from.lerp(to,limit),
                     shapeType,
                     RaycastContext.FluidHandling.NONE,
                     entity);
             BlockHitResult hit = world.raycast(ctx);
-            return hit != null ? hit : miss(to);
+            if (hit==null) return visibility ? null : miss(to);
+            return limit<1 && hit.getType()==HitResult.Type.MISS ? miss(to) : hit;
         } catch (Throwable t) {
-            // 世界卸载 / 区块撕裂 / 关服窗口：探测失败当 miss，绝不能打穿音频/渲染线程
-            return miss(to);
+            // No usable hit or verified line of sight during world teardown.
+            return visibility ? null : miss(to);
         }
     }
 
     public boolean canSee(Vec3d from, Vec3d to, ShapeMode mode) {
-        BlockHitResult hit = clipBlocks(from, to, mode);
-        return hit.getType() == HitResult.Type.MISS;
+        BlockHitResult hit = cast(from,to,mode,true);
+        return hit!=null && hit.getType()==HitResult.Type.MISS;
     }
 
     public boolean visibleFromSurface(HitPoint surface, Vec3d source) {
         Direction n = surface.face;
         Vec3d start = new Vec3d(surface.x + n.getOffsetX() * 0.002,
                 surface.y + n.getOffsetY() * 0.002, surface.z + n.getOffsetZ() * 0.002);
-        BlockHitResult hit = clipBlocks(start, source, ShapeMode.COLLISION);
-        return hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(BlockPos.ofFloored(source));
+        BlockHitResult hit = cast(start,source,ShapeMode.COLLISION,true);
+        return hit!=null && (hit.getType()==HitResult.Type.MISS || hit.getBlockPos().equals(BlockPos.ofFloored(source)));
     }
 
     public AcousticMaterial materialAt(BlockPos pos) {
@@ -89,6 +102,7 @@ public final class WorldProbe implements RayEnvironment {
             return AcousticMaterial.NEUTRAL;
         }
         try {
+            if (!columns.has(pos.getX()>>4,pos.getZ()>>4)) return AcousticMaterial.NEUTRAL;
             BlockState st = world.getBlockState(pos);
             return materials.computeIfAbsent(st, MaterialTable::profileOf);
         } catch (Throwable t) {
@@ -140,7 +154,8 @@ public final class WorldProbe implements RayEnvironment {
             return false;
         }
         try {
-            return !world.getBlockState(BlockPos.ofFloored(pos)).getFluidState().isEmpty();
+            var cell=BlockPos.ofFloored(pos);
+            return columns.has(cell.getX()>>4,cell.getZ()>>4) && !world.getBlockState(cell).getFluidState().isEmpty();
         } catch (Throwable t) {
             return false;
         }

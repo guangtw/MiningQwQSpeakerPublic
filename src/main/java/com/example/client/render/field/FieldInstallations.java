@@ -134,12 +134,14 @@ public final class FieldInstallations {
         MatrixStack matrices = new MatrixStack();
         for (var positions : chunks.values()) for (var pos : positions) {
             boolean body = context.frustum() == null || context.frustum().isVisible(new Box(pos));
-            var state = world.getBlockState(pos);
+            var loaded = com.example.util.LoadedWorldAccess.getChunk(world,pos.getX()>>4,pos.getZ()>>4);
+            if (loaded==null) continue;
+            var state = loaded.getBlockState(pos);
             if (!supported(state)) continue;
             boolean screen = state.isOf(ModBlocks.WEB_SCREEN_BLOCK);
             boolean lamp = state.isOf(ModBlocks.STAGE_LAMP_BLOCK);
             var facing = screen || lamp ? state.get(Properties.HORIZONTAL_FACING) : Direction.NORTH;
-            var fixture=lamp && com.example.util.LoadedWorldAccess.getBlockEntity(world,pos) instanceof com.example.block.StageLampEntity l ? l : null;
+            var fixture=lamp && loaded.getBlockEntity(pos) instanceof com.example.block.StageLampEntity l ? l : null;
             boolean lit = lamp && (state.get(Properties.LIT) || fixture!=null && (fixture.white() || fixture.fading() || fixture.cue().aim()!=0));
             if (!body && (!lit || !context.frustum().isVisible(new Box(pos).expand(29)))) continue;
             int light = WorldRenderer.getLightmapCoordinates(world,pos);
@@ -156,7 +158,8 @@ public final class FieldInstallations {
                 matrices.pop();
             }
             FieldRenderers.face(matrices,facing);
-            var beam = lit ? StageBeam.sample(world,pos,facing,eye) : null;
+            var beam = lit ? StageBeam.sample(world,pos,fixture,facing,eye,
+                    FieldRenderers.focalPixels(),context.camera().getHorizontalPlane()) : null;
             pan(matrices, beam);
             if (body && fixture!=null) matrices.multiplyPositionMatrix(StageBeam.head(beam!=null ? beam.tiltDegrees() : mount==Direction.DOWN ? -fixture.pitch() : fixture.pitch()));
             float[] diffuse = FieldRenderers.diffuse(world,facing);

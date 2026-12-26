@@ -34,6 +34,8 @@ public final class FieldRenderers {
     private static double focalPixels;
     private FieldRenderers() {}
 
+    static double focalPixels() { return focalPixels; }
+
     public static void releaseWorldBuffers() {
         FieldInstallations.release();
         FieldMesh.INSTANCE.releaseWorldBuffers();

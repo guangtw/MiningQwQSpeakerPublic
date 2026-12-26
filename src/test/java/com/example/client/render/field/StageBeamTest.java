@@ -64,4 +64,63 @@ public class StageBeamTest {
         var blocked = new StageBeam(.33f, 1, 0, 0, true, false, true, 1, CYAN, 0);
         blocked.draw((x,y,z,c) -> fail("geometry escaped the lens"));
     }
+
+    @Test public void zoomAndUncertainProjectionsAlwaysRetainFullOptics() {
+        assertTrue(StageBeam.compact(343,38));
+        assertFalse(StageBeam.compact(1600,38));
+        assertFalse(StageBeam.compact(170,10));
+        assertFalse(StageBeam.compact(0,60));
+        assertFalse(StageBeam.compact(Double.NaN,60));
+        assertFalse(StageBeam.compact(343,Double.POSITIVE_INFINITY));
+        assertFalse(StageBeam.compact(343,-38));
+    }
+
+    private record Point(float x,float y,float z,int color) {
+        int alpha() { return color>>>24; }
+    }
+
+    private static ArrayList<Point> points(StageBeam beam) {
+        var points=new ArrayList<Point>();
+        beam.draw((x,y,z,c)->points.add(new Point(x,y,z,c)));
+        return points;
+    }
+
+    // Integrate the interpolated alpha of each face-on triangle in the submitted stream.
+    private static double flux(ArrayList<Point> vertices) {
+        double sum=0;
+        for (int i=0;i<vertices.size();i+=4) for(int j=1;j<=2;j++) {
+            var a=vertices.get(i);
+            var b=vertices.get(i+j);
+            var c=vertices.get(i+j+1);
+            double area=Math.abs((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x))*.5;
+            sum+=area*(a.alpha()+b.alpha()+c.alpha())/3;
+        }
+        return sum;
+    }
+
+    @Test public void distantLensesKeepNineCoresAndIntegratedBrightnessWithHalfTheVertices() {
+        for(float gain:new float[]{.1f,.48f,1}) {
+            var near=points(new StageBeam(0,1,0,1,false,false,false,gain,CYAN,0,1,0,0,false));
+            var far=points(new StageBeam(0,1,0,1,false,false,false,gain,CYAN,0,1,0,0,true));
+            assertTrue(far.size()*2<near.size());
+            var centers=new HashSet<Point>();
+            for (var p:far) {
+                assertEquals(CYAN,p.color&0xffffff);
+                if (p.alpha()==Math.round(255*gain)) centers.add(p);
+            }
+            assertEquals(9,centers.size());
+            assertTrue(near.containsAll(centers));
+            assertEquals(1,flux(far)/flux(near),.012);
+        }
+    }
+
+    @Test public void lensDetailCannotChangeAnyShaftOrReceiverVertex() {
+        for(boolean floor:new boolean[]{true,false}) {
+            var near=points(new StageBeam(9,.8f,.6f,.5f,floor,!floor,true,.9f,CYAN,0,.8f,.6f,.2f,false));
+            var far=points(new StageBeam(9,.8f,.6f,.5f,floor,!floor,true,.9f,CYAN,0,.8f,.6f,.2f,true));
+            assertEquals(2064+1024+768,near.size());
+            assertEquals(960+1024+768,far.size());
+            assertEquals(near.subList(2064,near.size()),far.subList(960,far.size()));
+        }
+    }
 }
