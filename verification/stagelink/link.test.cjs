@@ -7,7 +7,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 const code=fs.readFileSync(path.resolve(__dirname,'../../src/main/resources/com/example/screening/link.js'),'utf8');
 
-async function offer(complete=false) {
+async function offer(complete=false,restart=true) {
     const posts=[], timers=new Map();
     const link=vm.runInNewContext(code+'\nStageLink;',{
         AbortController,AbortSignal,TextEncoder,
@@ -22,12 +22,12 @@ async function offer(complete=false) {
     const pc=Object.assign(new EventTarget(),{
         signalingState:'stable',iceGatheringState:complete?'complete':'new',
         async createOffer({iceRestart}) {
-            assert.equal(iceRestart,true);
+            assert.equal(iceRestart,restart);
             return {type:'offer',sdp:'v=0\r\n'};
         },
         async setLocalDescription(desc) { this.localDescription=desc; }
     });
-    const published=link.publish(pc,'v','offer',true);
+    const published=link.publish(pc,'v','offer',restart);
     await new Promise(resolve=>setImmediate(resolve));
     function clean() {
         for (const type of ['icegatheringstatechange','signalingstatechange'])
@@ -65,6 +65,16 @@ test('stop waiting immediately on either a peer close or a bridge shutdown',asyn
         clean();
         assert.equal(posts.length,0);
     }
+});
+
+test('preparing an SDP description cannot send it',async()=>{
+    const {pc,posts,published,link,clean}=await offer(true,false);
+    await published;
+    assert.equal(posts.length,1);
+    const local=await link.describe(pc,'offer',false,'v1');
+    assert.deepEqual(JSON.parse(local),{type:'offer',sdp:pc.localDescription.sdp,viewId:'v1'});
+    assert.equal(posts.length,1);
+    clean();
 });
 
 test('only the current WHEP answer can bind, including a legacy broker without tags',async()=>{

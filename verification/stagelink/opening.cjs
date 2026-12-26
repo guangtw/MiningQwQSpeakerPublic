@@ -108,6 +108,28 @@ async function stagePage(browser, host, upstream) {
             video.requestVideoFrameCallback(frame);
         });
     });
+    state.offer=async event=>{
+        const picture=!host && event.id.startsWith('v');
+        if (picture) {
+            state.leases=(state.leases||0)+1;
+            state.requests=0; // one budget for each WHEP lease
+            state.picture={offer:Date.now()};
+            state.viewId=event.id;
+            state.tagged ||= JSON.parse(event.body).viewId!==undefined;
+        }
+        const answer=await exchange(host,event);
+        if (picture) {
+            if (event.id==='v1') {
+                // Simulate an old answer crossing pause and resume. The new
+                // peer must ignore it even when both arrive in one poll.
+                assert.ok(state.oldAnswer);
+                queue.push(state.oldAnswer);
+                state.injected=true;
+            } else state.oldAnswer=answer;
+            state.picture.answer=Date.now();
+        }
+        queue.push(answer);
+    };
     // AudioWorklet modules are loaded by a worklet thread. Serve them over a real
     // loopback origin, using the same CSP-independent resource paths as the Java bridge.
     const server = http.createServer(async (req, res) => {
@@ -139,26 +161,11 @@ async function stagePage(browser, host, upstream) {
                 const event = JSON.parse(payload);
                 events[event.type] ??= Date.now();
                 trace(host ? 'host' : 'viewer', event.type, event.body.length);
-                if (event.type === 'offer') {
-                    const picture=!host && event.id.startsWith('v');
-                    if (picture) {
-                        state.requests=0; // one budget for each WHEP lease
-                        state.picture={offer:Date.now()};
-                        state.viewId=event.id;
-                        state.tagged ||= JSON.parse(event.body).viewId!==undefined;
-                    }
-                    const answer=await exchange(host,event);
-                    if (picture) {
-                        if (event.id==='v1') {
-                            // Simulate an old answer crossing pause and resume. The new
-                            // peer must ignore it even when both arrive in one poll.
-                            assert.ok(state.oldAnswer);
-                            queue.push(state.oldAnswer);
-                            state.injected=true;
-                        } else state.oldAnswer=answer;
-                        state.picture.answer=Date.now();
-                    }
-                    queue.push(answer);
+                if (event.type === 'offer') await state.offer(event);
+                if (!host && event.type === 'standby') {
+                    assert.ok(!state.standby && event.id==='v1');
+                    assert.equal(JSON.parse(event.body).viewId,event.id);
+                    state.standby=event;
                 }
                 if (!host && event.type === 'keyframe') {
                     assert.ok(++state.requests<=3, 'unbounded keyframe requests');
@@ -273,7 +280,7 @@ async function run() {
         }
         // A client may switch off its picture while continuing to hear the PA.
         const priorPicture=guest.picture;
-        guest.queue.push({type:'video',id:'',body:'0'});
+        guest.queue.push({type:'video',id:'v1',body:'0'});
         await guest.page.waitForFunction(()=>!document.querySelector('video').srcObject, null, {timeout:2000});
         const privateAfterOut=guest.pcm;
         await wait(400);
@@ -289,14 +296,20 @@ async function run() {
             Object.assign(window.samples,{frames:0,first:null,bands:null,visible:false,lastColour:null});
         });
         const audioBefore=guest.pcm;
+        assert.equal(guest.leases,1,'unexpected WHEP lease during pause');
+        const prepared=guest.standby;
         const rejoin=Date.now();
-        guest.queue.push({type:'video',id:'v1',body:'1'});
+        guest.queue.push({type:'video',id:'v1',body:prepared?'claimed':'1'});
+        // Issue the request here, in the same turn as the explicit resume.
+        // The browser still has only the original 450 ms, including WHEP.
+        const pending=prepared && guest.offer(prepared).catch(e=>guest.problems.push(e.name));
         await wait(450);
         const resumed=await guest.page.evaluate(()=>window.samples);
         await wait(1000);
         const afterResume=await guest.page.evaluate(()=>window.samples);
+        await pending;
         const recovery={
-            newLease:guest.picture!==priorPicture,
+            newLease:guest.picture!==priorPicture, prepared:!!prepared, leases:guest.leases,
             staleAnswerInjected:guest.injected===true,
             timesMs:Object.fromEntries(Object.entries(guest.picture).map(([k,t])=>[k,t-rejoin])),
             firstBandsMs:delta(afterResume.bands,rejoin), framesAt450ms:resumed.frames,
@@ -305,6 +318,7 @@ async function run() {
         };
         console.log(JSON.stringify({recovery}));
         if (guest.tagged) assert.ok(recovery.staleAnswerInjected,'no old answer injected on tagged rejoin');
+        assert.equal(recovery.leases,2,'expected exactly one new WHEP lease');
         assert.ok(recovery.newLease && guest.picture.frame && recovery.bandsAt450ms,
             'WHEP resume missed the new decodable picture');
         assert.ok(afterResume.visible && afterResume.frames>resumed.frames && recovery.audioPackets>0,

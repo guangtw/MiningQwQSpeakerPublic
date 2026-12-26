@@ -96,19 +96,34 @@
             }
             video.play().catch(e=>{ if (peers.get(key)===pc && e.name!=='AbortError') fail(); });
         };
-        // A rapid toggle otherwise waits for a full ICE gather before we can
-        // even request video. Only prepare local sockets, never a transceiver,
-        // offer, remote STUN/TURN request or WHEP session while paused.
+        // An already authorised viewer may prepare one local description.
+        // No remote description, STUN/TURN server, relay request or media
+        // exists on this connection until the player resumes.
+        const drafts=new WeakMap();
+        const renewal=id=>/^v[1-9][0-9]{0,9}$/.test(id);
         function localOnly(settings) {
             return settings.ice?.length===0 && settings.policy!=='relay' && policy!=='relay';
         }
-        function prepareLocal() {
+        function prepareLocal(id) {
+            releaseSpare();
             if (ended || !localOnly(config)) return;
             try {
                 const local=new RTCPeerConnection({iceServers:[],iceCandidatePoolSize:1});
                 spare=local;
                 setTimeout(()=>{ if (spare===local) releaseSpare(); },3000);
-            } catch { /* No pooling support. Gather normally on resume. */ }
+                if (!renewal(id)) return;
+                local.addTransceiver('video',{direction:'recvonly'});
+                const description=link.describe(local,'offer',false,id);
+                drafts.set(local,{id,description});
+                // This message goes to the private loopback bridge only. It is
+                // deliberately not an offer event and cannot wake the sender.
+                description.then(async body=>{
+                    if (!body || spare!==local || ended) return;
+                    const fresh=await link.config();
+                    if (spare===local && !ended && localOnly(fresh))
+                        await link.send('standby',id,body);
+                }).catch(()=>{ if (spare===local) releaseSpare(); });
+            } catch { releaseSpare(); }
         }
         function peer(key,lease,settings=config) {
             const pc=key==='v' && spare && localOnly(settings)?spare:
@@ -156,21 +171,35 @@
             };
             return pc;
         }
-        async function subscribe(key,renew=false) {
+        async function subscribe(key,renew=false,claimed=false) {
             if (ended || peers.has(key)) return;
             const lease=key==='v'?picture:undefined;
             let settings=config;
-            if (renew) {
+            if (renew && !claimed) {
                 try { settings=await link.config(); }
                 catch (error) { if (!ended && picture===lease) throw error; return; }
             }
             if (ended || peers.has(key) || key==='v' && picture!==lease) return;
+            if (key==='v' && drafts.has(spare) && drafts.get(spare).id!==lease) releaseSpare();
+            // The game already sent this one description. If the browser was
+            // frozen past expiry let the bounded video retry recover, without
+            // applying its answer to a different socket or stopping audio.
+            if (claimed && drafts.get(spare)?.id!==lease) return;
             const pc=peer(key,lease,settings);
+            if (claimed) return;
+            const draft=drafts.get(pc);
+            if (draft) {
+                try {
+                    const body=await draft.description;
+                    if (body && peers.get(key)===pc) await link.send('offer',lease,body);
+                } catch (e) { if (peers.get(key)===pc) throw e; }
+                return;
+            }
             pc.addTransceiver(key==='v'?'video':'audio',{direction:'recvonly'});
             try { await link.publish(pc,lease||key,'offer',false,lease); }
             catch (e) { if (peers.get(key)===pc) throw e; }
         }
-        function pausePicture() {
+        function pausePicture(id) {
             const old=peers.get('v');
             peers.delete('v');
             picture=undefined;
@@ -178,15 +207,15 @@
             for (const track of media.getVideoTracks()) { media.removeTrack(track); track.stop(); }
             video.srcObject=null;
             old?.close();
-            if (old) prepareLocal();
+            if (old) prepareLocal(id);
         }
         async function receive({type,id,body}) {
             if (relay) {
                 if (type==='video') {
-                    if (body==='0') pausePicture();
+                    if (body==='0') pausePicture(id);
                     else if (quality>0 && !peers.has('v')) {
-                        picture=/^v[1-9][0-9]{0,9}$/.test(id)?id:'v';
-                        await subscribe('v',true);
+                        picture=renewal(id)?id:'v';
+                        await subscribe('v',true,body==='claimed' && renewal(id));
                     }
                 } else if (type==='relay') {
                     const key=body[0], pc=peers.get(key);

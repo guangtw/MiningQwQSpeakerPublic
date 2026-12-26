@@ -73,7 +73,7 @@ const StageLink = (() => {
             check();
         });
     }
-    async function publish(pc, id, type, restart=false, viewId) {
+    async function describe(pc, type, restart=false, viewId) {
         const local=type==='offer'?await pc.createOffer({iceRestart:restart}):await pc.createAnswer();
         await pc.setLocalDescription(stereo(local));
         await gather(pc);
@@ -83,7 +83,11 @@ const StageLink = (() => {
         // the relay and echoes this small per-viewer counter in its answer.
         const encoded = JSON.stringify(viewId?{type,sdp,viewId}:pc.localDescription);
         if (new TextEncoder().encode(encoded).length > 16384) throw Error('oversize');
-        await send(type,id,encoded);
+        return encoded;
+    }
+    async function publish(pc, id, type, restart=false, viewId) {
+        const encoded=await describe(pc,type,restart,viewId);
+        if (encoded && alive && pc.signalingState!=='closed') await send(type,id,encoded);
     }
     function accept(pc, body, expected, viewId) {
         const description = JSON.parse(body);
@@ -103,6 +107,6 @@ const StageLink = (() => {
         }
         return '';
     }
-    return {profiles, call, send, poll, publish, accept, renew, route, wait,
+    return {profiles, call, send, poll, describe, publish, accept, renew, route, wait,
         config:async () => (await call('config')).json(), close:() => { alive=false; events.abort(); }};
 })();

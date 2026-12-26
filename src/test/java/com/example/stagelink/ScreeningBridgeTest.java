@@ -57,10 +57,10 @@ public class ScreeningBridgeTest {
             assertNotEquals(0,bridge.firstVideoFrameNs);
             for (int i=1;i<=3;i++) {
                 String id="v"+i,previous=i==1?"":"-v"+(i-1);
-                bridge.post("video",Screening.ZERO,"0");
+                bridge.video(false,true);
                 assertFalse(bridge.currentVideo(""));
                 assertFalse(bridge.currentVideo(id));
-                bridge.post("video",Screening.ZERO,"1");
+                bridge.video(true,true);
                 assertFalse(bridge.currentVideo("v"));
                 assertTrue(bridge.currentVideo(id));
                 assertTrue(bridge.awaitingReplacement());
@@ -84,6 +84,8 @@ public class ScreeningBridgeTest {
         var client=new ScreeningClient(messages::add);
         var seat=java.util.UUID.randomUUID();
         try (var viewer=ScreeningBridge.receiver(2,true,true)) {
+            viewer.grant(new Screening.Patch(net.minecraft.util.math.BlockPos.ORIGIN,80,
+                    java.util.Set.of(),java.util.Set.of()),true,false);
             var fields=java.util.Map.of("viewer",viewer,"seat",seat,"wanted",2,"connected",true,"relayed",true);
             for (var entry:fields.entrySet()) {
                 var field=ScreeningClient.class.getDeclaredField(entry.getKey());
@@ -101,6 +103,43 @@ public class ScreeningBridgeTest {
             assertTrue(viewer.awaitingReplacement());
             assertTrue(client.watching());
         }
+    }
+
+    @Test(timeout=10000) public void localStandbyCannotPublishOrOutliveTheGenerationOrPolicy() throws Exception {
+        try (var http=HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build();
+             var bridge=ScreeningBridge.receiver(2,true,true)) {
+            assertNull(bridge.video(false,true));
+            assertEquals(403,standby(http,bridge,"v1","before-grant"));
+            bridge.grant(new Screening.Patch(net.minecraft.util.math.BlockPos.ORIGIN,80,
+                    java.util.Set.of(),java.util.Set.of()),true,false);
+            assertNull(bridge.video(false,true));
+            assertEquals(204,standby(http,bridge,"v2","wrong"));
+            assertEquals(204,standby(http,bridge,"v1","first"));
+            assertEquals(204,standby(http,bridge,"v1","duplicate"));
+            assertNull(bridge.next());
+            assertEquals(0,bridge.videoOfferNs);
+            assertEquals("first",bridge.video(true,true));
+            assertTrue(bridge.currentVideo("v1"));
+            assertEquals(bridge.resubscribeNs,bridge.videoOfferNs);
+            assertEquals(204,standby(http,bridge,"v1","late"));
+            assertNull(bridge.video(false,true));
+            assertEquals(204,standby(http,bridge,"v2","discard"));
+            assertNull(bridge.video(true,false));
+            assertNull(bridge.video(false,false));
+            assertEquals(204,standby(http,bridge,"v3","other-ice"));
+            assertNull(bridge.video(true,true));
+            assertNull(bridge.next());
+        }
+    }
+
+    private static int standby(HttpClient http, ScreeningBridge bridge, String id, String draft) throws Exception {
+        var request=HttpRequest.newBuilder(bridge.page().resolve("event"))
+                .timeout(Duration.ofSeconds(3))
+                .header("Origin","http://"+bridge.page().getAuthority())
+                .header("X-StageLink","1")
+                .POST(HttpRequest.BodyPublishers.ofString(new com.google.gson.Gson().toJson(
+                        new ScreeningBridge.Event("standby",id,draft)))).build();
+        return http.send(request,HttpResponse.BodyHandlers.discarding()).statusCode();
     }
 
     private static void phase(HttpClient http, ScreeningBridge bridge, String stage) throws Exception {

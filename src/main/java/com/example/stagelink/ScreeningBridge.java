@@ -51,6 +51,8 @@ final class ScreeningBridge implements AutoCloseable {
     long resubscribeNs;
     private int replacements;
     private volatile String picture="v";
+    private String standby, standbyId;
+    private long standbyUntil;
     private final ScreeningPaint paints=new ScreeningPaint();
     private boolean viewerConfigured;
     volatile long viewPaintNs;
@@ -185,14 +187,46 @@ final class ScreeningBridge implements AutoCloseable {
 
     // HTTP events from the previous MediaStream can be in flight when the
     // player resumes. Keep frame submission and the reset in the same order.
-    private synchronized String switchPicture(boolean enabled) {
-        if (!enabled) return picture="";
-        picture="v"+(++replacements);
+    synchronized String video(boolean enabled, boolean localOnly) {
+        if (closed || permission.getCount()!=0 || !relay || host || quality<=0) return null;
+        String id="v"+(replacements+1);
+        String draft=standby;
+        standby=null;
+        standbyId=null;
+        if (!enabled) {
+            picture="";
+            if (localOnly) {
+                standbyId=id;
+                standbyUntil=System.nanoTime()+2_000_000_000L;
+            }
+            if (!toPage.offer(new Event("video",localOnly?id:"","0"))) close();
+            return null;
+        }
+        ++replacements;
+        picture=id;
         paints.reset();
         videoOfferNs=videoSentNs=videoAnswerNs=videoTrackNs=refreshNs=0;
         firstVideoFrameNs=viewPaintNs=worldFrameNs=0;
         resubscribeNs=System.nanoTime();
-        return picture;
+        // Check the player's current policy on the game thread. The browser
+        // also renewed local ICE settings before depositing the draft. Never
+        // wait for disk, HTTP or a CEF callback on this thread.
+        boolean claim=localOnly && draft!=null && resubscribeNs-standbyUntil<0;
+        if (!toPage.offer(new Event("video",id,claim?"claimed":"1"))) {
+            close();
+            return null;
+        }
+        if (claim) videoOfferNs=resubscribeNs;
+        return claim?draft:null;
+    }
+
+    // Only one local, bounded offer. Do not put this on the outbound queue.
+    private synchronized void standby(Event event) {
+        if (!closed && standby==null && event.id.equals(standbyId)
+                && !event.body.isBlank() && event.body.getBytes(UTF_8).length<=MAX-2
+                && System.nanoTime()-standbyUntil<0) {
+            standby=event.body;
+        }
     }
 
     private synchronized String picturePhase(String route) {
@@ -212,9 +246,6 @@ final class ScreeningBridge implements AutoCloseable {
 
     void post(String type, UUID id, String body) {
         String label=id.toString();
-        if (relay && !host && type.equals("video")) {
-            label=switchPicture(body.equals("1"));
-        }
         if (!host && videoAnswerNs==0 && type.equals("relay") && body.startsWith("v|"))
             videoAnswerNs=System.nanoTime();
         if (!closed && !toPage.offer(new Event(type,label,body))) close();
@@ -330,7 +361,16 @@ final class ScreeningBridge implements AutoCloseable {
                             && event.id!=null && currentVideo(event.id) && videoOfferNs==0) videoOfferNs=System.nanoTime();
                     if (event == null || event.type == null || !event.type.matches("[a-z-]{1,24}") ||
                             event.body == null || event.body.getBytes(UTF_8).length > MAX ||
-                            event.id == null || event.id.length() > 36 || !toGame.offer(event)) {
+                            event.id == null || event.id.length() > 36) {
+                        ex.sendResponseHeaders(400,-1);
+                        return;
+                    }
+                    if (event.type.equals("standby")) {
+                        standby(event);
+                        ex.sendResponseHeaders(204,-1);
+                        return;
+                    }
+                    if (!toGame.offer(event)) {
                         ex.sendResponseHeaders(400,-1);
                         return;
                     }
@@ -358,6 +398,7 @@ final class ScreeningBridge implements AutoCloseable {
     @Override public void close() {
         if (closed) return;
         closed = true;
+        synchronized (this) { standby=standbyId=null; }
         permission.countDown();
         onSignal = null;
         startup.stop();

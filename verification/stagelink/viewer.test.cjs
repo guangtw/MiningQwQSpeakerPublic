@@ -52,7 +52,15 @@ async function setup(quality,relay=true,grant=null,settings={}) {
             }
             return {relay,quality,waiting:true,sound:true,...settings};
         },
-        async send(type){posts.push(type);}, async call(url){posts.push(url);},
+        async describe(pc,type,restart,viewId) {
+            assert.equal(pc.kind,'video');
+            assert.equal(pc.options.iceServers.length,0);
+            return JSON.stringify({type,viewId,sdp:'local-only'});
+        },
+        async send(type,id,body){
+            if (type==='standby' || type==='offer') assert.equal(JSON.parse(body).viewId,id);
+            posts.push(type);
+        }, async call(url){posts.push(url);},
         poll(onEvent,onClose){receive=onEvent;disconnect=onClose;},
         async publish(pc,key){offers.push({pc,key});}, async accept(){}, async route(){return 'host';},
         close(){posts.push('closed');}
@@ -213,6 +221,41 @@ test('no standby STUN or TURN traffic and a renewal cannot lower the original po
         assert.equal(c.offers[2].pc.options.iceTransportPolicy,policy);
         assert.equal(c.offers[2].pc.options.iceServers[0].urls,'turn:fresh.invalid');
         c.disconnect();
+    }
+});
+
+test('the private description has no outbound offer before resume and is claimed at most once',async()=>{
+    for (const action of ['claimed','normal','other','policy','late','exit']) {
+        const settings={policy:'all',ice:[]};
+        const c=await setup(2,true,null,settings);
+        const [{pc:old},{pc:audio}]=c.offers;
+        audio.track('audio');
+        await c.event('video','0','v1');
+        const spare=c.sockets[2];
+        assert.ok(old.closed);
+        assert.equal(spare.kind,'video');
+        assert.equal(c.offers.length,2);
+        assert.equal(c.posts.filter(t=>t==='standby').length,1);
+        assert.ok(!c.posts.includes('offer'));
+        if (action==='policy') settings.policy='relay';
+        if (action==='late') c.timers.forEach(f=>f());
+        if (action!=='exit') {
+            await c.event('video',action==='claimed'||action==='late'?'claimed':'1',action==='other'?'v2':'v1');
+            if (action==='policy' || action==='other') {
+                assert.ok(spare.closed);
+                assert.equal(c.offers[2].pc.options.iceTransportPolicy,settings.policy);
+            } else if (action!=='late') {
+                assert.equal(c.offers.length,2);
+                spare.track('video');
+                await c.turn();
+                c.frame();
+                assert.ok(c.posts.includes('phase-frame-v1'));
+            }
+            assert.equal(c.posts.filter(t=>t==='offer').length,Number(action==='normal'));
+        }
+        assert.ok(!audio.closed && !c.sink.paused);
+        c.disconnect();
+        assert.ok(c.sockets.every(p=>p.closed));
     }
 });
 

@@ -601,6 +601,12 @@ public final class ScreeningClient {
     private void picture(boolean enabled) {
         String value=enabled?"1":"0";
         send(FILM_VIDEO,seat,value);
-        if (relayed) viewer.post("video",seat,value);
+        if (relayed) {
+            String prepared=viewer.video(enabled,StageNetwork.localIceOnly());
+            if (prepared!=null) {
+                viewer.videoSentNs=System.nanoTime();
+                send(FILM_RELAY,seat,"v|"+prepared);
+            }
+        }
     }
 }

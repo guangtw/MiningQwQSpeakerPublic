@@ -99,6 +99,10 @@ public final class StageNetwork {
         var n=StageClient.network();
         return n!=null && n.mode==3 ? "relay" : "all";
     }
+    static boolean localIceOnly() {
+        var n=StageClient.network();
+        return n==null || n.mode==0;
+    }
 
     public void choose(int choice) {
         if (choice<0 || choice>3 || choice>=2 && !offersRelay()) return;
