@@ -47,6 +47,7 @@ final class StagePeer {
     private InputStream input;
     private OutputStream output;
     private volatile boolean closed;
+    private volatile boolean navigated;
     private boolean signaled;
 
     StagePeer(Asset asset, boolean sending, Consumer<String> signal) throws IOException {
@@ -114,6 +115,7 @@ final class StagePeer {
             }
             byte[] data;
             if (page && "GET".equals(ex.getRequestMethod())) {
+                navigated=true;
                 if (route.isEmpty()) data = "<!doctype html><script src='link.js'></script>".getBytes(UTF_8);
                 else try (var js = StagePeer.class.getResourceAsStream("/com/example/" + (voice==null ? "stagelink.js" : route.equals("audio.js") ? "mic-processor.js" :
                         game ? "relay-voice.js" : "mic.js"))) {
@@ -183,7 +185,7 @@ final class StagePeer {
         if (!"POST".equals(ex.getRequestMethod())) throw new IOException();
         int limit = route.equals("chunk") ? BLOCK : 16384;
         byte[] data = ex.getRequestBody().readNBytes(limit+1);
-        if (data.length > limit) throw new IOException();
+        if (closed || data.length > limit) throw new IOException();
         switch (route) {
             case "state" -> {
                 String next = new String(data,UTF_8);
@@ -256,7 +258,7 @@ final class StagePeer {
         closed=true;
         if(voice!=null) voice.close();
         if (browser != null) {
-            try { browser.close(true); } catch (RuntimeException ignored) {}
+            com.example.client.BrowserRetirement.retire(browser,navigated);
             browser = null;
         }
         WORK.execute(() -> {

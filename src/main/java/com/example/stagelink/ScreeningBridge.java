@@ -259,7 +259,7 @@ final class ScreeningBridge implements AutoCloseable {
         if (audio != null) audio.close();
         if (browser != null) {
             try { browser.removeOnPaintListener(firstPaint); } catch (RuntimeException ignored) {}
-            try { browser.close(true); } catch (RuntimeException ignored) {}
+            com.example.client.BrowserRetirement.retire(browser,lastRequest!=0);
             browser = null;
         }
         toPage.clear();

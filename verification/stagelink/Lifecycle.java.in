@@ -1,0 +1,93 @@
+package qa.stagelink;
+
+import com.example.stagelink.Asset;
+import de.keksuccino.rinku.Rinku;
+import de.keksuccino.rinku.RinkuBrowser;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.screen.TitleScreen;
+import org.cef.CefClient;
+
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+
+/** Cancel real local transfers before their first tick. No peer, media or network service is needed. */
+public final class Lifecycle implements ClientModInitializer {
+    private final List<RinkuBrowser> retired = new ArrayList<>();
+    private final int count = Integer.getInteger("probe.count", 16);
+    private int ticks, early, pending;
+    private final AtomicInteger sent=new AtomicInteger();
+    private boolean finished;
+
+    @Override public void onInitializeClient() {
+        ClientTickEvents.END_CLIENT_TICK.register(c -> {
+            if (finished || c.getOverlay()!=null || !(c.currentScreen instanceof TitleScreen) || !Rinku.isInitialized()) return;
+            try {
+                if (++ticks % 6 == 0 && retired.size()<count) {
+                    cancel();
+                    if (retired.size()<count) cancel();
+                }
+                if (retired.size()==count && (ticks>count*3+10) && drained()) {
+                    if (early==0 || pending==0 || sent.get()!=0) throw new AssertionError("Did not cancel a pending transfer cleanly");
+                    finished=true;
+                    System.out.println("[SL-LIFETIME] closed="+count+" early="+early+" pending="+pending+" signaled="+sent);
+                    c.scheduleStop();
+                } else if (ticks>count*3+400) {
+                    throw new AssertionError("Native browser or renderer retained after early cancellation");
+                }
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Unexpected Rinku or StagePeer layout", e);
+            }
+        });
+    }
+
+    private void cancel() throws ReflectiveOperationException {
+        var type=Class.forName("com.example.stagelink.StagePeer");
+        var create=type.getDeclaredConstructor(Asset.class, boolean.class, Consumer.class);
+        create.setAccessible(true);
+        Object peer=create.newInstance(new Asset("asset://"+"0".repeat(64)+".wav"), false,
+                (Consumer<String>) ignored -> sent.incrementAndGet());
+        var close=type.getDeclaredMethod("close");
+        close.setAccessible(true);
+        var browser=(RinkuBrowser)field(type,"browser").get(peer);
+        retired.add(browser);
+        if (!browser.isValid()) early++;
+        if (registered(browser, true)) pending++;
+        close.invoke(peer);
+        close.invoke(peer);
+        if (!field(type,"closed").getBoolean(peer) || field(type,"browser").get(peer)!=null)
+            throw new AssertionError("Transfer still owns browser");
+    }
+
+    private static Field field(Class<?> type, String name) throws ReflectiveOperationException {
+        var value=type.getDeclaredField(name);
+        value.setAccessible(true);
+        return value;
+    }
+
+    // Pinned test dependency only. A pre-creation browser also reports !isValid(),
+    // so check both native sets, the close callback and Rinku's render cleanup.
+    private static boolean registered(RinkuBrowser b, boolean creatingOnly) throws ReflectiveOperationException {
+        var client=Rinku.getClient().getHandle();
+        var map=(Map<?,?>)field(CefClient.class,"browser_").get(client);
+        var creating=(Set<?>)field(CefClient.class,"pendingBrowserCreations_").get(client);
+        synchronized (map) {
+            return creating.contains(b) || (!creatingOnly && map.containsValue(b));
+        }
+    }
+
+    private boolean drained() throws ReflectiveOperationException {
+        var closed=field(Class.forName("org.cef.browser.CefBrowser_N"), "isClosed_");
+        var cleanup=field(RinkuBrowser.class,"rendererCleanupStarted");
+        for (var b:retired) {
+            if (registered(b,false) || !closed.getBoolean(b) || !cleanup.getBoolean(b) || b.isValid()) return false;
+        }
+        return true;
+    }
+}

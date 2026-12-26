@@ -332,7 +332,9 @@ public final class MicClient {
                     if (links.size()>=12) return;
                     var pipe=new MicPipe(tx ? desk : listening);
                     var peer=new StagePeer(null,tx,sdp->MinecraftClient.getInstance().execute(()->{
-                        if(links.containsKey(id)) send(MIC_SDP,id,sdp);
+                        // A game-relayed replacement can reuse the direct link's id.
+                        var current=links.get(id);
+                        if(current!=null && current.voice==pipe && !current.game) send(MIC_SDP,id,sdp);
                     }),pipe,game);
                     links.put(id,peer);
                     if(tx) outputs.add(pipe);

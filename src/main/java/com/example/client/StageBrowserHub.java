@@ -95,13 +95,10 @@ public final class StageBrowserHub {
         }
         if (previous != null) {
             try {
-                try {
-                    previous.setFocus(false);
-                } finally {
-                    previous.close();
-                }
-            } catch (RuntimeException ex) {
-                MiningQwQMod.LOGGER.warn("[StageBrowser] Could not close world browser", ex);
+                if (previous.isValid()) previous.setFocus(false);
+            } catch (RuntimeException | LinkageError ignored) {
+            } finally {
+                BrowserRetirement.retire(previous,false);
             }
         }
     }

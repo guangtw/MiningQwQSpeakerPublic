@@ -104,6 +104,7 @@ public class ClientModInitializer implements net.fabricmc.api.ClientModInitializ
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             try {
+                BrowserRetirement.drain();
                 ClientConcertAudioManager.getInstance().clientTick();
                 ScreenMediaProbeClient.clientTick();
                 StageCefAudioBridge.get().clientTick();
