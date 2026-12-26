@@ -136,7 +136,14 @@ async function stagePage(browser, host, upstream) {
                 const event = JSON.parse(payload);
                 events[event.type] ??= Date.now();
                 trace(host ? 'host' : 'viewer', event.type, event.body.length);
-                if (event.type === 'offer') queue.push(await exchange(host,event));
+                if (event.type === 'offer') {
+                    if (!host && event.id === 'v') {
+                        state.requests=0; // one budget for each WHEP lease
+                        state.picture={offer:Date.now()};
+                    }
+                    queue.push(await exchange(host,event));
+                    if (!host && event.id === 'v') state.picture.answer=Date.now();
+                }
                 if (!host && event.type === 'keyframe') {
                     assert.ok(++state.requests<=3, 'unbounded keyframe requests');
                     upstream.queue.push({type:'keyframe', id:'', body:''});
@@ -148,7 +155,11 @@ async function stagePage(browser, host, upstream) {
                     state.firstPcm ??= Date.now();
                     state.pcm++;
                 }
-            } else if (file.startsWith('phase-')) events[file] ??= Date.now();
+            } else if (file.startsWith('phase-')) {
+                events[file] ??= Date.now();
+                if (state.picture && (file==='phase-video' || file==='phase-frame'))
+                    state.picture[file.slice(6)] ??= Date.now();
+            }
             else throw Error('unknown route');
             res.writeHead(204).end();
         } catch (e) {
@@ -253,6 +264,32 @@ async function run() {
         await wait(1200);
         assert.ok(guest.pcm>privateAfterOut, 'closing the video subscription also stopped audio');
         assert.equal(await guest.page.evaluate(()=>!!document.querySelector('video').srcObject),false);
+        // Observe a genuinely new stream. Neither the last displayed colour nor
+        // an already connected audio peer is evidence of a video recovery.
+        await guest.page.evaluate(() => {
+            Object.assign(window.samples,{frames:0,first:null,bands:null,visible:false,lastColour:null});
+        });
+        const priorPicture=guest.picture;
+        const audioBefore=guest.pcm;
+        const rejoin=Date.now();
+        guest.queue.push({type:'video',id:'',body:'1'});
+        await wait(450);
+        const resumed=await guest.page.evaluate(()=>window.samples);
+        await wait(1000);
+        const afterResume=await guest.page.evaluate(()=>window.samples);
+        const recovery={
+            newLease:guest.picture!==priorPicture,
+            timesMs:Object.fromEntries(Object.entries(guest.picture).map(([k,t])=>[k,t-rejoin])),
+            firstBandsMs:delta(afterResume.bands,rejoin), framesAt450ms:resumed.frames,
+            bandsAt450ms:resumed.visible && resumed.bands!==null && resumed.bands<=rejoin+450,
+            frames:afterResume.frames, audioPackets:guest.pcm-audioBefore, refreshes:guest.requests
+        };
+        console.log(JSON.stringify({recovery}));
+        assert.ok(recovery.newLease && guest.picture.frame && recovery.bandsAt450ms,
+            'WHEP resume missed the new decodable picture');
+        assert.ok(afterResume.visible && afterResume.frames>resumed.frames && recovery.audioPackets>0,
+            'video or audio stalled after resume');
+        assert.deepEqual([...guest.problems,...host.problems,...late.problems],[]);
         await host.page.click('#broadcast');
         await until(host,'end');
     } finally {

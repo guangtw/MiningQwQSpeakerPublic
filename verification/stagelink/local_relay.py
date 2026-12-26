@@ -125,7 +125,8 @@ def main():
                            check=True, timeout=120)
         traffic = log.read_text('utf8')
         assert traffic.count('is publishing to path') == 1
-        assert traffic.count('is reading from path') == count*2
+        # The opening fixture releases and re-subscribes to just the picture.
+        assert traffic.count('is reading from path') == count*2 + int(args.opening)
 
 
 if __name__ == '__main__':
