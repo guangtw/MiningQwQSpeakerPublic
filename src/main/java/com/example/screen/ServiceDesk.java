@@ -156,7 +156,8 @@ final class ServiceDesk {
         if (page==3) {
             d.label(remove?"关闭并清除此服务的配置":"确认替换此项的完整配置",x,y+4,w,GOLD);
             d.label("本机所有世界共用，文件中以明文保存。",x,row+4,w,TYPE);
-            d.label(remove?"现有云端文件不会删除，其他服务不变。":
+            d.label(slot==RELAY?"将结束使用旧配置的放映。好友直连不受影响。":
+                    remove?"现有云端文件不会删除，其他服务不变。":
                     slot==STORAGE && !value(4).isEmpty()?"已指定公开读地址，链接可能被转发。":
                     "只向玩家提供所选服务和临时授权。",x,row+step+4,w,DIM);
             d.label("config/miningqwq/stagelink-server.properties",x,row+2*step+4,w,MUTE);

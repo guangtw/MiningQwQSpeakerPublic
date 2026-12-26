@@ -308,6 +308,13 @@ public final class ScreeningDirectory {
             if (room.desk == console) room.stop("全场待机");
     }
 
+    /** A confirmed change of relay credentials revokes the previous leases,
+     * including WHIP/WHEP offers still waiting on the I/O executor. */
+    static void relayChanged() {
+        for (var room : List.copyOf(rooms.values()))
+            if (room.relay!=null) room.stop("转播配置已变更，请重新开播");
+    }
+
     static void clear() {
         for (var r : rooms.values()) if (r.upstream!=null) r.upstream.close();
         for (var s : seats.values()) {

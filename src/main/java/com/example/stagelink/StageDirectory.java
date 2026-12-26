@@ -231,6 +231,7 @@ public final class StageDirectory {
     }
 
     static void refreshServices(StageSetup.Slot slot) {
+        if (slot==StageSetup.Slot.RELAY) ScreeningDirectory.relayChanged();
         members.forEach((player,member)->{
             if (slot==StageSetup.Slot.STORAGE) member.storage.clear();
             if (slot==StageSetup.Slot.ICE) member.nextGrant=0;

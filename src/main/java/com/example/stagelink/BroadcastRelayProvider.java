@@ -8,7 +8,6 @@ import java.net.URI;
 import java.util.Base64;
 import java.util.Properties;
 import java.util.UUID;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
@@ -25,13 +24,14 @@ final class BroadcastRelayProvider {
     private static final int MAX = 16_384;
     private final URI base;
     private final String auth;
-    private final Semaphore inflight = new Semaphore(48);
+    private final RelayNegotiations negotiations;
     final int capacity;
 
     private BroadcastRelayProvider(URI base, String auth, int capacity) {
         this.base = base;
         this.auth = auth;
         this.capacity = capacity;
+        negotiations = new RelayNegotiations(capacity,StageServices.IO);
     }
 
     static BroadcastRelayProvider create(Properties config) {
@@ -142,21 +142,24 @@ final class BroadcastRelayProvider {
 
     Lease exchange(UUID stream, Track track, String request, Consumer<String> result) {
         var services = StageServices.get();
-        if (services==null || services.relay!=this || !inflight.tryAcquire()) return null;
+        if (services==null || services.relay!=this) return null;
         var lease = new Lease();
         var uri = URI.create(base+"/mq-"+stream+(track==Track.PUBLISH?"/whip":"/whep"));
-        StageServices.IO.execute(() -> {
+        java.util.function.BooleanSupplier cancelled = () ->
+                lease.closed.get() || StageServices.get()!=services || services.relay!=this;
+        Consumer<String> deliver = answer -> {
+            if (cancelled.getAsBoolean()) { lease.close(); return; }
+            services.main.execute(() -> {
+                if (cancelled.getAsBoolean()) lease.close();
+                else result.accept(answer);
+            });
+        };
+        boolean accepted=negotiations.submit(cancelled, () -> {
             String answer;
             try { answer = post(uri,offer(request,track),lease); }
             catch (IOException | RuntimeException failure) { answer = ""; }
-            finally { inflight.release(); }
-            if (StageServices.get()!=services) { lease.close(); return; }
-            String data = answer;
-            services.main.execute(() -> {
-                if (!lease.closed.get() && StageServices.get()==services) result.accept(data);
-                else lease.close();
-            });
-        });
-        return lease;
+            deliver.accept(answer);
+        }, () -> deliver.accept(""));
+        return accepted ? lease : null;
     }
 }
