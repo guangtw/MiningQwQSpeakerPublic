@@ -1,6 +1,8 @@
 """Read actual in-game captures. Do not modify the screenshots."""
 from PIL import Image
 
+SHOTS = ('wall', 'motion', 'pause', 'resume')
+
 
 def bands(path):
     # Camera is centred on a north-facing 7x4 wall. Allow the 16:10 tab's black bars,
@@ -20,11 +22,24 @@ def bands(path):
     return result
 
 
+def measure(folder, version, names=SHOTS):
+    return {name: bands(folder / (version + '-film-' + name + '.png'))
+            for name in names}
+
+
+def verify_samples(samples):
+    if set(samples) != set(SHOTS):
+        raise AssertionError(f'incomplete set of screenshots: {samples}')
+    for name in ('wall', 'motion', 'resume'):
+        if len(samples[name]) != 6 or min(samples[name]) < 9:
+            raise AssertionError(f'{name} colour bars missing: {samples}')
+    if len(samples['pause']) != 6 or sum(samples['pause']) >= 5:
+        raise AssertionError(f'video visible during pause: {samples}')
+
+
 def verify(folder, version):
-    samples = {name: bands(folder / (version + '-film-' + name + '.png'))
-               for name in ('wall', 'motion', 'pause', 'resume')}
-    assert min(min(samples[k]) for k in ('wall', 'motion', 'resume')) >= 9, samples
-    assert sum(samples['pause']) < 5, samples
+    samples = measure(folder, version)
+    verify_samples(samples)
     return samples
 
 

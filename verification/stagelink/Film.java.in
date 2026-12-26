@@ -75,6 +75,10 @@
             return;
         }
         if(c.currentScreen!=null && c.currentScreen.getClass().getSimpleName().equals("ScreeningInvite")) {
+            if (inviteAt==0) {
+                inviteAt=System.nanoTime();
+                mark("invite",inviteAt);
+            }
             if(++inviteTicks==12 && projectedTicks==0) {
                 if (field(c.currentScreen,"recovery").getBoolean(c.currentScreen)) {
                     long waited=System.nanoTime()-firstTry;
@@ -95,6 +99,7 @@
                     firstTry=System.nanoTime();
                     record("stall");
                 }
+                mark("accept",System.nanoTime());
                 finish.invoke(screen,projectedTicks>=41 ? 0 : 2);
                 inviteTicks=0;
             }
@@ -109,6 +114,7 @@
         var meter=com.example.audio.StageEnvelope.read(desk.asLong());
         if(age%40==0) System.out.println("[FILM-QA] "+film.status()+" / "+film.describe(desk)+" level="+film.level()+
                 " delay="+film.delayMs()+" speaker="+cabinet+" meter="+meter+" projected="+projectedTicks);
+        observeOpening(c,film,sound && meter>.02);
         var b=film.display();
         if (reconnect && projectedTicks>=9 && !done.contains("restoredIce")) {
             if (done.add("startIce")) {
@@ -138,11 +144,12 @@
                         cells.add(tile.getCellY()*7+tile.getCellX());
                 }
                 System.out.println("[FILM-QA] correct tiles="+cells.size());
+                mark("shot",System.nanoTime());
                 shot(c,"film-wall");
                 check("projected",cells.size()==28);
             }
             if(projectedTicks==15) { StageClient.consent(true); StageClient.consent(false); }
-            if(projectedTicks==27) { shot(c,"film-motion");film.toggleSaving(); }
+            if(projectedTicks==27) { opening.add("end");shot(c,"film-motion");film.toggleSaving(); }
             if(projectedTicks==41) { shot(c,"film-resume");record("resumed"); }
         }
         if(projectedTicks>=27 && film.saving() && field(film,"paused").getBoolean(film) && sound && ++pauseTicks==18) {

@@ -1,0 +1,33 @@
+    // All times are observations on the guest relative to the first invite. This test
+    // never drives playback or the screenshot counter from a decoded-frame signal.
+    final Set<String> opening = new HashSet<>();
+    long inviteAt, lastSample;
+
+    void mark(String stage, long at) {
+        if (inviteAt != 0 && at >= inviteAt && opening.add(stage))
+            System.out.println("[FILM-OPEN] "+stage+"="+(at-inviteAt)/1_000_000L);
+    }
+
+    void observeOpening(MinecraftClient c, ScreeningClient film, boolean audible) throws Exception {
+        if (owner || inviteAt==0 || opening.contains("end")) return;
+        long now=System.nanoTime();
+        var view=field(film,"viewer").get(film);
+        if (view==null) return;
+        mark("seat",now);
+        if (field(view,"lastRequest").getLong(view)!=0) mark("page",now);
+        if (field(film,"connected").getBoolean(film)) mark("connected",now);
+        if (!field(film,"hidden").getBoolean(film))
+            mark(field(film,"frozen").getBoolean(film)?"hold":"play",now);
+        if (film.level()>2) mark("pcm",now);
+        if (audible) mark("meter",now);
+        if (!opening.contains("frame") && !opening.contains("legacy")) {
+            try {
+                long frame=field(view,"firstVideoFrameNs").getLong(view);
+                if (frame!=0) mark("frame",frame);
+            } catch (NoSuchFieldException olderJar) { opening.add("legacy"); }
+        }
+        var b=(de.keksuccino.rinku.RinkuBrowser)field(view,"browser").get(view);
+        if (b==null || b.getRenderer()==null || !b.getRenderer().isTextureReady()) return;
+        mark("texture",now);
+        // OPTIONAL_GL_SAMPLING
+    }

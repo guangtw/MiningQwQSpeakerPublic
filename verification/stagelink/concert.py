@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import socket
@@ -17,11 +18,15 @@ HERE = Path(__file__).resolve().parent
 
 def build_mod(tmp, version, cp, jdk, roles='ab'):
     source = (HERE/'Concert.java.in').read_text('utf8')
-    source=source.replace('    void tick(MinecraftClient c) {',(HERE/'Mics.java.in').read_text('utf8')+'\n    void tick(MinecraftClient c) {')
-    source=source.replace('    void tick(MinecraftClient c) {',(HERE/'Film.java.in').read_text('utf8')+'\n    void tick(MinecraftClient c) {')
-    source=source.replace('    void tick(MinecraftClient c) {',(HERE/'Show.java.in').read_text('utf8')+'\n    void tick(MinecraftClient c) {')
-    source=source.replace('    void tick(MinecraftClient c) {',(HERE/'Services.java.in').read_text('utf8')+'\n    void tick(MinecraftClient c) {')
     modern = version == '26.3'
+    opening = (HERE/'Opening.java.in').read_text('utf8')
+    if not modern:
+        source = source.replace('package qa.stagelink;', 'package qa.stagelink;\nimport static org.lwjgl.opengl.GL30.*;')
+        opening = opening.replace('// OPTIONAL_GL_SAMPLING', 'sample(c,film,b,now);')
+        opening += (HERE/'OpeningGL.java.in').read_text('utf8')
+    hook = '    void tick(MinecraftClient c) {'
+    parts = [(HERE/(name+'.java.in')).read_text('utf8') for name in ('Mics','Film','Show','Services')]
+    source = source.replace(hook, '\n'.join([*parts, opening, hook]))
     if modern:
         source=source.replace("net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory,",
                               "net.minecraft.client.Screenshot.grab(c.gameDirectory,").replace(
@@ -55,26 +60,30 @@ def build_mod(tmp, version, cp, jdk, roles='ab'):
         if (both==65 && c.currentScreen instanceof com.example.screen.MusicConsoleScreen screen)
             ((net.minecraft.client.gui.screen.Screen)screen).onFilesDropped(List.of(dir.resolve("tone.wav"),dir.resolve("next.wav")));
         """)
-    (tmp/'Concert.java').write_text(source, 'utf8')
-    args = ['-cp', cp, '-encoding', 'UTF-8', '-proc:none', '-d', 'qa', 'Concert.java']
+    compile_probe(tmp, version, cp, jdk, roles, 'Concert', source)
+
+
+def compile_probe(tmp, version, cp, jdk, roles, name, source):
+    (tmp/(name+'.java')).write_text(source, 'utf8')
+    args = ['-cp', cp, '-encoding', 'UTF-8', '-proc:none', '-d', 'qa', name+'.java']
     (tmp/'qa.args').write_text('\n'.join('"'+a.replace('\\','/')+'"' for a in args), 'utf8')
-    subprocess.run([jdk/'javac.exe','@qa.args'],cwd=tmp, check=True)
+    subprocess.run([run.java_tool(jdk,'javac'),'@qa.args'],cwd=tmp, check=True)
     with zipfile.ZipFile(tmp/'qa.jar','w') as z:
         z.writestr('fabric.mod.json',json.dumps(dict(schemaVersion=1,id='qa_concert',version='1',
-                   environment='client',entrypoints={'client':['qa.stagelink.Concert']})))
+                   environment='client',entrypoints={'client':['qa.stagelink.'+name]})))
         for f in (tmp/'qa').rglob('*.class'):
             z.write(f, f.relative_to(tmp/'qa').as_posix())
     jar = tmp/'qa.jar'
-    if not modern:
+    if version != '26.3':
         cache = Path(os.environ['GRADLE_USER_HOME'])/'caches'
         repo = cache/'modules-2/files-2.1'
         tr = [next((repo/'net.fabricmc/tiny-remapper/0.10.4').rglob('*.jar')),
-              next((repo/'net.fabricmc/mapping-io').rglob('mapping-io-*.jar'))]
-        tr += [Path(p) for p in cp.split(';') if Path(p).name.startswith('asm')]
+              next((repo/'net.fabricmc/mapping-io/0.6.1').rglob('mapping-io-0.6.1.jar'))]
+        tr += [Path(p) for p in cp.split(os.pathsep) if Path(p).name.startswith('asm')]
         maps = next((cache/'fabric-loom'/version).rglob('mappings.tiny'))
-        subprocess.run([jdk/'java.exe','-cp',';'.join(map(str,tr)),'net.fabricmc.tinyremapper.Main',
+        subprocess.run([run.java_tool(jdk,'java'),'-cp',os.pathsep.join(map(str,tr)),'net.fabricmc.tinyremapper.Main',
                         jar,tmp/'mapped.jar',maps,'named','intermediary',
-                        next(k for k in cp.split(';') if 'minecraft-merged-' in k)], cwd=tmp, check=True)
+                        next(k for k in cp.split(os.pathsep) if 'minecraft-merged-' in k)], cwd=tmp, check=True)
         jar = tmp/'mapped.jar'
     for role in roles:
         shutil.copyfile(jar,tmp/role/'mods/probe.jar')
@@ -111,7 +120,7 @@ def concert(tmp, args):
     if args.swarm:
         (tmp/'swarm').touch()
     roles='abc' if args.mics or args.swarm else 'ab'
-    jdk, report = run.prepare(args.mc.resolve(), v, tmp, None, roles)
+    jdk, report = run.prepare(args.mc.resolve(), v, tmp, args.jar, roles)
     if args.gallery:
         report['gallery']=True
         camera=tmp/'a/game.args'
@@ -151,19 +160,18 @@ def concert(tmp, args):
             (tmp/'reconnect').touch()
         report['relay']=bool(args.relay)
         report['turn']=bool(args.turn)
-        subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc2=size=960x540:rate=30:duration=46',
-            '-f','lavfi','-i','aevalsrc=0.12*sin(2*PI*370*t)|0.1*sin(2*PI*740*t):s=48000:d=46',
-            '-c:v','libvpx','-deadline','realtime','-cpu-used','6','-b:v','1300k','-c:a','libopus','-b:a','96k',tmp/'test.webm'],check=True)
+        from media import clip
+        report['clipSha256']=clip(tmp/'test.webm', cache=args.clip_cache)
     browser = None
     proc = []
     def launch(role):
         game = tmp/role
         quick = ['--quickPlaySingleplayer','probe'] if role=='a' else ['--quickPlayMultiplayer','127.0.0.1:'+str(port)]
         with (args.out/(v+'-'+role+'.log')).open('wb') as log:
-            proc.append(subprocess.Popen([jdk/'java.exe','-Dprobe.port='+str(port),
-                '-Dprobe.first=sl-'+hashes[0],'-Dprobe.second=sl-'+hashes[1],
-                '-Dprobe.inband='+(args.inband or ''),'-Dprobe.storage='+(args.storage or ''),'-Dprobe.turn='+str(bool(args.turn)).lower(),'-Dprobe.relay='+str(bool(args.relay)).lower(),'-Dprobe.show='+str(args.source=='show').lower(),'-Dprobe.mics='+str(args.mics).lower(),'-Dprobe.film='+str(args.film).lower(),'-Dprobe.lights='+str(args.lights).lower(),'@game.args',*quick],cwd=game,stdout=log,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW,
-                env={**os.environ,'APPDATA':str(game/'appdata'),'LOCALAPPDATA':str(game/'appdata/Local')}))
+            proc.append(subprocess.Popen([run.java_tool(jdk,'java'),'-Dprobe.port='+str(port),
+                '-Dprobe.sample='+str(args.sample_pixels).lower(),'-Dprobe.first=sl-'+hashes[0],'-Dprobe.second=sl-'+hashes[1],
+                '-Dprobe.inband='+(args.inband or ''),'-Dprobe.storage='+(args.storage or ''),'-Dprobe.turn='+str(bool(args.turn)).lower(),'-Dprobe.relay='+str(bool(args.relay)).lower(),'-Dprobe.show='+str(args.source=='show').lower(),'-Dprobe.mics='+str(args.mics).lower(),'-Dprobe.film='+str(args.film).lower(),'-Dprobe.lights='+str(args.lights).lower(),'@game.args',*quick],cwd=game,stdout=log,stderr=subprocess.STDOUT,creationflags=run.NO_WINDOW,
+                env=run.client_environment(game)))
     def wait(name, test=None, timeout=110):
         print(v, name, flush=True)
         until = time.monotonic()+timeout
@@ -179,7 +187,8 @@ def concert(tmp, args):
     def starts(role):
         log = (args.out/(v+'-'+role+'.log')).read_text('utf8',errors='replace')
         return [line.split('seekBaseMs=')[1].split()[0] for line in log.splitlines() if 'seekBaseMs=' in line and '主时钟开播' in line]
-    try:
+    def exercise():
+        nonlocal browser
         launch('a')
         wait('ready')
         launch('b')
@@ -196,7 +205,7 @@ def concert(tmp, args):
             wait('hostReady')
             with (args.out/(v+'-operator.log')).open('wb') as log:
                 browser=subprocess.Popen(['node',HERE/'screening.cjs',tmp,args.out/(v+'-host.png'),args.source],
-                    stdout=log,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW)
+                    stdout=log,stderr=subprocess.STDOUT,creationflags=run.NO_WINDOW)
             score=['program','scoreMusic','audiencePlaying','seekMix','audienceSeek','videoSeek','audienceRewind',
                    'videoRewind','videoContinue','showDone'] if args.source=='show' else []
             repair = ['offerLost','recovery'] if args.reconnect else []
@@ -293,6 +302,10 @@ def concert(tmp, args):
             report['requests']=dict(args.requests)
         report['noPart'] = not list(outputs[0].parent.glob('*.part'))
         assert report['noPart']
+
+    captured = set()
+    try:
+        exercise()
     finally:
         (tmp/'stop').touch()
         if browser is not None:
@@ -314,6 +327,7 @@ def concert(tmp, args):
         if args.film or args.lights or args.mics or args.storage=='wizard':
             for shot in tmp.glob('*/screenshots/*.png'):
                 shutil.copyfile(shot,args.out/(v+'-'+shot.name))
+                captured.add(shot.name)
         if args.shader:
             active=[]
             for who in ('ac' if args.mics else 'b'):
@@ -325,27 +339,48 @@ def concert(tmp, args):
                     active.append(who)
             report['irisActive']=''.join(active)
         report['exit'] = [p.returncode for p in proc]
-        print(report, flush=True)
-        (args.out/(v+'.json')).write_text(json.dumps(report,indent=2)+'\n','utf8')
-        if args.film and report.get('cleanWorld'):
-            assert report['exit']==[0,0] and report['browserExit']==0
-            from wall import verify
-            report['colourSamples']=verify(args.out,v)
-            (args.out/(v+'.json')).write_text(json.dumps(report,indent=2)+'\n','utf8')
+        guest = args.out/(v+'-b.log')
+        if args.film and len(proc)>=2 and guest.is_file():
+            lines=guest.read_text('utf8',errors='replace')
+            report['openingMs']={key:int(value) for key,value in
+                                  re.findall(r'\[FILM-OPEN\] ([a-zA-Z]+)=([0-9]+)',lines)}
+            report['readback']=args.sample_pixels
+        if args.film:
+            from wall import measure, SHOTS
+            names = [name for name in SHOTS if f'film-{name}.png' in captured]
+            report['colourSamples']=measure(args.out,v,names)
+        # Also persist partial results and failed colour counts. Never reuse a previous PNG.
+        report['verified']=False
+        report_file=args.out/(v+'.json')
+        report_file.write_text(json.dumps(report,indent=2)+'\n','utf8')
+    assert report['exit']==[0]*len(roles), report['exit']
+    if args.film:
+        from wall import verify_samples
+        assert report['cleanWorld'] and report['browserExit']==0, 'screening failed to shut down'
+        verify_samples(report['colourSamples'])
+        if args.relay:
+            traffic=(args.out/(v+'-relay.log')).read_text('utf8')
+            report['upstreams']=traffic.count('is publishing to path')
+            report['subscriptions']=traffic.count('is reading from path')
+            assert report['upstreams']==1, 'expected one upstream for the room'
+            assert report['subscriptions']>=5, 'viewer tracks missing'
     if args.gallery and not args.shader:
         from wall import transmitter
+        assert {'hand-live.png', 'hand-off.png'} <= captured
         report['transmitterPixels']=transmitter(args.out,v)
-        (args.out/(v+'.json')).write_text(json.dumps(report,indent=2)+'\n','utf8')
     if args.shader:
         assert report['irisActive']==('ac' if args.mics else 'b')
-    assert report['exit']==[0]*len(roles)
+    report['verified']=True
+    report_file.write_text(json.dumps(report,indent=2)+'\n','utf8')
+    print(report, flush=True)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--mc',type=Path,default=Path('C:/.minecraft'))
+    parser.add_argument('--mc',type=Path,default=run.DEFAULT_MC)
     parser.add_argument('--out',required=True,type=Path)
     parser.add_argument('--fixture',required=True,type=Path)
+    parser.add_argument('--jar',type=Path,help='Exact public jar to test (default: newest build)')
     parser.add_argument('--cp',required=True,type=Path)
     parser.add_argument('--version',required=True,choices=run.PROFILES)
     mode=parser.add_mutually_exclusive_group()
@@ -357,12 +392,18 @@ if __name__ == '__main__':
     parser.add_argument('--gallery',action='store_true',help='Compare microphone and speaker hardware at 1440x900 without artificial fill')
     parser.add_argument('--shader',type=Path,help='Local Iris shader pack .zip for the camera(s)')
     parser.add_argument('--graphics-mod',action='append',type=Path,default=[],help='Explicit version-specific Iris or Sodium .jar')
+    parser.add_argument('--clip-cache',type=Path,help='Private, disposable directory for reusing the generated test clip')
+    parser.add_argument('--sample-pixels',action='store_true',help='Diagnostic GL readback of the live, delayed and game images on 1.21.x')
     parser.add_argument('--reconnect',action='store_true',help='Lose an offer, then restart ICE on the same seat')
     mode.add_argument('--film', action='store_true')
     mode.add_argument('--lights', action='store_true')
     mode.add_argument('--mics', action='store_true')
     mode.add_argument('--swarm',action='store_true',help='Only the second client may seed both tracks for the third')
     args = parser.parse_args()
+    if not __debug__:
+        parser.error('Run without -O. Verification requires assertions.')
+    if args.sample_pixels and (not args.film or args.version=='26.3'):
+        parser.error('--sample-pixels requires --film and the 1.21.x OpenGL path')
     if args.gallery and not args.mics:
         parser.error('Use --gallery with --mics')
     if (args.shader or args.graphics_mod) and not ((args.mics or args.lights or args.film) and args.shader and args.graphics_mod):
@@ -395,8 +436,5 @@ if __name__ == '__main__':
             log = args.out / (args.version+'-relay.log')
             with local_relay(args.relay,Path(directory),log):
                 concert(Path(directory),args)
-            traffic = log.read_text('utf8')
-            assert traffic.count('is publishing to path') == 1, 'expected one upstream for the room'
-            assert traffic.count('is reading from path') >= 5, 'viewer tracks missing'
         else:
             concert(Path(directory),args)

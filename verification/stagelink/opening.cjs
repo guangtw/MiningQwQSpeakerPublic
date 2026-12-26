@@ -1,0 +1,239 @@
+// Real WebRTC between the shipped host and viewer pages. Only the game bridge and clock are simulated.
+// Credentials stay in the Node process. Do not forward SDP, URLs or ICE candidates to stdout.
+'use strict';
+const {chromium} = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const {once} = require('node:events');
+const path = require('node:path');
+const {randomUUID} = require('node:crypto');
+const {setTimeout: wait} = require('node:timers/promises');
+
+const trace = (...args) => { if (process.env.STAGELINK_TRACE) console.log(...args); };
+const root = process.argv[3] || path.resolve(__dirname, '../../src/main/resources/com/example/screening');
+const address = process.env.TEST_RELAY;
+assert.match(address, /^http:\/\/127\.0\.0\.1:\d+$/);
+const auth = 'Basic ' + Buffer.from('stage:' + process.env.TEST_PASSWORD).toString('base64');
+delete process.env.TEST_PASSWORD;
+delete process.env.TEST_RELAY;
+const endpoint = address + '/mq-' + randomUUID() + '/';
+const sessions = new Set();
+const servers = new Set();
+
+async function exchange(publish, event) {
+    const resource = endpoint + (publish ? 'whip' : 'whep');
+    const {sdp} = JSON.parse(event.body);
+    const response = await fetch(resource, {method:'POST', body:sdp, redirect:'error',
+        signal:AbortSignal.timeout(6500), headers:{Authorization:auth, 'Content-Type':'application/sdp'}});
+    assert.equal(response.status, 201, 'WHIP/WHEP response');
+    const location = response.headers.get('location');
+    assert.match(location, /^\/mq-[a-f0-9-]+\/wh[ie]p\/[a-f0-9-]+$/);
+    sessions.add(address + location);
+    const prefix = publish ? '' : event.id + '|';
+    return {type:'relay', id:'', body:prefix + JSON.stringify({type:'answer', sdp:await response.text()})};
+}
+
+async function stagePage(browser, host, upstream) {
+    const page = await browser.newPage({viewport:{width:960, height:540}});
+    const token = '/' + randomUUID() + '/';
+    const queue = [];
+    const events = {};
+    const state = {page, queue, events, pcm:0, firstPcm:null, requests:0, problems:[]};
+    page.on('pageerror', e => state.problems.push(e.name));
+    await page.addInitScript(() => {
+        const peers = [];
+        window.readTransport = async () => {
+            const result = {videoBytes:0, framesReceived:0, framesDecoded:0, keys:0, encodedKeys:0};
+            for (const pc of peers) for (const stats of (await pc.getStats()).values()) {
+                if (stats.type === 'outbound-rtp' && stats.kind === 'video')
+                    result.encodedKeys += stats.keyFramesEncoded || 0;
+                if (stats.type === 'inbound-rtp' && stats.kind === 'video') {
+                    result.videoBytes += stats.bytesReceived;
+                    result.framesReceived += stats.framesReceived || 0;
+                    result.framesDecoded += stats.framesDecoded || 0;
+                    result.keys += stats.keyFramesDecoded || 0;
+                }
+            }
+            return result;
+        };
+        window.RTCPeerConnection = class extends RTCPeerConnection {
+            constructor(...args) { super(...args); peers.push(this); }
+        };
+    });
+    if (!host) await page.addInitScript(() => {
+        // Observe the actual decoded pixels independently of the application's "connected" event.
+        const samples = window.samples = {frames:0, first:null, bands:null, visible:false, lastColour:null};
+        const canvas = new OffscreenCanvas(120, 72);
+        const ctx = canvas.getContext('2d', {willReadFrequently:true});
+        document.addEventListener('DOMContentLoaded', () => {
+            const video = document.querySelector('video');
+            function frame() {
+                const now = Date.now();
+                samples.first ??= now;
+                samples.frames++;
+                if (video.videoWidth) {
+                    ctx.drawImage(video, 0, 0, 120, 72);
+                    const data = ctx.getImageData(0, 18, 120, 12).data;
+                    const counts = [4, 2, 6, 1, 5, 3].map((expected, i) => {
+                        let count = 0;
+                        for (let row = 0; row < 12; row++) {
+                            const p = (row*120 + i*20 + 10)*4;
+                            const bits = (data[p]>100?4:0) + (data[p+1]>100?2:0) + (data[p+2]>100?1:0);
+                            if (bits === expected) count++;
+                        }
+                        return count;
+                    });
+                    samples.visible = Math.min(...counts) >= 6;
+                    if (samples.visible) {
+                        samples.bands ??= now;
+                        samples.lastColour = now;
+                    }
+                }
+                video.requestVideoFrameCallback(frame);
+            }
+            video.requestVideoFrameCallback(frame);
+        });
+    });
+    // AudioWorklet modules are loaded by a worklet thread. Serve them over a real
+    // loopback origin, using the same CSP-independent resource paths as the Java bridge.
+    const server = http.createServer(async (req, res) => {
+        res.setHeader('Cache-Control', 'no-store');
+        if (!req.url.startsWith(token)) return res.writeHead(404).end();
+        const file = req.url.slice(token.length);
+        try {
+            if (!file || ['host.js','viewer.js','stereo.js','link.js','screen.css'].includes(file)) {
+                const name = file || (host?'host-screening.html':'viewer-screening.html');
+                const mime = !file?'text/html':file.endsWith('.js')?'application/javascript':'text/css';
+                return res.writeHead(200, {'Content-Type': mime+'; charset=utf-8'}).end(fs.readFileSync(path.join(root,name)));
+            }
+            if (req.headers['x-stagelink'] !== '1') return res.writeHead(403).end();
+            const json = data => res.writeHead(200, {'Content-Type':'application/json'}).end(JSON.stringify(data));
+            if (file === 'config') return json({quality:2, ice:[], relay:true, waiting:!host, sound:true});
+            if (file === 'events') {
+                for (let i=0; !queue.length && !res.destroyed && i<40; i++) await wait(20);
+                if (!res.destroyed) json(queue.splice(0));
+                return;
+            }
+            const chunks = [];
+            let size = 0;
+            for await (const chunk of req) {
+                if ((size += chunk.length) > 32768) throw Error('oversize');
+                chunks.push(chunk);
+            }
+            const payload = Buffer.concat(chunks);
+            if (file === 'event') {
+                const event = JSON.parse(payload);
+                events[event.type] ??= Date.now();
+                trace(host ? 'host' : 'viewer', event.type, event.body.length);
+                if (event.type === 'offer') queue.push(await exchange(host,event));
+                if (!host && event.type === 'keyframe') {
+                    assert.ok(++state.requests<=3, 'unbounded keyframe requests');
+                    upstream.queue.push({type:'keyframe', id:'', body:''});
+                }
+            } else if (file === 'pcm') {
+                assert.equal(payload.length, 3840);
+                if (payload.some(b => b !== 0)) {
+                    state.firstPcm ??= Date.now();
+                    state.pcm++;
+                }
+            } else if (file.startsWith('phase-')) events[file] ??= Date.now();
+            else throw Error('unknown route');
+            res.writeHead(204).end();
+        } catch (e) {
+            if (!page.isClosed()) state.problems.push(e.name);
+            res.writeHead(500).end();
+        }
+    });
+    servers.add(server);
+    server.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    await page.goto('http://127.0.0.1:' + server.address().port + token);
+    return state;
+}
+
+async function until(state, key) {
+    for (let i=0; i<300; i++) {
+        assert.deepEqual(state.problems, [], key);
+        assert.ok(!state.events.failed, 'endpoint failed before ' + key);
+        if (state.events[key]) return;
+        await wait(30);
+    }
+    throw Error('timeout waiting for ' + key + ' ('+ Object.keys(state.events).join(',')+')');
+}
+
+async function run() {
+    const browser = await chromium.launch({executablePath:process.env.STAGELINK_CHROMIUM,
+        args:['--autoplay-policy=no-user-gesture-required']});
+    try {
+        const host = await stagePage(browser, true);
+        await host.page.setInputFiles('#picker', process.argv[2]);
+        await host.page.locator('video').waitFor({state:'visible'});
+        await host.page.check('#follow');
+        await host.page.click('#broadcast');
+        await until(host,'live');
+        const guest = await stagePage(browser,false,host);
+        await until(guest,'connected');
+        const cue = (command, offset) => host.queue.push({type:'timeline',id:'',body:command+'|'+offset+'|'+Date.now()});
+        // An armed operator may wait several seconds before starting a show.
+        // Keep the receiver connected for longer than a paused WebRTC refresh cycle.
+        await wait(2200);
+        const before = await guest.page.evaluate(() => window.samples);
+        // Match the production song pre-roll and the zero-position hold, including the repeated sync.
+        const privatePackets = guest.pcm;
+        const hold = Date.now();
+        cue('hold',0);
+        await wait(1000);
+        cue('hold',0);
+        await wait(Math.max(0,hold+1350-Date.now()));
+        const onHold = await guest.page.evaluate(() => window.samples);
+        const heldClock = await host.page.locator('video').evaluate(v => [v.paused, v.currentTime]);
+        const heldAudio = guest.pcm;
+        const heldTransport = await guest.page.evaluate(() => window.readTransport());
+        const play = Date.now();
+        cue('play',0);
+        await wait(450);
+        const opening = await guest.page.evaluate(() => window.samples);
+        await wait(1200);
+        const moving = await guest.page.evaluate(() => window.samples);
+        // Subscribe in the middle of a GOP. Count from actual connection and from
+        // first nonzero PCM. Never use the frame event itself to start the timer.
+        const keys = (await host.page.evaluate(() => window.readTransport())).encodedKeys;
+        const late = await stagePage(browser,false,host);
+        await until(late,'connected');
+        await wait(1450);
+        const joined = await late.page.evaluate(() => window.samples);
+        const after = (await host.page.evaluate(() => window.readTransport())).encodedKeys;
+        const delta = (t,origin) => t == null || origin == null ? null : t-origin;
+        const report = {browser:browser.version(), beforeCue:!!before.bands,
+            privatePackets, heldAudio, heldClock, holdMs:play-hold, firstCallbackFromHoldMs:delta(moving.first,hold),
+            firstBandsFromHoldMs:delta(moving.bands,hold), bandsOnHold:onHold.visible && onHold.bands<=hold+1350,
+            bandsAt450ms:opening.visible && opening.bands<=play+450, frames: moving.frames, audiblePackets:guest.pcm,
+            heldTransport, transport:await guest.page.evaluate(() => window.readTransport()),
+            late:{refreshes:late.requests, newUpstreamKeys:after-keys,
+                fromConnectionMs:delta(joined.bands,late.events.connected),
+                fromAudioMs:delta(joined.bands,late.firstPcm), frames:joined.frames},
+            problems: [...guest.problems,...host.problems,...late.problems]};
+        console.log(JSON.stringify(report));
+        assert.deepEqual(report.problems, []);
+        assert.ok(heldClock[0] && heldClock[1] < .035 && heldAudio === 0, 'clock or audio advanced during hold');
+        assert.ok(!report.beforeCue, 'preview leaked before the cue');
+        assert.ok(report.bandsOnHold, 'paused audience received no decodable first frame');
+        assert.ok(report.bandsAt450ms && moving.frames > opening.frames && guest.pcm > 0, 'missing moving video or soundtrack');
+        assert.ok(joined.visible && late.pcm>0 && report.late.fromAudioMs<=450, 'late join missed first picture');
+        assert.ok(late.events['phase-frame'] && guest.events['phase-frame'], 'missing compositor observation');
+        cue('out',0);
+        await wait(1200);
+        for (const viewer of [guest,late]) {
+            assert.equal(await viewer.page.evaluate(() => window.samples.visible),false,'preview visible after out');
+        }
+        await host.page.click('#broadcast');
+        await until(host,'end');
+    } finally {
+        await browser.close();
+        for (const server of servers) { server.close(); server.closeAllConnections(); }
+        await Promise.allSettled([...sessions].map(url => fetch(url, {method:'DELETE', redirect:'error',
+            headers:{Authorization:auth}, signal:AbortSignal.timeout(2000)})));
+    }
+}
+run().catch(e => { console.error('Opening probe:',e.name,e.name==='AssertionError' ? e.message.split('\n')[0] : 'check loopback fixture'); process.exitCode=1; });

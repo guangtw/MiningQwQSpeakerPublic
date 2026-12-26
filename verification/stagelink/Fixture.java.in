@@ -1,0 +1,48 @@
+package qa.stagelink;
+
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.screen.TitleScreen;
+import net.minecraft.client.gui.screen.world.CreateWorldScreen;
+import net.minecraft.client.gui.screen.world.WorldCreator;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.gen.WorldPresets;
+
+/** Disposable test-only client. Ask the game to generate and save its own terrain. */
+public final class Fixture implements ClientModInitializer {
+    private boolean requested, creating;
+    private int inWorld;
+
+    @Override public void onInitializeClient() {
+        ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+    }
+
+    private void tick(MinecraftClient c) {
+        if (c.getOverlay() != null) return;
+        if (!requested && c.currentScreen instanceof TitleScreen) {
+            requested = true;
+            CreateWorldScreen.create(c, c.currentScreen);
+        } else if (requested && !creating && c.currentScreen instanceof CreateWorldScreen screen) {
+            creating = true;
+            var settings = screen.getWorldCreator();
+            settings.setWorldName("probe");
+            settings.setGameMode(WorldCreator.Mode.CREATIVE);
+            settings.setDifficulty(Difficulty.PEACEFUL);
+            settings.setGenerateStructures(false);
+            settings.setSeed("31415926");
+            settings.setWorldType(settings.getNormalWorldTypes().stream()
+                    .filter(type -> type.preset().matchesKey(WorldPresets.FLAT)).findFirst().orElseThrow());
+            try {
+                var create = CreateWorldScreen.class.getDeclaredMethod("method_2736");
+                create.setAccessible(true);
+                create.invoke(screen);
+            } catch (ReflectiveOperationException error) {
+                throw new IllegalStateException("Cannot create test world",error);
+            }
+        } else if (c.player != null && c.getServer() != null && ++inWorld == 60) {
+            System.out.println("[SL-QA] fixture loaded");
+            c.scheduleStop();
+        }
+    }
+}

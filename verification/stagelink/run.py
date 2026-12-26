@@ -1,10 +1,11 @@
-"""Run a pair of isolated Windows Fabric clients against already built public jars."""
+"""Run a pair of isolated Windows or Linux Fabric clients against already built public jars."""
 import argparse
 import hashlib
 import json
 import math
 import os
 from pathlib import Path
+import platform
 import shutil
 import struct
 import subprocess
@@ -19,24 +20,72 @@ BUILD = HERE.parents[1] / 'build'
 PROFILES = {'1.21.4': '0.19.1', '1.21.1': '0.18.6', '26.3': '0.20.1'}
 
 
-def prepare(mc, version, tmp, jar, roles='ab'):
+DEFAULT_MC = Path('C:/.minecraft') if os.name == 'nt' else Path.home()/'.minecraft'
+NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+JCEF = '2eb4ca2648bda91d1dfed81e9a37ba92e757aff9'
+
+
+def java_tool(jdk, name):
+    return jdk / (name + '.exe' if os.name == 'nt' else name)
+
+
+def libraries_for(entries, system):
+    for entry in entries:
+        name = entry['name']
+        if ':natives-' in name and not name.endswith('natives-' + system):
+            continue
+        # Launcher rules are ordered. A matching rule overrides the preceding ones.
+        allowed = 'rules' not in entry
+        for rule in entry.get('rules', []):
+            target = rule.get('os', {})
+            if target.get('name', system) == system and target.get('arch', 'x86_64') in ('amd64', 'x86_64'):
+                allowed = rule['action'] == 'allow'
+        if allowed:
+            yield name
+
+
+def native_runtime(mc, profile):
+    system = platform.system().lower()
+    if system not in ('windows', 'linux') or platform.machine().lower() not in ('x86_64', 'amd64'):
+        raise ValueError('Use a Windows x64 or Linux x64 test installation')
+    file = 'libcef.dll' if system == 'windows' else 'libcef.so'
+    rev = Path('jcef-v1') / (system + '_amd64') / JCEF
+    explicit = os.getenv('STAGELINK_RINKU')
+    roots = [Path(explicit)] if explicit else [profile/'rinku-libraries', mc/'rinku-libraries',
+                                              mc/'versions/1.21.4-Fabric 0.16.14/rinku-libraries']
+    for root in roots:
+        if not all((root/rev/f).is_file() for f in (file, '.complete', 'DISTRIBUTION-MANIFEST.json')):
+            continue
+        manifest = json.loads((root/rev/'DISTRIBUTION-MANIFEST.json').read_text('utf8'))
+        if manifest.get('java_cef_commit') == JCEF and manifest.get('target') == system + '_amd64':
+            return root, rev, system
+    raise FileNotFoundError(f'Set STAGELINK_RINKU to rinku-libraries with a complete Rinku install under {rev}')
+
+
+def client_environment(game):
+    local = game/'appdata/Local'
+    env = {**os.environ, 'APPDATA': str(local.parent), 'LOCALAPPDATA': str(local)}
+    if os.name != 'nt':
+        # JCEF locks its persistent profile. Two processes must never share a profile,
+        # especially the developer's real Rinku cookies.
+        env.setdefault('XAUTHORITY', str(Path.home()/'.Xauthority'))
+        env.update(HOME=str(game), XDG_DATA_HOME=str(game/'.local/share'),
+                   XDG_CACHE_HOME=str(game/'.cache'), XDG_CONFIG_HOME=str(game/'.config'))
+    display = os.getenv('STAGELINK_DISPLAY_' + game.name.upper())
+    if display:
+        env['DISPLAY'] = display
+    return env
+
+
+def prepare(mc, version, tmp, jar, roles='ab', *, prototype=False):
     modern = version == '26.3'
     jdk = Path(os.environ['JAVA25_HOME' if modern else 'JAVA21_HOME']) / 'bin'
     profile = mc / 'versions' / (version + '-Fabric ' + PROFILES[version])
-    # Both Rinku builds request this same native revision. Check before launching.
-    cef = mc / 'versions/1.21.4-Fabric 0.16.14/rinku-libraries'
-    native = cef / 'jcef-v1/windows_amd64/2eb4ca2648bda91d1dfed81e9a37ba92e757aff9/libcef.dll'
-    if not native.is_file():
-        raise FileNotFoundError(native)
+    cef, revision, system = native_runtime(mc, profile)
     meta = json.loads((profile / (profile.name + '.json')).read_text('utf8'))
     libs = []
-    for entry in meta['libraries']:
-        name = entry['name']
+    for name in libraries_for(meta['libraries'], system):
         if name == 'org.ow2.asm:asm:9.6' and not modern:
-            continue
-        if ':natives-' in name and not name.endswith('natives-windows'):
-            continue
-        if 'rules' in entry and not any(x.get('os', {}).get('name') == 'windows' for x in entry['rules']):
             continue
         group, art, ver, *ext = name.split(':')
         libs.append(mc / 'libraries' / group.replace('.', '/') / art / ver / ('-'.join([art, ver]+ext)+'.jar'))
@@ -48,16 +97,20 @@ def prepare(mc, version, tmp, jar, roles='ab'):
     with zipfile.ZipFile(jar) as z:
         rinku, = [f for f in z.namelist() if f.startswith('META-INF/jars/rinku') and f.endswith('.jar')]
         (tmp / 'rinku.jar').write_bytes(z.read(rinku))
-    cp = ';'.join(map(str, libs))
-    subprocess.run([jdk/'javac.exe', '-cp', cp+';rinku.jar', '-proc:none', '-encoding', 'UTF-8',
-                    '-d', 'classes', HERE/'Probe.java'], cwd=tmp, check=True)
-    with zipfile.ZipFile(tmp / 'probe.jar', 'w') as z:
-        z.writestr('fabric.mod.json', json.dumps(dict(schemaVersion=1, id='qa_stagelink', version='1',
-                    environment='client', entrypoints={'client': ['qa.stagelink.Probe']})))
-        for f in (tmp / 'classes').rglob('*.class'):
-            z.write(f, f.relative_to(tmp / 'classes').as_posix())
-        for name in ['probe.js', 'meter.js']:
-            z.write(HERE / name, name)
+    missing = [lib for lib in libs if not lib.is_file()]
+    if missing:
+        raise FileNotFoundError(f'{len(missing)} missing client libraries, first is {missing[0]}')
+    cp = os.pathsep.join(map(str, libs))
+    if prototype:
+        subprocess.run([java_tool(jdk,'javac'), '-cp', cp+os.pathsep+'rinku.jar', '-proc:none', '-encoding', 'UTF-8',
+                        '-d', 'classes', HERE/'Probe.java'], cwd=tmp, check=True)
+        with zipfile.ZipFile(tmp / 'probe.jar', 'w') as z:
+            z.writestr('fabric.mod.json', json.dumps(dict(schemaVersion=1, id='qa_stagelink', version='1',
+                        environment='client', entrypoints={'client': ['qa.stagelink.Probe']})))
+            for f in (tmp / 'classes').rglob('*.class'):
+                z.write(f, f.relative_to(tmp / 'classes').as_posix())
+            for name in ['probe.js', 'meter.js']:
+                z.write(HERE / name, name)
     with wave.open(str(tmp / 'tone.wav'), 'wb') as wav:
         wav.setparams((1, 2, 48000, 0, 'NONE', 'not compressed'))
         wav.writeframes(b''.join(struct.pack('<h', int(3100*math.sin(i*math.pi*660/48000)))
@@ -66,15 +119,19 @@ def prepare(mc, version, tmp, jar, roles='ab'):
         game = tmp / role
         mods = game / 'mods'
         mods.mkdir(parents=True)
-        for f in [tmp/'probe.jar', jar, next((profile / 'mods').glob('fabric-api-*.jar'))]:
+        if prototype:
+            shutil.copy2(tmp/'probe.jar', mods)
+        for f in [jar, next((profile / 'mods').glob('fabric-api-*.jar'))]:
             shutil.copy2(f, mods)
-        shutil.copytree(cef, game/'rinku-libraries')
+        # Never copy the operator's browser cache or unrelated installed runtimes.
+        shutil.copytree(cef/revision, game/'rinku-libraries'/revision)
         (game/'appdata/Local').mkdir(parents=True)
         (game/'options.txt').write_text(('version:5023' if modern else 'version:3955') +
             '\nchatVisibility:2\nonboardAccessibility:false\ntutorialStep:none\npreferredGraphicsBackend:"opengl"'
             '\nrenderDistance:3\nsimulationDistance:5\npauseOnLostFocus:false\nmaxFps:45\n'
             + ('fov:-0.77\n' if role=='c' else ''), 'utf8')
-        args = ['-Dprobe.dir='+str(tmp), '-Dprobe.role='+role, '-Dprobe.stop='+('stop' if modern else 'method_1592'),
+        args = ['-Duser.home='+str(game), '-Dprobe.dir='+str(tmp), '-Dprobe.role='+role,
+                '-Dprobe.stop='+('stop' if modern else 'method_1592'),
                 '-Xmx2G', '-XX:ActiveProcessorCount=5', '-XX:StackShadowPages=32', '--enable-native-access=ALL-UNNAMED',
                 '--add-exports', 'java.base/jdk.internal.misc=ALL-UNNAMED', '-Dfile.encoding=UTF-8',
                 '--add-opens', 'java.base/java.nio=ALL-UNNAMED', '-cp', cp,
@@ -88,16 +145,15 @@ def prepare(mc, version, tmp, jar, roles='ab'):
 
 
 def run(mc, version, tmp, out, jar):
-    jdk, report = prepare(mc, version, tmp, jar)
+    jdk, report = prepare(mc, version, tmp, jar, prototype=True)
     clients = []
     try:
         for role in 'ab':
             game = tmp / role
-            local = game / 'appdata/Local'
             with (out / (version+'-'+role+'.log')).open('wb') as log:
-                clients.append(subprocess.Popen([jdk/'java.exe', '@game.args'], cwd=game,
-                    env={**os.environ, 'APPDATA': str(local.parent), 'LOCALAPPDATA': str(local)},
-                    stdout=log, stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW))
+                clients.append(subprocess.Popen([java_tool(jdk,'java'), '@game.args'], cwd=game,
+                    env=client_environment(game),
+                    stdout=log, stderr=subprocess.STDOUT, creationflags=NO_WINDOW))
         for _ in range(150):
             if all((tmp / (role+'-result')).exists() for role in 'ab') or any(p.poll() is not None for p in clients):
                 break
@@ -134,7 +190,7 @@ def run(mc, version, tmp, out, jar):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--mc', type=Path, default=Path('C:/.minecraft'))
+    parser.add_argument('--mc', type=Path, default=DEFAULT_MC)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--version', choices=PROFILES)
     parser.add_argument('--jar', type=Path)

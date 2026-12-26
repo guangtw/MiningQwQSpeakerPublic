@@ -8,7 +8,7 @@ const clock=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function run(){
     const url=fs.readFileSync(path.join(dir,'host.url'),'utf8').trim();
     if (!/^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{64}\/$/.test(url)) throw Error('invalid test origin');
-    const browser=await chromium.launch({...(tab ? {channel:'chrome',ignoreDefaultArgs:['--mute-audio']}:{}),
+    const browser=await chromium.launch({executablePath:process.env.STAGELINK_CHROMIUM,...(tab ? {channel:process.env.STAGELINK_CHROMIUM?undefined:'chrome',ignoreDefaultArgs:['--mute-audio']}:{}),
         args:['--autoplay-policy=no-user-gesture-required',...(tab?['--auto-select-tab-capture-source-by-title='+title]:[])]});
     const problems=[];
     try {

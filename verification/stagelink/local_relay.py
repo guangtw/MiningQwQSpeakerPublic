@@ -45,7 +45,7 @@ paths:
     with log.open('wb') as stream:
         p = subprocess.Popen([binary, config], cwd=tmp, stdout=stream, stderr=subprocess.STDOUT,
             env={k:v for k,v in os.environ.items() if not k.upper().startswith(('MTX_', 'RTSP_'))},
-            creationflags=subprocess.CREATE_NO_WINDOW)
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         try:
             for _ in range(60):
                 if p.poll() is not None:
@@ -64,28 +64,11 @@ paths:
             props.unlink(missing_ok=True)
             config.unlink(missing_ok=True)
 
-if __name__ == '__main__':
-    import argparse
-    import tempfile
-    parser = argparse.ArgumentParser()
-    parser.add_argument('binary', type=Path)
-    parser.add_argument('--count', type=int, default=30)
-    with tempfile.TemporaryDirectory(prefix='stage-audience-') as temp:
-        args = parser.parse_args()
-        log = Path(temp) / 'local.log'
-        with local_relay(args.binary, Path(temp), log) as (address, password):
-            subprocess.run(['node', Path(__file__).with_name('fanout.cjs'), str(args.count)],
-                           env={**os.environ, 'TEST_RELAY':address, 'TEST_PASSWORD':password},
-                           check=True, timeout=120)
-        traffic = log.read_text('utf8')
-        assert traffic.count('is publishing to path') == 1
-        assert traffic.count('is reading from path') == args.count*2
-
 @contextmanager
 def local_turn(binary, tmp):
     secret = secrets.token_hex(32)
     p = subprocess.Popen([Path(binary).resolve(strict=True)], cwd=tmp, env={**os.environ, 'QA_SECRET': secret},
-                         stdout=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW)
+                         stdout=subprocess.PIPE, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     config = tmp / 'a/config/miningqwq/stagelink-server.properties'
     try:
         host = p.stdout.readline().decode('ascii').strip()
@@ -97,3 +80,51 @@ def local_turn(binary, tmp):
         p.terminate()
         p.wait(timeout=6)
         config.unlink(missing_ok=True)
+
+
+def main():
+    import argparse
+    import tempfile
+    import zipfile
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('binary', type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--count', type=int, choices=range(1,101), metavar='N',
+                      help='Transport-only receivers, 1 to 100 (default 30)')
+    mode.add_argument('--opening', action='store_true', help='Real host/viewer pages with synthetic timeline cues')
+    parser.add_argument('--jar', type=Path, help='Test --opening using the JS and HTML from this exact build')
+    args = parser.parse_args()
+    if not __debug__:
+        parser.error('Run without -O. Verification requires assertions.')
+    if args.jar and not args.opening:
+        parser.error('--jar requires --opening')
+    count = args.count or 30
+    with tempfile.TemporaryDirectory(prefix='stage-audience-') as temp:
+        tmp = Path(temp)
+        log = tmp/'local.log'
+        if args.opening:
+            from media import clip
+            sample = tmp/'test.webm'
+            clip(sample, seconds=12)
+            cmd = ['node', Path(__file__).with_name('opening.cjs'), sample]
+            if args.jar:
+                resources = tmp/'screening'
+                resources.mkdir()
+                with zipfile.ZipFile(args.jar) as package:
+                    for file in ('host-screening.html', 'viewer-screening.html', 'screen.css',
+                                 'link.js', 'host.js', 'viewer.js', 'stereo.js'):
+                        (resources/file).write_bytes(package.read('com/example/screening/'+file))
+                cmd.append(resources)
+            count = 2
+        else:
+            cmd = ['node', Path(__file__).with_name('fanout.cjs'), str(count)]
+        with local_relay(args.binary, tmp, log) as (address, password):
+            subprocess.run(cmd, env={**os.environ, 'TEST_RELAY':address, 'TEST_PASSWORD':password},
+                           check=True, timeout=120)
+        traffic = log.read_text('utf8')
+        assert traffic.count('is publishing to path') == 1
+        assert traffic.count('is reading from path') == count*2
+
+
+if __name__ == '__main__':
+    main()

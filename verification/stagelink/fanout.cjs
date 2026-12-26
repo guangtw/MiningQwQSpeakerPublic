@@ -9,6 +9,8 @@ assert.match(address,/^http:\/\/127\.0\.0\.1:\d+$/);
 const count=Number(process.argv[2]);
 assert.ok(Number.isInteger(count) && count>=1 && count<=100);
 const auth='Basic '+Buffer.from('stage:'+process.env.TEST_PASSWORD).toString('base64');
+delete process.env.TEST_PASSWORD;
+delete process.env.TEST_RELAY;
 const endpoint=address+'/mq-123abc/';
 const leases=[];
 async function exchange(role,sdp) {
@@ -22,7 +24,7 @@ async function exchange(role,sdp) {
     return r.text();
 }
 async function run(){
-    const browser=await chromium.launch({args:['--autoplay-policy=no-user-gesture-required']});
+    const browser=await chromium.launch({executablePath:process.env.STAGELINK_CHROMIUM,args:['--autoplay-policy=no-user-gesture-required']});
     try {
         const page=await browser.newPage();
         await page.exposeFunction('exchange',exchange);

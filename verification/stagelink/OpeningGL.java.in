@@ -1,0 +1,46 @@
+    void sample(MinecraftClient c, ScreeningClient film, de.keksuccino.rinku.RinkuBrowser b, long now) {
+        // Render-thread readback is opt-in. At most one sample per client tick.
+        // Never draw or upload pixels. The original four PNGs remain the pass/fail gate.
+        if (!Boolean.getBoolean("probe.sample") || now-lastSample<45_000_000L) return;
+        lastSample=now;
+        var renderer=b.getRenderer();
+        int w=renderer.getTextureWidth(), h=renderer.getTextureHeight();
+        int live=renderer.getTextureID();
+        if (!opening.contains("liveBands") && rowMatches(live,w,h,false)) mark("liveBands",now);
+        if (film.display()==null) return;
+        int visible=com.example.client.render.StagePresentationDelay.get().resolveWorldDisplayTexture(live);
+        if (!opening.contains("displayBands") && rowMatches(visible,w,h,false)) mark("displayBands",now);
+        var screen=c.getFramebuffer();
+        if (!opening.contains("wallBands") && rowMatches(screen.getColorAttachment(),
+                screen.textureWidth,screen.textureHeight,true)) mark("wallBands",now);
+    }
+
+    private java.nio.ByteBuffer pixels;
+    boolean rowMatches(int texture, int w, int h, boolean wall) {
+        if (texture<=0 || w<12 || h<12 || w>8192) return false;
+        if (pixels==null || pixels.capacity()<w*4) pixels=org.lwjgl.BufferUtils.createByteBuffer(w*4);
+        int previous=glGetInteger(GL_READ_FRAMEBUFFER_BINDING);
+        int fbo=glGenFramebuffers();
+        try {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,fbo);
+            glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,0);
+            if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) return false;
+            int[] bands={4,2,6,1,5,3};
+            for (int row=29;row<=42;row+=5) {
+                int y=(int)Math.round(h*(wall?1-row*.01:row*.01));
+                glReadPixels(0,y,w,1,GL_RGBA,GL_UNSIGNED_BYTE,pixels.clear());
+                int match=0;
+                for (int i=0;i<6;i++) {
+                    int p=4*(int)Math.round(w*(.5+(i-2.5)*(wall?.075:1./6)));
+                    int bits=((pixels.get(p)&255)>100?4:0)|((pixels.get(p+1)&255)>100?2:0)
+                            |((pixels.get(p+2)&255)>100?1:0);
+                    if (bits==bands[i]) match++;
+                }
+                if (match==6) return true;
+            }
+            return false;
+        } finally {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,previous);
+            glDeleteFramebuffers(fbo);
+        }
+    }
