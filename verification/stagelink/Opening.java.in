@@ -26,6 +26,14 @@
                 if (frame!=0) mark("frame",frame);
             } catch (NoSuchFieldException olderJar) { opening.add("legacy"); }
         }
+        if (!opening.contains("worldFrame") && !opening.contains("noHandoff")) {
+            try {
+                long paint=field(view,"viewPaintNs").getLong(view);
+                long world=field(view,"worldFrameNs").getLong(view);
+                if (paint!=0) mark("viewPaint",paint);
+                if (world!=0) mark("worldFrame",world);
+            } catch (NoSuchFieldException olderJar) { opening.add("noHandoff"); }
+        }
         var b=(de.keksuccino.rinku.RinkuBrowser)field(view,"browser").get(view);
         if (b==null) return;
         if (Boolean.getBoolean("probe.sample")) {

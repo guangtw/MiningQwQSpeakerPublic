@@ -267,7 +267,6 @@ public final class ScreeningClient {
                     hidden = waiting;
                     viewer.audio.hold(waiting);
                     if (watching.equals(room) && !monitor) viewer.audio.disableMonitor();
-                    viewer.browser.setWindowVisibility(true);
                 }
                 case SHOW_FILM -> {
                     if (id.equals(room) && source!=null && follow) {
@@ -280,8 +279,10 @@ public final class ScreeningClient {
                         long local=offset==null ? System.currentTimeMillis() : time+offset;
                         source.post("timeline",id,f[0]+"|"+at+"|"+local);
                     } else if (id.equals(seat) && viewer!=null && text.matches("play|hold|out")) {
+                        boolean wasHidden=hidden;
                         hidden=text.equals("out");
                         frozen=text.equals("hold");
+                        if (wasHidden && !hidden && !paused && wanted>0) viewer.startPresentation();
                         viewer.audio.hold(hidden || frozen);
                     }
                 }
@@ -331,6 +332,12 @@ public final class ScreeningClient {
         if (viewer != null) viewer.audio.refresh(boxes);
     }
 
+    /** Called once per world frame, never per screen tile. */
+    public RinkuBrowser beginWorldFrame() {
+        if (viewer!=null) viewer.startup.rendered();
+        return display();
+    }
+
     public RinkuBrowser display() {
         return viewer == null || !connected || paused || hidden || wanted == 0 ? null : viewer.browser;
     }
@@ -353,7 +360,7 @@ public final class ScreeningClient {
     /** Keep rendering live until the browser has submitted video. A new CEF texture
      * alone can be the blank page, which should never seed the audio-delay ring. */
     public int historyDelayMs() {
-        return viewer == null || viewer.firstVideoFrameNs == 0 ? 0 : viewer.audio.delayMs();
+        return viewer == null || !viewer.canCaptureHistory() ? 0 : viewer.audio.delayMs();
     }
 
     void clear() {
@@ -462,6 +469,7 @@ public final class ScreeningClient {
             if (notices.containsKey(watching)) requestView(watching,wanted);
         }
         if (viewer == null) return;
+        viewer.configureViewer();
         viewerEvents();
         if (viewer == null) return;
         if (!connected && now-joinStarted > 8_000_000_000L) {
@@ -472,7 +480,9 @@ public final class ScreeningClient {
             retry();
             return;
         }
-        if (wanted == 0 || !connected || ticks%5 != 0) return;
+        if (wanted == 0 || !connected) return;
+        if (!paused && !hidden) viewer.presentVideo();
+        if (ticks%5 != 0) return;
         int distance = ClientPerformanceConfig.mode().webScreenRenderDistance();
         var pos = c.player.getBlockPos();
         boolean foreground = c.isWindowFocused() && patch.screens().stream()
@@ -485,6 +495,8 @@ public final class ScreeningClient {
             if (relayed) viewer.post("video",seat,pause ? "0" : "1");
             viewer.browser.setWindowlessFrameRate(pause ? 5 : wanted == 4 ? 60 : wanted == 1 ? 15 : 30);
             viewer.browser.setWindowVisibility(!pause);
+            if (pause) viewer.startup.stop();
+            else viewer.startPresentation();
         }
     }
 }

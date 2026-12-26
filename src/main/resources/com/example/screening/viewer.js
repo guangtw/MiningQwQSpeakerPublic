@@ -146,8 +146,10 @@
         }
         link.poll(message=>receive(message).catch(fail),close);
         if (relay) {
-            if (hasAudio) subscribe('a').catch(fail);
+            // Begin video negotiation first. Both subscriptions remain concurrent:
+            // a slow decoder must never gate the soundtrack or audio-only seats.
             if (quality>0) subscribe('v').catch(fail);
+            if (hasAudio) subscribe('a').catch(fail);
         }
     } catch { fail(); }
 })();

@@ -40,6 +40,15 @@ final class ScreeningBridge implements AutoCloseable {
     // Local monotonic observation. A compositor callback is distinct from a connected
     // transport or a CEF texture, either of which can still contain a blank page.
     volatile long firstVideoFrameNs;
+    private volatile boolean repaintRequested;
+    private boolean viewerConfigured;
+    private boolean liveFrameSeen;
+    volatile long viewPaintNs;
+    long worldFrameNs;
+    private final java.util.function.Consumer<org.cef.browser.CefPaintEvent> firstPaint=event->{
+        if (!event.getPopup() && viewPaintNs==0) viewPaintNs=System.nanoTime();
+    };
+    final ScreeningPump startup = new ScreeningPump();
     volatile String phase = "加载放映组件";
     volatile boolean closed;
     RinkuBrowser browser;
@@ -76,11 +85,62 @@ final class ScreeningBridge implements AutoCloseable {
         try {
             browser = Rinku.createBrowser(page().toString(),false,width,width*9/16);
             browser.useBrowserControls(false);
-            browser.setWindowlessFrameRate(quality == 0 ? 5 : quality == 1 ? 15 : quality == 4 ? 60 : 30);
+            if (probe) browser.setWindowlessFrameRate(5);
+            else startPresentation();
         } catch (RuntimeException | LinkageError failure) {
             close();
             throw new IOException("无法启动放映组件");
         }
+    }
+
+    // Rinku normally requests one UI pump per rendered Minecraft frame. During
+    // a cold join a slow game frame can starve CEF's initial off-screen paints.
+    // The bundled JCEF coalesces requests on its lifecycle executor on Windows
+    // and Linux. macOS requires the main thread. No GPU or browser operations
+    // are performed by this worker.
+    void startPresentation() {
+        if (closed || probe || host || !(org.cef.OS.isWindows() || org.cef.OS.isLinux())
+                || !Boolean.parseBoolean(System.getProperty("jcef.external_message_pump","true"))) return;
+        var app=Rinku.getApp();
+        if (app!=null) startup.start(WORK,app.getHandle()::N_DoMessageLoopWork);
+    }
+
+    // createImmediately() may return before the native browser exists. JCEF
+    // ignores the initial frame-rate call in that case. The page cannot fetch
+    // its config until navigation has started and the native view is available.
+    void configureViewer() {
+        if (viewerConfigured || lastRequest==0 || browser==null || closed) return;
+        browser.setWindowlessFrameRate(quality == 0 ? 5 : quality == 1 ? 15 : quality == 4 ? 60 : 30);
+        browser.setWindowVisibility(true);
+        viewerConfigured=true;
+    }
+
+    // WebRTC can submit a decoded video frame while CEF still has a clean, black
+    // off-screen surface. Invalidate once per newly playing track, on the client thread.
+    void presentVideo() {
+        if (!repaintRequested || browser==null || closed) return;
+        repaintRequested=false;
+        browser.removeOnPaintListener(firstPaint);
+        viewPaintNs=worldFrameNs=0;
+        liveFrameSeen=false;
+        browser.addOnPaintListener(firstPaint);
+        browser.invalidate(org.cef.browser.CefPaintElementType.PET_VIEW);
+    }
+
+    // An OSR paint may still be in Rinku's render-thread mailbox. Show the
+    // live texture for that handoff before copying anything to GPU history.
+    boolean canCaptureHistory() {
+        if (liveFrameSeen) return true;
+        if (viewPaintNs!=0 && browser!=null) {
+            browser.removeOnPaintListener(firstPaint);
+            // Rinku normally drains its mailbox at runTick HEAD. The first
+            // paint can arrive during the ticks preceding this world render.
+            // Drain once at handoff, before any tile can choose a texture.
+            de.keksuccino.rinku.RinkuRenderCoordinator.pumpOnRenderThread();
+            worldFrameNs=System.nanoTime();
+            liveFrameSeen=true;
+        }
+        return false;
     }
 
     URI page() { return URI.create("http://"+authority+base); }
@@ -129,8 +189,10 @@ final class ScreeningBridge implements AutoCloseable {
                 return;
             }
             if (get && route.startsWith("phase-")) {
-                if (!host && !probe && quality>0 && route.equals("phase-frame") && firstVideoFrameNs==0)
-                    firstVideoFrameNs=System.nanoTime();
+                if (!host && !probe && quality>0 && route.equals("phase-frame")) {
+                    if (firstVideoFrameNs==0) firstVideoFrameNs=System.nanoTime();
+                    repaintRequested=true;
+                }
                 phase = switch (route) {
                     case "phase-offer" -> "正在协商音画格式";
                     case "phase-sound" -> "正在连接音轨";
@@ -195,8 +257,10 @@ final class ScreeningBridge implements AutoCloseable {
     @Override public void close() {
         if (closed) return;
         closed = true;
+        startup.stop();
         if (audio != null) audio.close();
         if (browser != null) {
+            try { browser.removeOnPaintListener(firstPaint); } catch (RuntimeException ignored) {}
             try { browser.close(true); } catch (RuntimeException ignored) {}
             browser = null;
         }

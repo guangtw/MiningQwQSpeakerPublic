@@ -44,7 +44,7 @@ public final class StagePresentationDelay {
     public void captureFromStageBrowserIfNeeded() {
         var bridge = StageCefAudioBridge.get();
         var projection = com.example.stagelink.StageClient.screening();
-        var film = projection == null ? null : projection.display();
+        var film = projection == null ? null : projection.beginWorldFrame();
         int delayMs = film != null ? projection.historyDelayMs() : bridge.isStreamLive() ? bridge.getEstimatedPresentationDelayMs() : 0;
         var browser = film == null ? StageBrowserHub.peek() : film;
         int fps = film == null ? 60 : projection.fps();

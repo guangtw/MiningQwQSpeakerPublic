@@ -51,7 +51,7 @@ public final class StagePresentationDelay {
             return;
         }
         var projection = com.example.stagelink.StageClient.screening();
-        var film = projection == null ? null : projection.display();
+        var film = projection == null ? null : projection.beginWorldFrame();
         var bridge = StageCefAudioBridge.get();
         int delayMs = film != null ? projection.historyDelayMs()
                 : bridge.isStreamLive() ? bridge.getEstimatedPresentationDelayMs() : 0;

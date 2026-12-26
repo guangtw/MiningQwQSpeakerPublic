@@ -14,6 +14,33 @@ async function run(){
     try {
         const context=await browser.newContext({viewport:{width:1280,height:800}});
         const host=await context.newPage();
+        const trace=process.env.STAGELINK_TRACE && mode==='show';
+        if (trace) await host.addInitScript(()=>{
+            const connections=[];
+            window.RTCPeerConnection=class extends RTCPeerConnection {
+                constructor(...args) { super(...args); connections.push(this); }
+            };
+            const metrics={seeks:0, waiting:0, seekMs:0};
+            let lastSeek=0;
+            document.addEventListener('DOMContentLoaded',()=>{
+                const v=document.getElementById('video');
+                v.addEventListener('seeking',()=>{ metrics.seeks++;lastSeek=performance.now(); });
+                v.addEventListener('seeked',()=>{ if (lastSeek) metrics.seekMs+=performance.now()-lastSeek; lastSeek=0; });
+                v.addEventListener('waiting',()=>metrics.waiting++);
+            });
+            window.qaStats=async()=>{
+                let audioEnergy=0, duration=0, frames=0;
+                for (const pc of connections) for (const stat of (await pc.getStats()).values()) {
+                    if (stat.type==='media-source' && stat.kind==='audio') {
+                        audioEnergy+=stat.totalAudioEnergy||0;
+                        duration+=stat.totalSamplesDuration||0;
+                    }
+                    if (stat.type==='outbound-rtp' && stat.kind==='video') frames+=stat.framesEncoded||0;
+                }
+                return {...metrics,seekMs:Math.round(metrics.seekMs),frames,
+                    energy:Math.round(audioEnergy*100000),audioMs:Math.round(duration*1000)};
+            };
+        });
         const reconnect=fs.existsSync(path.join(dir,'reconnect'));
         if(reconnect) {
             await host.route('**/event',async route=>{
@@ -82,10 +109,16 @@ async function run(){
         await host.click('#broadcast');
         await host.waitForFunction(()=>document.getElementById('state').textContent==='放映中');
         fs.writeFileSync(path.join(dir,'live'),'');
-        let shot=false;
+        let shot=false, lastStats=0;
+        const start=Date.now();
         while(!fs.existsSync(path.join(dir,'stop')) && !fs.existsSync(path.join(dir,mode==='show'?'showDone':'audioSeat'))){
             if(mode==='show') {
                 const [t,held]=await host.locator('video').evaluate(v=>[v.currentTime,v.paused]);
+                if (trace && Date.now()-lastStats>950) {
+                    lastStats=Date.now();
+                    console.log('Fixture metrics',JSON.stringify({elapsed:lastStats-start,time:Math.round(t*1000),
+                        held,...await host.evaluate(()=>window.qaStats())}));
+                }
                 function check(name,ok) {
                     if(ok && !fs.existsSync(path.join(dir,name))) {
                         console.log(name,t,held); fs.writeFileSync(path.join(dir,name),'');
