@@ -88,6 +88,13 @@
 +            if (!(LoadedWorldAccess.getBlockEntity(p.level(),entry.getKey()) instanceof MusicConsoleBlockEntity c)
                      || !c.isPlaying()) return true;
              if (!SpeakerPlayPacket.isWithinDeliveryRadius(p,entry.getValue())) {
+@@ -146,5 +146,5 @@
+         var listener=members.get(t.listener);
+         return sender.joined && listener!=null && listener.joined && listener.allowed.containsKey(t.uri)
+-                && holder.serverLevel()==t.listener.serverLevel() && listener.world==t.listener.serverLevel()
++                && holder.level()==t.listener.level() && listener.world==t.listener.level()
+                 && canRelay(holder,t.listener,false);
+     }
 @@ -164,5 +164,5 @@
              transfers.put(t.id,t);
              members.forEach((other, member) -> {

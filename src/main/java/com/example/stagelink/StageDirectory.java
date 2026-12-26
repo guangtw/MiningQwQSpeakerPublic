@@ -28,7 +28,8 @@ public final class StageDirectory {
         boolean joined;
         long nextGrant, nextTest;
         int nextInfo;
-        int route, audioPackets, songPackets;
+        int route, audioPackets;
+        final SongRelayWindow songs=new SongRelayWindow();
         int messages;
         int requests;
         int bytes;
@@ -68,8 +69,14 @@ public final class StageDirectory {
         }
 
         void end() {
+            discardPending();
             send(listener,CLOSE,id,uri);
             if (holder != null) send(holder,CLOSE,id,uri);
+        }
+
+        void discardPending() {
+            var sender=members.get(holder);
+            if (sender!=null && fallback) sender.songs.cancel(id);
         }
     }
 
@@ -88,7 +95,7 @@ public final class StageDirectory {
             if (ticks % 20 != 0) return;
             ScreeningDirectory.tick();
             members.forEach((player, member) -> {
-                member.audioPackets = member.songPackets = 0;
+                member.audioPackets = 0;
                 member.bytes = member.requests = member.messages = 0;
                 refresh(player,member);
             });
@@ -102,6 +109,9 @@ public final class StageDirectory {
                 }
                 return false;
             });
+            // Only drain after all listeners have refreshed their permissions
+            // and expired, cross-world or out-of-range transfers are gone.
+            members.forEach(StageDirectory::drainSongs);
         });
     }
 
@@ -170,6 +180,7 @@ public final class StageDirectory {
         if (previous!=null) previous.storage.clear();
         transfers.values().removeIf(t -> {
             if (t.listener != player && t.holder != player) return false;
+            t.discardPending();
             if (t.listener != player) send(t.listener,CLOSE,t.id,t.uri);
             if (t.holder != null && t.holder != player) send(t.holder,CLOSE,t.id,t.uri);
             return true;
@@ -201,6 +212,24 @@ public final class StageDirectory {
         return route(a,voice)!=0 && route(b,voice)!=0;
     }
 
+    private static boolean authorized(ServerPlayerEntity holder,Member sender,Transfer t) {
+        var listener=members.get(t.listener);
+        return sender.joined && listener!=null && listener.joined && listener.allowed.containsKey(t.uri)
+                && holder.getServerWorld()==t.listener.getServerWorld() && listener.world==t.listener.getServerWorld()
+                && canRelay(holder,t.listener,false);
+    }
+
+    private static void drainSongs(ServerPlayerEntity holder,Member sender) {
+        sender.songs.reset();
+        StageParcel data;
+        while ((data=sender.songs.poll())!=null) {
+            var t=transfers.get(data.session());
+            if (t==null || holder!=t.holder || !t.fallback) continue;
+            if (authorized(holder,sender,t)) ServerPlayNetworking.send(t.listener,data);
+            else t.fail("中转已取消，未写入缓存");
+        }
+    }
+
     static void fragment(ServerPlayerEntity p,StageParcel data) {
         var m=members.get(p);
         if (m==null || m.route==0) return;
@@ -210,16 +239,18 @@ public final class StageDirectory {
         }
         var t=transfers.get(data.session());
         if (t==null || p!=t.holder || !t.fallback) return;
-        var listener=members.get(t.listener);
-        if (!m.joined || listener==null || !listener.joined || !listener.allowed.containsKey(t.uri)
-                || !canRelay(p,t.listener,false) || ++m.songPackets>48 || data.index()!=t.sequence
+        if (!authorized(p,m,t) || data.index()!=t.sequence
                 || data.data().length!=Math.min(t.remaining,RelayBudget.BLOCK)) {
             t.fail("中转已取消，未写入缓存");
             return;
         }
         t.sequence++;
         t.remaining-=data.data().length;
-        ServerPlayNetworking.send(t.listener,data);
+        switch (m.songs.admit(data)) {
+            case SEND -> ServerPlayNetworking.send(t.listener,data);
+            case HELD -> { } // Counts against the next interval when drained.
+            case REJECT -> t.fail("中转过快，已取消本次接收");
+        }
     }
 
     private static void describe(ServerPlayerEntity p, UUID id) {
