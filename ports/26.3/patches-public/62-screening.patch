@@ -27,7 +27,7 @@
 -        client.setScreen(new ScreeningInvite(n, Math.min(n.quality(),quality), key.equals(recovery), (choice,remember) -> {
 +        client.gui.setScreen(new ScreeningInvite(n, Math.min(n.quality(),quality), key.equals(recovery), (choice,remember) -> {
              if (StageClient.screening() != this) return;
-             if (choice < 0) { declined.add(key); remembered.remove(n.trustKey()); return; }
+             answer(key,n,choice,remember);
 @@ -350,5 +350,5 @@
          long now = System.nanoTime();
          if (pending != null && ticks-requestAt>160) { endSource(); note("放映申请超时"); }

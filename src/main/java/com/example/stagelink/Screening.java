@@ -34,6 +34,12 @@ final class Screening {
         Notice(BlockPos pos,String host,int quality,int viewers,int cap) { this(pos,host,quality,viewers,cap,true); }
         boolean relay() { return cap>CAPACITY; }
         String trustKey() { return host+(relay() ? "#relay" : "#direct"); }
+        // Invitations refresh their audience count while a dialog is open. Nothing
+        // else about the offer may change behind an operator's consent.
+        boolean sameOffer(Notice current) {
+            return current!=null && console.equals(current.console) && host.equals(current.host)
+                    && quality==current.quality && cap==current.cap && sound==current.sound;
+        }
         int choice(int want) {
             if (want == 0 && sound) return 0;
             return relay() ? quality : Math.clamp(want,1,quality);

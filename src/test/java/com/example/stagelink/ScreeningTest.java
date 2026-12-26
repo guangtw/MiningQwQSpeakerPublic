@@ -47,6 +47,67 @@ public class ScreeningTest {
             assertThrows(IllegalArgumentException.class,()->Screening.Patch.read(body));
     }
 
+    @Test public void staleOrChangedInvitationCannotGrantFutureConsent() {
+        var desk=new BlockPos(1,3,5);
+        var invitation=new Screening.Notice(desk,"HostA",2,2,8);
+        var changed=new Screening.Notice(desk,"HostB",2,2,8);
+        var id=UUID.randomUUID();
+        var packets=new ArrayList<StageSignal>();
+        var client=new ScreeningClient(packets::add);
+        client.answer(id,invitation,2,true);
+        client.receive(new StageSignal(StageSignal.Kind.FILM_INVITE,id,changed.encode()));
+        client.answer(id,invitation,2,true);
+        client.answer(id,changed,4,true);
+        assertEquals(-1,client.preferredQuality(invitation));
+        assertEquals(-1,client.preferredQuality(changed));
+        assertTrue(packets.isEmpty());
+        assertFalse(invitation.sameOffer(new Screening.Notice(desk,"HostA",2,2,8,false)));
+        assertFalse(invitation.sameOffer(new Screening.Notice(desk,"HostA",2,2,50)));
+    }
+
+    @Test public void aRouteChangeDuringJoinNeedsFreshConsent() {
+        var desk = new BlockPos(1,3,5);
+        var direct = new Screening.Notice(desk,"Host",2,0,8);
+        var audience = new Screening.Notice(desk,"Host",2,1,8);
+        var relay = new Screening.Notice(desk,"Host",2,1,50);
+        var id = UUID.randomUUID();
+        var packets = new ArrayList<StageSignal>();
+        var client = new ScreeningClient(packets::add);
+        client.receive(new StageSignal(StageSignal.Kind.FILM_INVITE,id,direct.encode()));
+        client.answer(id,direct,2,true);
+        client.receive(new StageSignal(StageSignal.Kind.FILM_INVITE,id,audience.encode()));
+        assertTrue(client.watching());
+        client.receive(new StageSignal(StageSignal.Kind.FILM_INVITE,id,relay.encode()));
+        assertFalse(client.watching());
+        client.answer(id,direct,2,true);
+        assertEquals(-1,client.preferredQuality(direct));
+        assertEquals(-1,client.preferredQuality(relay));
+        assertEquals(1,packets.size());
+        client.answer(id,relay,0,false);
+        assertTrue(client.audioOnly());
+    }
+
+    @Test public void switchingSeatsPreservesOnlyTheNewExplicitOptIn() {
+        var desk=new BlockPos(1,3,5);
+        var first=new Screening.Notice(desk,"Host",3,0,8);
+        var updated=new Screening.Notice(desk,"Host",3,2,8);
+        var id=UUID.randomUUID();
+        var packets=new ArrayList<StageSignal>();
+        var client=new ScreeningClient(packets::add);
+        client.receive(new StageSignal(StageSignal.Kind.FILM_INVITE,id,updated.encode()));
+        client.answer(id,first,2,true);
+        assertEquals(2,client.preferredQuality(updated));
+        assertEquals(-1,client.preferredQuality(new Screening.Notice(desk,"Host",2,0,50)));
+        client.answer(id,updated,0,true);
+        assertEquals(0,client.preferredQuality(updated));
+        assertEquals(-1,client.preferredQuality(new Screening.Notice(desk,"Host",2,0,8,false)));
+        assertEquals(List.of("2","0"),packets.stream().map(StageSignal::body).toList());
+        client.leave();
+        assertEquals(-1,client.preferredQuality(updated));
+        client.answer(id,updated,2,false);
+        assertEquals(-1,client.preferredQuality(first));
+    }
+
     @Test public void screeningDoesNotEnterVoiceOrFileTransferHandlers() {
         for (var k : StageSignal.Kind.values()) {
             assertEquals(k.name().startsWith("MIC_"),k.voice());

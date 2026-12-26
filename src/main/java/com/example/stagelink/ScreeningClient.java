@@ -51,7 +51,8 @@ public final class ScreeningClient {
     public String status() {
         if (connected && hidden) return "放映已就绪  ·  等待演出";
         if (connected && frozen) return "跟随演出  ·  定格";
-        if (connected) return (wanted == 0 ? "只听空间音箱" : paused ? "画面已省流暂停" : "正在放映")
+        if (connected) return (wanted == 0 ? "只听空间音箱" : paused ? "画面已省流暂停"
+                : viewer != null && viewer.worldFrameNs == 0 ? "已连通，等待首帧" : "正在放映")
                 + (route.isBlank() ? "" : "  ·  "+route) + (patch != null && patch.speakers().isEmpty() ? "  ·  未连接音箱" : "");
         return viewer == null ? status : viewer.phase;
     }
@@ -133,11 +134,30 @@ public final class ScreeningClient {
         var client = MinecraftClient.getInstance();
         client.setScreen(new ScreeningInvite(n, Math.min(n.quality(),quality), key.equals(recovery), (choice,remember) -> {
             if (StageClient.screening() != this) return;
-            if (choice < 0) { declined.add(key); remembered.remove(n.trustKey()); return; }
-            if (remember) remembered.put(n.trustKey(),choice);
-            else remembered.remove(n.trustKey());
-            join(key,choice);
+            answer(key,n,choice,remember);
         }));
+    }
+
+    void answer(UUID key, Screening.Notice offer, int choice, boolean remember) {
+        if (!offer.sameOffer(notices.get(key))) return;
+        if (choice < 0) {
+            declined.add(key);
+            remembered.remove(offer.trustKey());
+            return;
+        }
+        if (choice > 4 || offer.choice(choice) != choice) return;
+        // Switching seats closes the old one and forgets its opt-in. Save the
+        // freshly confirmed choice afterwards, including for the same host.
+        join(key,choice);
+        if (remember) remembered.put(offer.trustKey(),choice);
+        else remembered.remove(offer.trustKey());
+    }
+
+    int preferredQuality(Screening.Notice notice) {
+        Integer preferred = remembered.get(notice.trustKey());
+        if (preferred==null) return -1;
+        int available = notice.choice(preferred);
+        return available>preferred ? -1 : available;
     }
 
     private void join(UUID key,int choice) {
@@ -233,15 +253,23 @@ public final class ScreeningClient {
                 case FILM_INVITE -> {
                     var notice = Screening.Notice.read(text);
                     if (notices.size() >= 16 && !notices.containsKey(id)) return;
-                    boolean fresh = notices.put(id,notice) == null;
-                    if (!fresh || watching != null || declined.contains(id)) return;
+                    var previous = notices.get(id);
+                    if (previous != null && !previous.sameOffer(notice)) {
+                        // A live room may refresh its headcount, but changing the host,
+                        // route or device requires a new decision even during a retry.
+                        if (id.equals(watching)) leave();
+                        notices.put(id,notice);
+                        return;
+                    }
+                    notices.put(id,notice);
+                    if (previous != null || watching != null || declined.contains(id)) return;
                     if (id.equals(room) && live) {
                         saving = false;
                         requestView(id,notice.quality());
                     } else if (room == null && pending == null) {
-                        Integer preference = remembered.get(notice.trustKey());
-                        if (preference == null || notice.choice(preference)>preference) prompt = id;
-                        else join(id,notice.choice(preference));
+                        int choice = preferredQuality(notice);
+                        if (choice < 0) prompt = id;
+                        else join(id,choice);
                     }
                 }
                 case FILM_PEER -> {
