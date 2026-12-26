@@ -35,7 +35,10 @@ public final class Concert implements ClientModInitializer {
         System.out.println("[SL-QA] " + name);
     }
 
-    public void onInitializeClient() { ClientTickEvents.END_CLIENT_TICK.register(this::tick); }
+    public void onInitializeClient() {
+        ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+        // OPTIONAL_RELAY_STALL
+    }
 
     final BlockPos left=new BlockPos(0,68,4), right=new BlockPos(4,68,4);
     final Set<BlockPos> pair=Set.of(left,right);

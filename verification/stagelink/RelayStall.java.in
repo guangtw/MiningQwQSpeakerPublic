@@ -1,0 +1,49 @@
+    // Synthetic, local music only. Never pause the client or the playback clock.
+    void installRelayStall() {
+        try {
+            var ticks=StageDirectory.class.getDeclaredField("ticks");
+            var transfers=StageDirectory.class.getDeclaredField("transfers");
+            ticks.setAccessible(true);
+            transfers.setAccessible(true);
+            var initial=new HashMap<UUID,Integer>();
+            net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(
+                    new net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.EndTick() {
+                long elapsed;
+                boolean finished;
+
+                @Override public void onEndTick(net.minecraft.server.MinecraftServer server) {
+                    if (finished) return;
+                    try {
+                        int tick=Math.floorMod(ticks.getInt(null),20);
+                        var active=(Map<UUID,?>) transfers.get(null);
+                        if (tick==0) {
+                            if (elapsed==0) {
+                                initial.clear();
+                                for (var entry:active.entrySet()) {
+                                    Object job=entry.getValue();
+                                    int sequence=field(job,"sequence").getInt(job);
+                                    if (sequence>0 && sequence<100) initial.put(entry.getKey(),sequence);
+                                }
+                            } else {
+                                int arrivals=0,kept=0;
+                                for (var entry:initial.entrySet()) {
+                                    Object job=active.get(entry.getKey());
+                                    if (job!=null) {
+                                        kept++;
+                                        arrivals+=field(job,"sequence").getInt(job)-entry.getValue();
+                                    }
+                                }
+                                finished=true;
+                                System.out.println("[SL-QA] stalled "+elapsed+" ms, retained "+kept+", arrivals "+arrivals);
+                                Files.writeString(dir.resolve("relay-stall"),elapsed+" "+arrivals+" "+kept);
+                            }
+                        } else if (elapsed==0 && tick==17 && initial.size()==2 && active.keySet().containsAll(initial.keySet())) {
+                            long start=System.nanoTime();
+                            Thread.sleep(650);
+                            elapsed=(System.nanoTime()-start)/1_000_000;
+                        }
+                    } catch (Exception e) { throw new IllegalStateException(e); }
+                }
+            });
+        } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+    }

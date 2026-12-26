@@ -33,7 +33,7 @@ def receiver_samples(lines):
             re.finditer(r'\[FILM-RTP\] ([1-9][0-9]?(?:,-?[0-9]{1,6}){15})\r?$',lines,re.MULTILINE)]
 
 
-def build_mod(tmp, version, cp, jdk, roles='ab', *, console=False, bank=False, account=False, clock=False):
+def build_mod(tmp, version, cp, jdk, roles='ab', *, console=False, bank=False, account=False, clock=False, stall=False):
     source = (HERE/'Concert.java.in').read_text('utf8')
     modern = version == '26.3'
     opening = '\n'.join((HERE/(part+'.java.in')).read_text('utf8') for part in ('Opening','OpeningDecoder'))
@@ -49,6 +49,9 @@ def build_mod(tmp, version, cp, jdk, roles='ab', *, console=False, bank=False, a
     if clock:
         parts.append((HERE/'ProgrammeClock.java.in').read_text('utf8'))
         source=source.replace('// OPTIONAL_PROGRAMME_CLOCK','checkProgrammeClock(c,session);')
+    if stall:
+        parts.append((HERE/'RelayStall.java.in').read_text('utf8'))
+        source=source.replace('// OPTIONAL_RELAY_STALL','if (owner) installRelayStall();')
     event='level.LevelRenderEvents.COLLECT_SUBMITS' if modern else 'WorldRenderEvents.START'
     tick='ClientTickEvents.END_CLIENT_TICK.register(this::tick);'
     render='net.fabricmc.fabric.api.client.rendering.v1.'+event
@@ -211,7 +214,7 @@ def concert(tmp, args):
                     if key not in package.namelist():
                         raise RuntimeError('Rebuild the public jar first. Missing '+key)
     build_mod(tmp,v,args.cp.read_text('utf8').strip(),jdk,roles,console=bool(args.console),
-              bank=bool(args.lamp_bank),account=args.check_sharing,clock=args.check_clock)
+              bank=bool(args.lamp_bank),account=args.check_sharing,clock=args.check_clock,stall=args.stall_relay)
     save = tmp/'a/saves/probe'
     save.mkdir(parents=True)
     shutil.copyfile(args.fixture/'level.dat',save/'level.dat')
@@ -386,6 +389,16 @@ def concert(tmp, args):
             report['cloudOnly']=True
         report['exact'] = all(hashlib.sha256(f.read_bytes()).hexdigest()==h for f,h in zip(outputs,hashes))
         assert report['exact']
+        if args.stall_relay:
+            # The pause must actually bunch more than a second's worth of
+            # fragments. Re-downloading from scratch is not a successful run.
+            delayed=tmp/'relay-stall'
+            assert delayed.is_file(), 'relay did not reach the two-transfer stall'
+            elapsed,burst,kept=map(int,delayed.read_text('ascii').split())
+            report['serverStallMs']=elapsed
+            report['relayWindowArrivals']=burst
+            report['retainedTransfers']=kept
+            assert elapsed>=650 and burst>48 and kept==2, 'stall did not keep both original transfers'
         wait('listener audio',lambda: bool(starts('b')),10)
         report['prefetchBeforeAdvance'] = len(starts('a'))==1
         assert report['prefetchBeforeAdvance']
@@ -580,6 +593,7 @@ if __name__ == '__main__':
     parser.add_argument('--version',required=True,choices=run.PROFILES)
     mode=parser.add_mutually_exclusive_group()
     parser.add_argument('--inband',choices=['only','fallback'])
+    parser.add_argument('--stall-relay', action='store_true', help='Stall the isolated server for 650 ms during two game music transfers')
     parser.add_argument('--storage',choices=['signed','public','corrupt','revoke','wizard'])
     parser.add_argument('--turn',type=Path,help='Temporary Pion TURN test fixture')
     from media_path import PROFILES, media_path
@@ -632,6 +646,8 @@ if __name__ == '__main__':
         parser.error('--repair-cache runs with the direct music fixture')
     if args.inband and (args.turn or args.storage or args.film or args.lights or args.relay):
         parser.error('Use --inband with music or --mics only')
+    if args.stall_relay and (args.inband!='only' or args.mics):
+        parser.error('--stall-relay requires the music fixture with --inband only')
     if args.media_path and not args.relay:
         parser.error('--media-path requires --relay')
     args.out.mkdir(exist_ok=True, parents=True)

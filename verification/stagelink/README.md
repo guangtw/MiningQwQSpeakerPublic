@@ -19,6 +19,7 @@
 | `--swarm` | 原分享者关闭共听后，第三位玩家仅从第二位缓存取得两首歌，检查 SHA-256 和实际开播 |
 | `--storage signed` | 本地存储模拟器使用 botocore 独立验签。也可用 public、corrupt、revoke、wizard 测公开下载、损坏回退、取消、配置向导 |
 | `--inband only` 或 `--inband fallback` | 仅游戏中转或模拟直连失败后中转。加 `--mics` 测语音。视频不支持游戏中转 |
+| `--inband only --stall-relay --check-clock` | 两首歌同时传输时让隔离服停顿 650 ms。检查分片积压、两路保留、首曲追入、预取、两次热调和缓存重播 |
 
 三版均核对了原席位重协商、标签页、纯音频、话筒硬件、Iris + Complementary Reimagined r5.7.1、话筒弱网兜底和本地存储验签。接力分享及强制 TURN 实机抽测为 1.21.4。注入事件没有模拟真实断网。100 个本地 WebRTC 接收端的单独转播试验没有启动 100 个 Minecraft 客户端。未连接真实云账号、跨校网络或外置录音设备。
 
