@@ -332,12 +332,17 @@ final class ConcertFieldRenderer {
             else
                 voice.updateFromSnapshotGeometry(p, sampleRate, config);
         }
+        // A departed programme can ring for seconds alongside other concerts. Keep the
+        // room and the fade, but drop idle delay lines instead of zeroing and pooling
+        // them for the whole decay. A still-routed silent buffer keeps its pool.
+        boolean retiring = config.naturalTuning && pcm == null;
         for (int v = 0; v < voices.length; v++) {
             if (voiceKeys[v] != null && voices[v].targetActive == 0 && voices[v].activeSmooth.get() < 1e-3f
                     && voices[v].gainSmooth.get() < 1e-3f) {
                 voiceKeys[v] = null;
-                voices[v].resetSoft();
+                if (!retiring) voices[v].resetSoft();
             }
+            if (retiring && voiceKeys[v] == null) voices[v] = null;
         }
 
         int boundCount = 0;
