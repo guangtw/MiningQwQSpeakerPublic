@@ -37,6 +37,21 @@ def verify_samples(samples):
         raise AssertionError(f'video visible during pause: {samples}')
 
 
+def fresh_rejoin(times):
+    """A retained CEF surface can pass all six bars with the old track.
+
+    Use the actual screenshot request as the deadline, including on Vulkan.
+    Browser phase notifications can arrive out of order via separate HTTP
+    calls. Only enforce order for the signals with a causal dependency.
+    """
+    chain = ('resubscribe', 'videoOffer', 'videoSent', 'videoAnswer',
+             'firstVideoFrame', 'viewPaint', 'worldFrame', 'shot')
+    values = [times.get(key) for key in chain]
+    return (all(type(t) is int and t >= 0 for t in values)
+            and values == sorted(values)
+            and times['videoAnswer'] <= times.get('videoTrack', -1) <= times['shot'])
+
+
 def verify(folder, version):
     samples = measure(folder, version)
     verify_samples(samples)

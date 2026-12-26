@@ -479,9 +479,13 @@ def concert(tmp, args):
             elif args.observe_paint:
                 report['missingObservations']=[k for k in ['paintBands'] if k not in report['openingMs']]
         if args.film:
-            from wall import measure, SHOTS
+            from wall import measure, SHOTS, fresh_rejoin
             names = [name for name in SHOTS if f'film-{name}.png' in captured]
             report['colourSamples']=measure(args.out,v,names)
+            if args.relay:
+                times=report.get('resumeMs',{})
+                report['freshRejoin']=fresh_rejoin(times)
+                report['rejoinWithin450ms']=report['freshRejoin'] and times['worldFrame']<=450
         # Also persist partial results and failed colour counts. Never reuse a previous PNG.
         report['verified']=False
         report_file=args.out/(v+'.json')
@@ -517,6 +521,7 @@ def concert(tmp, args):
             report['subscriptions']=traffic.count('is reading from path')
             assert report['upstreams']==1, 'expected one upstream for the room'
             assert report['subscriptions']>=5, 'viewer tracks missing'
+            assert report['freshRejoin'], 'new WHEP picture did not reach the renderer by the resume shot'
     if args.gallery and not args.shader:
         from wall import transmitter
         assert {'hand-live.png', 'hand-off.png'} <= captured

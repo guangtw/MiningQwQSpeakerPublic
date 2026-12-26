@@ -157,6 +157,20 @@ class WallTest(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError,'pause'):
             wall.verify_samples({**self.good(),'pause':[0,0,0,0,0,5]})
 
+    def test_stale_visible_frame_fails_even_with_all_six_bands(self):
+        wall.verify_samples(self.good())
+        good=dict(resubscribe=18,videoOffer=147,videoSent=163,videoAnswer=207,
+                  videoTrack=244,firstVideoFrame=305,viewPaint=322,worldFrame=380,shot=469)
+        self.assertTrue(wall.fresh_rejoin(good))
+        # In a 1.21.1 run the picture still passed with 16/18 samples on
+        # every stripe, despite the answer arriving after the capture.
+        self.assertFalse(wall.fresh_rejoin(dict(resubscribe=16,videoOffer=272,videoSent=405,
+                                               shot=469,videoAnswer=1012)))
+        for name in good:
+            self.assertFalse(wall.fresh_rejoin({k:v for k,v in good.items() if k!=name}))
+        for name in ('videoAnswer','videoTrack','firstVideoFrame','viewPaint','worldFrame'):
+            self.assertFalse(wall.fresh_rejoin({**good, name:470}))
+
 
 if __name__ == '__main__':
     unittest.main()
