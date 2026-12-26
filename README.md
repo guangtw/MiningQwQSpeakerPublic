@@ -17,13 +17,14 @@
 - [StageLink 共听与同屏](docs/stagelink.md)支持已授权听众之间接力分享歌曲、本地视频和浏览器标签页投放。可选服务见[服主指南](docs/self-hosting.md)。
 - [演出时间轴](docs/show.md)可以同时编排音乐、灯光、视频和话筒推子。[现场话筒](docs/microphones.md)提供手持麦、立麦、四路接收机和调音台。
 - 曲库支持 HTTP(S) 音频链接。控制台音源页可以切换到网易账号直连，用网易云音乐 App 扫码登录后搜索、导入歌单和播放。匿名中转可选，由管理员填写，初始为空。专用服配置位于 `config/miningqwq/netease_source_public.json`。
-- 巨幕打开玩家选择的网页。参加联机时，客户端可能访问服务器同步的页面和媒体地址；网页服务按各自的条款和隐私规则工作。
+- **账号曲目共享默认关闭**。在「设置 → 高级音源 → 账号共享」确认后，服务器可在本次连接中请求临时播放链接并发给其他玩家。请先看[授权范围与撤回](docs/stagelink.md#账号曲目共享)。
+- 巨幕打开玩家选择的网页。参加联机时，客户端可能访问服务器同步的页面和媒体地址。网页服务按各自的条款和隐私规则工作。
 
 1.21.4 用 `gradlew.bat build` 生成模组与源码 JAR。用 `python scripts/release/package.py build/libs/MiningQwQ-1.0.1-public.1.jar` 生成包含依赖源码及许可的发行 ZIP。设备模型可用 `python -B scripts/mq_field/build.py` 重建。
 
 ## 云端测试开发版
 
-[开发状态](.agent/STATE.md) · [路线图](docs/roadmap.md) · [维护与回归](docs/maintenance.md) · [Linux 双客户端验证](verification/stagelink/linux.md)
+[开发状态](.agent/STATE.md) · [路线图](docs/roadmap.md) · [维护与回归](docs/maintenance.md) · [三版构建与校验](verification/ci/README.md) · [Linux 双客户端验证](verification/stagelink/linux.md)
 
 在仓库根目录执行对应版本的命令。Linux 环境需要 Git、Python 3.10 以上（命令名 `python`）及对应的 JDK。将 `JAVA21_HOME` 和 `JAVA25_HOME` 分别设为 JDK 安装目录并导出。仅测 1.21.x 时只需 JDK 21。首次构建需要联网下载 Gradle、游戏和模组依赖。
 
