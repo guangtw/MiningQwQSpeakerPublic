@@ -1,10 +1,11 @@
 --- a/main/com/example/client/AlbumArtCache.java
 +++ b/main/com/example/client/AlbumArtCache.java
-@@ -1,5 +1,7 @@
+@@ -1,6 +1,8 @@
  package com.example.client;
 
 +import com.mojang.renderpearl.api.textures.FilterMode;
 +import com.mojang.blaze3d.systems.RenderSystem;
+ import com.example.util.MediaDiagnostics;
  import com.example.util.SafeUrlPolicy;
  import com.mojang.blaze3d.platform.NativeImage;
  import com.example.MiningQwQMod;
@@ -451,16 +452,18 @@
                                                                  pos),
 --- a/main/com/example/screen/NeteaseQrLoginScreen.java
 +++ b/main/com/example/screen/NeteaseQrLoginScreen.java
-@@ -1,4 +1,6 @@
+@@ -1,6 +1,8 @@
  package com.example.screen;
 
 +import net.minecraft.client.renderer.RenderPipelines;
 +import net.minecraft.client.input.KeyEvent;
+ import com.example.util.MediaDiagnostics;
+ import com.mojang.blaze3d.platform.NativeImage;
  import com.example.MiningQwQMod;
  import com.example.audio.NeteaseAudioSourceConfig;
-@@ -12,5 +14,5 @@
+@@ -13,5 +15,5 @@
+ import com.example.screen.console.NeteaseQrLoginLayout;
  import com.example.screen.console.NeteaseQrLoginLayout.Rect;
- import com.mojang.blaze3d.platform.NativeImage;
 -import org.lwjgl.glfw.GLFW;
 +import com.mojang.blaze3d.platform.InputConstants;
 
