@@ -149,7 +149,12 @@
                 check("projected",cells.size()==28);
             }
             if(projectedTicks==15) { StageClient.consent(true); StageClient.consent(false); }
-            if(projectedTicks==27) { opening.add("end");shot(c,"film-motion");film.toggleSaving(); }
+            if(projectedTicks==27) {
+                opening.add("end");
+                stopDecoderProbe();
+                shot(c,"film-motion");
+                film.toggleSaving();
+            }
             if(projectedTicks==41) { shot(c,"film-resume");record("resumed"); }
         }
         if(projectedTicks>=27 && film.saving() && field(film,"paused").getBoolean(film) && sound && ++pauseTicks==18) {

@@ -27,7 +27,14 @@
             } catch (NoSuchFieldException olderJar) { opening.add("legacy"); }
         }
         var b=(de.keksuccino.rinku.RinkuBrowser)field(view,"browser").get(view);
-        if (b==null || b.getRenderer()==null || !b.getRenderer().isTextureReady()) return;
+        if (b==null) return;
+        if (Boolean.getBoolean("probe.sample")) {
+            if (opening.add("probe")) observeDecoder(b,view);
+            if (opening.contains("page") && opening.add("injected") && !decoderTimes.containsKey("probeReady"))
+                b.executeJavaScript(CHECK_COLOUR,b.getURL(),0);
+            decoderTimes.forEach(this::mark);
+        }
+        if (b.getRenderer()==null || !b.getRenderer().isTextureReady()) return;
         mark("texture",now);
         // OPTIONAL_GL_SAMPLING
     }

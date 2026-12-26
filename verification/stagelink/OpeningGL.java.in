@@ -1,7 +1,7 @@
     void sample(MinecraftClient c, ScreeningClient film, de.keksuccino.rinku.RinkuBrowser b, long now) {
         // Render-thread readback is opt-in. At most one sample per client tick.
         // Never draw or upload pixels. The original four PNGs remain the pass/fail gate.
-        if (!Boolean.getBoolean("probe.sample") || now-lastSample<45_000_000L) return;
+        if (!Boolean.getBoolean("probe.sample") || (lastSample!=0 && now-lastSample<45_000_000L)) return;
         lastSample=now;
         var renderer=b.getRenderer();
         int w=renderer.getTextureWidth(), h=renderer.getTextureHeight();

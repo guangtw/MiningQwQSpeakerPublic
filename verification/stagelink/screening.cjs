@@ -47,7 +47,7 @@ async function run(){
             });
         }
         host.on('pageerror',e=>problems.push(e.name));
-        host.on('console',m=>{if(m.type()==='error')problems.push(m.text().replace(/http:\/\/127\S+/g,"[local]"));});
+        host.on('console',m=>{if(m.type()==='error')problems.push('consoleError');});
         host.on('request',r=>{
             if (!r.url().endsWith('/event')) return;
             const e=JSON.parse(r.postData()); console.log('Host event',e.type,e.body.length);

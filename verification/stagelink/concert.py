@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 def build_mod(tmp, version, cp, jdk, roles='ab'):
     source = (HERE/'Concert.java.in').read_text('utf8')
     modern = version == '26.3'
-    opening = (HERE/'Opening.java.in').read_text('utf8')
+    opening = '\n'.join((HERE/(part+'.java.in')).read_text('utf8') for part in ('Opening','OpeningDecoder'))
     if not modern:
         source = source.replace('package qa.stagelink;', 'package qa.stagelink;\nimport static org.lwjgl.opengl.GL30.*;')
         opening = opening.replace('// OPTIONAL_GL_SAMPLING', 'sample(c,film,b,now);')
@@ -174,9 +174,11 @@ def concert(tmp, args):
                 env=run.client_environment(game)))
     def wait(name, test=None, timeout=110):
         print(v, name, flush=True)
+        report['waitingFor']=name
         until = time.monotonic()+timeout
         while time.monotonic()<until:
             if (test() if test else (tmp/name).exists()):
+                report.pop('waitingFor',None)
                 return
             if browser is not None and browser.poll() not in (None,0):
                 raise RuntimeError('Screening page failed: '+name)
@@ -306,6 +308,10 @@ def concert(tmp, args):
     captured = set()
     try:
         exercise()
+    except Exception as error:
+        # Exception text may contain environment paths or an ephemeral URL.
+        report['failureType']=type(error).__name__
+        raise
     finally:
         (tmp/'stop').touch()
         if browser is not None:
@@ -345,6 +351,11 @@ def concert(tmp, args):
             report['openingMs']={key:int(value) for key,value in
                                   re.findall(r'\[FILM-OPEN\] ([a-zA-Z]+)=([0-9]+)',lines)}
             report['readback']=args.sample_pixels
+            if args.sample_pixels:
+                checkpoints=['probeReady','firstSample','decodedBands','paintBands']
+                if v!='26.3':
+                    checkpoints+=['liveBands','displayBands','wallBands']
+                report['missingObservations']=[k for k in checkpoints if k not in report['openingMs']]
         if args.film:
             from wall import measure, SHOTS
             names = [name for name in SHOTS if f'film-{name}.png' in captured]
@@ -393,7 +404,7 @@ if __name__ == '__main__':
     parser.add_argument('--shader',type=Path,help='Local Iris shader pack .zip for the camera(s)')
     parser.add_argument('--graphics-mod',action='append',type=Path,default=[],help='Explicit version-specific Iris or Sodium .jar')
     parser.add_argument('--clip-cache',type=Path,help='Private, disposable directory for reusing the generated test clip')
-    parser.add_argument('--sample-pixels',action='store_true',help='Diagnostic GL readback of the live, delayed and game images on 1.21.x')
+    parser.add_argument('--sample-pixels',action='store_true',help='Probe synthetic viewer and CEF pixels, plus live, delayed and game textures on 1.21.x')
     parser.add_argument('--reconnect',action='store_true',help='Lose an offer, then restart ICE on the same seat')
     mode.add_argument('--film', action='store_true')
     mode.add_argument('--lights', action='store_true')
@@ -402,8 +413,8 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if not __debug__:
         parser.error('Run without -O. Verification requires assertions.')
-    if args.sample_pixels and (not args.film or args.version=='26.3'):
-        parser.error('--sample-pixels requires --film and the 1.21.x OpenGL path')
+    if args.sample_pixels and not args.film:
+        parser.error('--sample-pixels requires --film')
     if args.gallery and not args.mics:
         parser.error('Use --gallery with --mics')
     if (args.shader or args.graphics_mod) and not ((args.mics or args.lights or args.film) and args.shader and args.graphics_mod):
