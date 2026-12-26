@@ -24,7 +24,7 @@ def relay_drained(log):
     return len(created) >= 6 and created == closed
 
 
-def build_mod(tmp, version, cp, jdk, roles='ab', *, console=False, bank=False, account=False):
+def build_mod(tmp, version, cp, jdk, roles='ab', *, console=False, bank=False, account=False, clock=False):
     source = (HERE/'Concert.java.in').read_text('utf8')
     modern = version == '26.3'
     opening = '\n'.join((HERE/(part+'.java.in')).read_text('utf8') for part in ('Opening','OpeningDecoder'))
@@ -37,6 +37,9 @@ def build_mod(tmp, version, cp, jdk, roles='ab', *, console=False, bank=False, a
         opening += (HERE/'OpeningGL.java.in').read_text('utf8')
     hook = '    void tick(MinecraftClient c) {'
     parts = [(HERE/(name+'.java.in')).read_text('utf8') for name in ('Mics','Film','Show','Services')]
+    if clock:
+        parts.append((HERE/'ProgrammeClock.java.in').read_text('utf8'))
+        source=source.replace('// OPTIONAL_PROGRAMME_CLOCK','checkProgrammeClock(c,session);')
     event='level.LevelRenderEvents.COLLECT_SUBMITS' if modern else 'WorldRenderEvents.START'
     tick='ClientTickEvents.END_CLIENT_TICK.register(this::tick);'
     render='net.fabricmc.fabric.api.client.rendering.v1.'+event
@@ -199,7 +202,7 @@ def concert(tmp, args):
                     if key not in package.namelist():
                         raise RuntimeError('Rebuild the public jar first. Missing '+key)
     build_mod(tmp,v,args.cp.read_text('utf8').strip(),jdk,roles,console=bool(args.console),
-              bank=bool(args.lamp_bank),account=args.check_sharing)
+              bank=bool(args.lamp_bank),account=args.check_sharing,clock=args.check_clock)
     save = tmp/'a/saves/probe'
     save.mkdir(parents=True)
     shutil.copyfile(args.fixture/'level.dat',save/'level.dat')
@@ -258,6 +261,17 @@ def concert(tmp, args):
     def starts(role):
         log = (args.out/(v+'-'+role+'.log')).read_text('utf8',errors='replace')
         return [line.split('seekBaseMs=')[1].split()[0] for line in log.splitlines() if 'seekBaseMs=' in line and '主时钟开播' in line]
+    def edit_clock(index):
+        name = f'clock-{index}'
+        (tmp/(name+'-bind')).touch()
+        for side in 'ab':
+            wait(name+'-bound-'+side,timeout=10)
+        (tmp/(name+'-edit')).touch()
+        for side in 'ab':
+            wait(name+'-applied-'+side,timeout=10)
+        for side in 'ab':
+            assert len(starts(side))==index+1, 'Editing an active speaker restarted the decoder'
+        report[name] = dict(delayMs=(37,61)[index], channel=('LEFT','RIGHT')[index], decodersKept=2)
     def exercise():
         nonlocal browser
         launch('a')
@@ -396,14 +410,21 @@ def concert(tmp, args):
             assert not list(later[0].parent.glob('*.part'))
             report['sharedFromCache']=True
             report['thirdStarts']=starts('c')
+        if args.check_clock:
+            edit_clock(0)
         (tmp/'revoke').touch()
         wait('revoked')
         (tmp/'replay').touch()
         wait('replayed')
         wait('cached playback',lambda: len(starts('b'))>=2 and len(starts('a'))>=2,12)
+        if args.check_clock:
+            edit_clock(1)
         time.sleep(1)
         report['ownerStarts'] = starts('a')
         report['guestStarts'] = starts('b')
+        if args.check_clock:
+            for side in ['ownerStarts','guestStarts']:
+                assert len(report[side]) == 2 and report[side][1] == '0', side+' skipped the cached attack'
         if args.storage:
             report['requests']=dict(args.requests)
         report['noPart'] = not list(outputs[0].parent.glob('*.part'))
@@ -575,6 +596,7 @@ if __name__ == '__main__':
     mode.add_argument('--mics', action='store_true')
     mode.add_argument('--swarm',action='store_true',help='Only the second client may seed both tracks for the third')
     mode.add_argument('--repair-cache',action='store_true',help='Insert damaged current/next entries before the listener opts in')
+    mode.add_argument('--check-clock',action='store_true',help='Verify cached cue zero and live cabinet edits on both clients')
     args = parser.parse_args()
     if not __debug__:
         parser.error('Run without -O. Verification requires assertions.')

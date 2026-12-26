@@ -50,7 +50,7 @@ public final class Concert implements ClientModInitializer {
         new LampEditPacket(desk,LampEditPacket.scene(action)?Set.of():pair,action,value).send();
     }
 
-    static java.lang.reflect.Field field(Object obj,String name) throws Exception {
+    static java.lang.reflect.Field field(Object obj,String name) throws ReflectiveOperationException {
         var f=obj.getClass().getDeclaredField(name);
         f.setAccessible(true);
         return f;
@@ -265,6 +265,7 @@ public final class Concert implements ClientModInitializer {
             var field = com.example.audio.ClientConcertAudioManager.class.getDeclaredField("consoleSessions");
             field.setAccessible(true);
             var session = (com.example.audio.ConcertPlaybackSession)((Map<?,?>)field.get(null)).get(desk);
+            // OPTIONAL_PROGRAMME_CLOCK
             if (session != null && session.isRunning())
                 System.out.println("[SL-QA] progress " + System.currentTimeMillis() + " " + session.getProgressMs());
         } catch (ReflectiveOperationException error) { throw new IllegalStateException(error); }

@@ -1,0 +1,44 @@
+    // Test the actual registered speaker, server packet, published acoustic
+    // parameters and the identity of the decoder on both ends of the connection.
+    com.example.audio.ConcertPlaybackSession clockSession;
+    int clockPass, clockProgress;
+    boolean clockSent;
+
+    void checkProgrammeClock(MinecraftClient c, com.example.audio.ConcertPlaybackSession current)
+            throws ReflectiveOperationException {
+        if (clockPass>=2) return;
+        String name="clock-"+clockPass;
+        if (!Files.exists(dir.resolve(name+"-bind"))) return;
+        String side=owner?"a":"b";
+        BlockPos pos=new BlockPos(2,64,4);
+        if (clockSession==null) {
+            if (current==null || !current.isRunning() || !current.containsSpeaker(pos)) return;
+            clockSession=current;
+            clockProgress=current.getProgressMs();
+            record(name+"-bound-"+side);
+        }
+        if (current!=clockSession || !current.isRunning() || !current.containsSpeaker(pos)
+                || current.getProgressMs()<clockProgress)
+            throw new AssertionError("decoder replaced or clock rewound on "+side);
+        if (!Files.exists(dir.resolve(name+"-edit"))) return;
+        if (!(c.world.getBlockEntity(pos) instanceof com.example.block.SpeakerBlockEntity box)) return;
+        int delay=clockPass==0?37:61;
+        var mode=clockPass==0?com.example.audio.SpeakerChannelMode.LEFT:com.example.audio.SpeakerChannelMode.RIGHT;
+        if (owner && !clockSent) {
+            clockSent=true;
+            com.example.network.SaveSettingsPacket.send(pos,box.getVolume(),box.getRange(),delay,
+                    box.getSoundProfile(),mode);
+        }
+        if (box.getDelay()!=delay || box.getChannelMode()!=mode || current.getProgressMs()<clockProgress+600) return;
+        var engine=com.example.audio.soundfield.SoundfieldEngine.get();
+        var bank=(com.example.audio.soundfield.render.ParameterBank)field(engine,"bank").get(engine);
+        for (var p:bank.read().radiators) {
+            if (p!=null && pos.equals(p.pos) && p.active && p.fixedDelayMs==delay && p.channelMode==mode) {
+                record(name+"-applied-"+side);
+                clockPass++;
+                clockSession=null;
+                clockSent=false;
+                return;
+            }
+        }
+    }
