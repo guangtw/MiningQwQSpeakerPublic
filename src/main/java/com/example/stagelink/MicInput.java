@@ -3,6 +3,7 @@ package com.example.stagelink;
 import javax.sound.sampled.*;
 import java.io.*;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
@@ -11,7 +12,7 @@ class MicInput {
     static final AudioFormat FORMAT=new AudioFormat(48000,16,1,true,false);
     private static final DataLine.Info LINE=new DataLine.Info(TargetDataLine.class,FORMAT);
     private volatile List<Mixer.Info> devices=List.of();
-    private volatile int device;
+    private volatile Mixer.Info device;
     volatile int gain=100, gate=45, level, cleanup;
     volatile boolean live;
     private int peak;
@@ -27,29 +28,48 @@ class MicInput {
     void renew() { lastKey=System.nanoTime(); }
     private volatile InputStream stream;
     private SpeakerEcho reference;
-    private boolean enumerated;
+    private CompletableFuture<Void> scanning;
+    private long lastScan;
 
-    String deviceName() {
-        if(!enumerated) {
-            enumerated=true;
-            Thread.startVirtualThread(()->{
-                var found=new ArrayList<Mixer.Info>();
-                for(var info:AudioSystem.getMixerInfo()) {
-                    try { if(AudioSystem.getMixer(info).isLineSupported(LINE)) found.add(info); }
-                    catch(RuntimeException ignored) {}
-                }
-                devices=List.copyOf(found);
-            });
+    List<Mixer.Info> listInputs() {
+        var found=new ArrayList<Mixer.Info>();
+        for (var info:AudioSystem.getMixerInfo()) {
+            try { if (AudioSystem.getMixer(info).isLineSupported(LINE)) found.add(info); }
+            catch (RuntimeException | LinkageError ignored) {}
         }
-        return device==0 ? "系统默认输入" : devices.get(device-1).getName();
+        return found;
     }
 
-    void next() { if(!live) device=(device+1)%(devices.size()+1); }
+    // The visible, idle mixer drives discovery. Never enumerate on a frame
+    // thread, stack up slow native scans, or retarget an explicit selection.
+    synchronized CompletableFuture<Void> refreshDevices(long now) {
+        if (live || scanning!=null && (!scanning.isDone() || now-lastScan<3_000_000_000L))
+            return scanning;
+        lastScan=now;
+        return scanning=CompletableFuture.runAsync(()->{
+            try { devices=List.copyOf(listInputs()); }
+            catch (RuntimeException | LinkageError ignored) { devices=List.of(); }
+        },Thread::startVirtualThread);
+    }
 
-    InputStream open() throws Exception {
-        int selected=device;
-        var line=(TargetDataLine)(selected==0 ? AudioSystem.getLine(LINE) :
-                AudioSystem.getMixer(devices.get(selected-1)).getLine(LINE));
+    String deviceName() {
+        refreshDevices(System.nanoTime());
+        var chosen=device;
+        if (chosen==null) return "系统默认输入";
+        return live || devices.contains(chosen) ? chosen.getName() : "输入已断开 · 点此重选";
+    }
+
+    synchronized void next() {
+        if (live) return;
+        var options=devices;
+        int index=device==null ? -1 : options.indexOf(device);
+        if (device!=null && index<0 || index+1>=options.size()) device=null;
+        else device=options.get(index+1);
+    }
+
+    InputStream open(Mixer.Info selected) throws Exception {
+        var line=(TargetDataLine)(selected==null ? AudioSystem.getLine(LINE) :
+                AudioSystem.getMixer(selected).getLine(LINE));
         try {
             line.open(FORMAT,7680);
             line.start();
@@ -72,13 +92,20 @@ class MicInput {
 
     synchronized void start(Consumer<byte[]> publish) {
         if(live) return;
+        // Snapshot the exact handle, never a device number or a possibly
+        // duplicated display name. A missing input requires a local choice.
+        var selected=device;
+        if (selected!=null && !devices.contains(selected)) {
+            failure="所选输入已断开，请重新选择话筒设备";
+            return;
+        }
         int id=++generation;
         live=true;
         failure=null;
         Thread.ofPlatform().daemon().name("StageLink microphone").start(()->{
             var denoise=cleanup==0 ? null : new VoiceDenoiser();
             var echo=cleanup==2 ? new SpeakerEcho() : null;
-            try(var in=new Capture(open()); echo) {
+            try(var in=new Capture(open(selected)); echo) {
                 synchronized(this) {
                     if(id!=generation) return;
                     stream=in;
@@ -117,11 +144,14 @@ class MicInput {
     synchronized void stop() {
         ++generation;
         live=false;
+        failure=null;
         peak=level=0;
         if (reference!=null) {reference.close();reference=null;}
         var old=stream;
         stream=null;
-        if(old!=null) Thread.startVirtualThread(()->{try {old.close();} catch(IOException ignored) {}});
+        if (old!=null) Thread.startVirtualThread(()->{
+            try { old.close(); } catch (IOException | RuntimeException | LinkageError ignored) {}
+        });
     }
 
     // 85 Hz DC/handling-noise filter, held gate and a soft peak knee.

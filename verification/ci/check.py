@@ -203,6 +203,8 @@ def build(edition, args, saves):
         'com.example.stagelink.ScreeningPaintTest.aCompletePaintBetweenTicksIsAvailableOnTheNextWorldRender',
         'com.example.stagelink.ShowClientEditTest.anotherOperatorsEditBetweenPressAndReleaseInvalidatesTheIndex',
         'com.example.stagelink.RelayNegotiationsTest.simultaneousJoinsNeverRaiseTheHttpConcurrencyLimit',
+        'com.example.stagelink.MicInputTest.hotPlugKeepsTheChosenHandleAndCannotSilentlySelectItsNamesake',
+        'com.example.stagelink.MicInputTest.keyUpClosesABlockedInputOnceAndOffTheCallerThread',
         'com.example.stagelink.SongRelayWindowTest.steadyOverrunExhaustsTheBoundedQueueInsteadOfBorrowingAcrossWindows',
         'com.example.stagelink.ScreeningPumpTest.onlyFillsRenderGapsAndExpiresAcrossClockWrap',
         'com.example.client.render.PresentationHistoryTest.maxDelayFitsAtEveryProfileWithoutRetainingUnusedSlots',
