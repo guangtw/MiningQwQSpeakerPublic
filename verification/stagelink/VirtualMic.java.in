@@ -1,0 +1,70 @@
+package com.example.stagelink;
+
+import javax.sound.sampled.Mixer;
+import java.io.InputStream;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** Run only through virtual_mic.py in its private, monitor-only PulseAudio server. */
+public final class VirtualMic {
+    private static final String DEVICE="default [default]";
+    private static final int RATE=48000, TONE=550;
+
+    static boolean tone(byte[] data) {
+        if (data.length!=1920) throw new AssertionError("Expected one 20 ms mono frame");
+        double x=0,y=0,power=0;
+        for (int n=0;n<960;n++) {
+            int sample=(data[n*2]&255) | (data[n*2+1]<<8);
+            double phase=2*Math.PI*TONE*n/RATE;
+            x+=sample*Math.cos(phase);
+            y+=sample*Math.sin(phase);
+            power+=(double)sample*sample;
+        }
+        // 11 complete cycles per block, phase insensitive. No input is saved.
+        return power>960*500*500 && 2*(x*x+y*y)>.95*960*power;
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (!"StageQA.monitor".equals(System.getenv("PULSE_SOURCE"))
+                || !"Linux".equals(System.getProperty("os.name")))
+            throw new IllegalStateException("Use the isolated PulseAudio fixture");
+        var input=new MicInput() {
+            @Override InputStream open(Mixer.Info selected) throws Exception {
+                if (selected==null || !DEVICE.equals(selected.getName())
+                        || !selected.getClass().getName().equals("com.sun.media.sound.DirectAudioDeviceProvider$DirectAudioDeviceInfo"))
+                    throw new IllegalStateException("Refusing a different input");
+                return super.open(selected);
+            }
+        };
+        input.refreshDevices(System.nanoTime()).get(5,TimeUnit.SECONDS);
+        input.next();
+        if (!DEVICE.equals(input.deviceName())) throw new IllegalStateException("Missing virtual input");
+        for (int pass=1;pass<=3;pass++) {
+            var sent=new AtomicInteger();
+            var accepted=new AtomicInteger();
+            input.renew();
+            long start=System.nanoTime();
+            input.start(data->{
+                sent.incrementAndGet();
+                if (tone(data)) accepted.incrementAndGet();
+            });
+            try {
+                while (accepted.get()<20 && input.live && System.nanoTime()-start<5_000_000_000L) {
+                    input.renew();
+                    Thread.sleep(20);
+                }
+                if (accepted.get()<20 || input.failure!=null || input.meter()==0)
+                    throw new AssertionError("No stable test tone, frames="+sent+", matches="+accepted);
+            } finally { input.stop(); }
+            int frames=sent.get();
+            Thread.sleep(250);
+            if (frames!=sent.get() || input.live || input.meter()!=0 || input.failure!=null)
+                throw new AssertionError("Capture survived key release");
+            System.out.println("STAGE_CAPTURE "+pass+" "+frames+" "+accepted.get());
+            System.out.flush();
+            // Wait for the monitor to confirm release before the next open
+            // or JVM shutdown. A process exit cannot pass this assertion.
+            if (System.in.read()!='+') throw new AssertionError("No release acknowledgement");
+        }
+    }
+}

@@ -93,6 +93,18 @@ python -B "$qa/film_report.py" --build "$lab/ci/verified.json" --out "$lab/film-
 
 用 `--check-clock --inband only --stall-relay` 增加一次确定的服务端停顿。仅在隔离的游戏中转音乐场次启用。测试模组在两首歌均传输后让集成服线程停顿 650 ms，两个游戏客户端仍正常运行。检查 `serverStallMs`、`relayWindowArrivals` 和 `retainedTransfers`。一个 20 tick 窗口内两个原会话必须合计接收超过 48 个顺序分片且保持原身份。没有形成足量积压同样判失败。原来的预取时间、文件校验、未授权接收和缓存重播断言全部保留。
 
+## 虚拟话筒采集与释放
+
+以下命令单独运行公开包的 Java Sound 采集代码。需要 Linux、ALSA 的 Pulse 插件、PulseAudio 命令行工具，以及能枚举 ALSA 默认设备的 OpenJDK。选择刚构建的三个 JAR，确保每个通配符只匹配一个文件。
+
+```bash
+python -B "$qa/virtual_mic.py" --jar build/minecraft-1.21.1/libs/*public.jar --jdk "$JAVA21_HOME"
+python -B "$qa/virtual_mic.py" --jar build/libs/*public.1.jar --jdk "$JAVA21_HOME"
+python -B "$qa/virtual_mic.py" --jar build/minecraft-26.3/libs/*public.jar --jdk "$JAVA25_HOME"
+```
+
+脚本另起仅有一个空输出的私有 PulseAudio 服务，使测试进程的 ALSA 默认设备只指向它的监听源。没有该设备时直接失败。向空输出播放 550 Hz 合成音，三次开启采集，每次至少 20 个 20 ms 单声道帧中目标频率能量超过 95%。松键后计量归零且停止发包。每次都在 JVM 运行中核对已无读取端，再允许下一次开启或退出。只输出计数和包摘要。它单独覆盖采集、门限和释放。`--mics` 的三人场次另行测试编码、传输、混音、追光和闪避。实体设备切换、驱动热插拔和扬声器回授需要在现场验证。
+
 ## 其它入口
 
 - 去掉 `"${film[@]}"`，改用[场景表](README.md)中的参数。控制台用 `--clients 1`，三人话筒及歌曲接力用 `--clients 3`。普通音乐共听不用附加模式。对象存储模拟需要 `botocore`。
