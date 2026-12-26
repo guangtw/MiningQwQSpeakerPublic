@@ -52,18 +52,6 @@ public class ClientConcertAudioManager {
     private static final Map<BlockPos, Long> speakerSyncEpochs = new ConcurrentHashMap<>();
     private static final Map<BlockPos, AudioSourceArbiter> speakerSourceArbiters = new ConcurrentHashMap<>();
     private static final Map<BlockPos, Long> consolePrecacheEpochs = new ConcurrentHashMap<>();
-    private static final Map<EpochKey, Long> epochServerToLocalOffsets = new ConcurrentHashMap<>();
-    private static final int MAX_EPOCH_OFFSET_CACHE = 24;
-    private static final int HIGH_DENSITY_SPEAKER_THRESHOLD = 20;
-    private static final long LARGE_OFFSET_THRESHOLD_MS = 60_000L;
-    private static final long SMALL_OFFSET_SYNC_WINDOW_MS = 22_000L;
-    private static final long LOCAL_SYNC_HOLDBACK_BASE_MS = 90L;
-    private static final long LOCAL_SYNC_HOLDBACK_PER_SPEAKER_MS = 8L;
-    private static final long LOCAL_SYNC_HOLDBACK_MAX_MS = 420L;
-    private static final long LOCAL_SYNC_LARGE_OFFSET_MIN_HOLDBACK_MS = 180L;
-    private static final long LOCAL_SYNC_SMALL_OFFSET_MIN_HOLDBACK_MS = 150L;
-    private static final int MAX_LOCAL_ONE_WAY_COMP_MS = 400;
-
     /** 舞台网页音频专用会话键 / epoch（与网易云会话隔离） */
     private static final BlockPos STAGE_WEB_SESSION_KEY = new BlockPos(0, -32000, 0);
     private static final long STAGE_WEB_EPOCH_BASE = 9_000_000_000L;
@@ -86,32 +74,6 @@ public class ClientConcertAudioManager {
             this.range = range;
             this.profile = profile;
             this.channelMode = channelMode;
-        }
-    }
-
-    private static final class EpochKey {
-        final long epoch;
-        final long timelineStartServerMs;
-
-        EpochKey(long epoch, long timelineStartServerMs) {
-            this.epoch = epoch;
-            this.timelineStartServerMs = timelineStartServerMs;
-        }
-
-        @Override
-        public boolean equals(Object obj) {
-            if (this == obj) {
-                return true;
-            }
-            if (!(obj instanceof EpochKey other)) {
-                return false;
-            }
-            return epoch == other.epoch && timelineStartServerMs == other.timelineStartServerMs;
-        }
-
-        @Override
-        public int hashCode() {
-            return Objects.hash(epoch, timelineStartServerMs);
         }
     }
 
@@ -181,28 +143,20 @@ public class ClientConcertAudioManager {
         }
         speakerSyncEpochs.put(speakerPos, normalizedEpoch);
 
-        // 停止该位置已有的独立播放（旧会话声部）
-        stopSpeakerInternal(speakerPos, false);
-
-        long safePacketReceiveAt = packetReceivedAtMs > 0L ? packetReceivedAtMs : System.currentTimeMillis();
-        int localOneWayLatencyCompMs = estimateLocalOneWayLatencyCompMs();
-        EpochKey epochKey = new EpochKey(normalizedEpoch, timelineStartTime);
-        long serverToLocalOffsetMs = resolveEpochServerToLocalOffset(
-                epochKey,
-                packetSentTime,
-                safePacketReceiveAt,
-                localOneWayLatencyCompMs);
-        long localScheduledStartTime = translateServerTimestampToLocal(scheduledStartTime, serverToLocalOffsetMs);
-        long localTimelineStartTime = translateServerTimestampToLocal(timelineStartTime, serverToLocalOffsetMs);
-
-        long expectedOffsetAtStartMs = Math.max(0L, localScheduledStartTime - localTimelineStartTime);
-        long localCoherenceHoldbackMs = computeLocalCoherenceHoldbackMs(normalizedGroupSize, expectedOffsetAtStartMs);
-        if (localCoherenceHoldbackMs > 0L && localScheduledStartTime < Long.MAX_VALUE - localCoherenceHoldbackMs) {
-            localScheduledStartTime += localCoherenceHoldbackMs;
+        // A settings refresh or repeated registration for this concert must not
+        // remove the last voice, close its decoder and restart the same programme.
+        BlockPos owner = consolePos != null ? consolePos : BlockPos.ORIGIN;
+        ConcertPlaybackSession current = speakerSessions.get(speakerPos);
+        if (current == null || current != consoleSessions.get(owner) || !current.accepts(normalizedEpoch)) {
+            stopSpeakerInternal(speakerPos, false);
         }
 
+        long received = packetReceivedAtMs > 0L ? packetReceivedAtMs : System.currentTimeMillis();
+        ConcertStart start = ConcertStart.fromServer(scheduledStartTime, timelineStartTime,
+                packetSentTime, received, estimateLocalOneWayLatencyCompMs(), com.example.stagelink.StageClient.clockOffset());
+        long expectedOffsetAtStartMs = start.contentMs();
         long now = System.currentTimeMillis();
-        long waitMs = localScheduledStartTime - now;
+        long waitMs = start.cueMs() - now;
 
         SoundProfile safeProfile = profile != null ? profile : SoundProfile.FULL;
         SpeakerChannelMode safeChannelMode = channelMode != null ? channelMode : SpeakerChannelMode.BOTH;
@@ -214,7 +168,6 @@ public class ClientConcertAudioManager {
                     "，范围=" + range +
                     "，等待=" + Math.max(0, waitMs) + "ms" +
                     "，预计起播偏移=" + expectedOffsetAtStartMs + "ms" +
-                    "，本地稳态预留=" + localCoherenceHoldbackMs + "ms" +
                     "，epoch=" + normalizedEpoch + "，group=" + normalizedGroupSize);
         } else {
             LOGGER.info("[ClientConcertAudioManager] 批量注册音箱 " + speakerPos +
@@ -224,7 +177,7 @@ public class ClientConcertAudioManager {
 
         SpeakerSpatialState spatialState = new SpeakerSpatialState(volume, range, safeProfile, safeChannelMode);
         speakerSpatialStates.put(speakerPos, spatialState);
-        speakerOwnerConsoles.put(speakerPos, consolePos != null ? consolePos : BlockPos.ORIGIN);
+        speakerOwnerConsoles.put(speakerPos, owner);
         pushRadiatorToSoundfield(speakerPos, spatialState);
 
         ConcertPlaybackSession session = resolveOrCreateSession(
@@ -232,16 +185,14 @@ public class ClientConcertAudioManager {
                 normalizedEpoch,
                 audioSource,
                 sourceUrl,
-                localTimelineStartTime,
+                start.originMs(),
                 normalizedGroupSize);
 
         if (session.isRunning()) {
             // 热加入：挂到已在跑的主时钟，内容位置由会话当前 sample 决定
             session.hotJoinVoice(speakerPos);
         } else {
-            session.addOrUpdateVoice(
-                    speakerPos,
-                    localScheduledStartTime);
+            session.addOrUpdateVoice(speakerPos, start.cueMs());
         }
 
         speakerSessions.put(speakerPos, session);
@@ -260,7 +211,7 @@ public class ClientConcertAudioManager {
         BlockPos sessionKey = consolePos != null ? consolePos : BlockPos.ORIGIN;
         ConcertPlaybackSession existing = consoleSessions.get(sessionKey);
         // 同一控制台 + 同一 epoch：装配中或已在播都复用（热加入 / 同批注册）
-        if (existing != null && existing.getSyncEpoch() == syncEpoch) {
+        if (existing != null && existing.accepts(syncEpoch)) {
             return existing;
         }
         if (existing != null) {
@@ -292,82 +243,6 @@ public class ClientConcertAudioManager {
         return session;
     }
 
-    private long translateServerTimestampToLocal(long targetTimeServerMs, long serverToLocalOffsetMs) {
-        if (targetTimeServerMs <= 0L) {
-            return 0L;
-        }
-
-        if (serverToLocalOffsetMs > 0L && targetTimeServerMs > Long.MAX_VALUE - serverToLocalOffsetMs) {
-            return Long.MAX_VALUE;
-        }
-        if (serverToLocalOffsetMs < 0L && targetTimeServerMs < Long.MIN_VALUE - serverToLocalOffsetMs) {
-            return Long.MIN_VALUE;
-        }
-
-        return targetTimeServerMs + serverToLocalOffsetMs;
-    }
-
-    private long resolveEpochServerToLocalOffset(EpochKey epochKey,
-            long packetSentTimeServerMs,
-            long packetReceivedLocalMs,
-            int localOneWayLatencyCompMs) {
-        long estimatedOffset = estimateServerToLocalOffset(packetSentTimeServerMs,
-                packetReceivedLocalMs,
-                localOneWayLatencyCompMs);
-
-        Long measured = com.example.stagelink.StageClient.clockOffset();
-        if (measured != null) estimatedOffset = measured;
-        if (epochKey == null || epochKey.epoch <= 0L || epochKey.timelineStartServerMs <= 0L) {
-            return estimatedOffset;
-        }
-
-        Long existingOffset = epochServerToLocalOffsets.putIfAbsent(epochKey, estimatedOffset);
-        long resolvedOffset = existingOffset != null ? existingOffset.longValue() : estimatedOffset;
-        cleanupEpochOffsetCache(epochKey.epoch);
-        return resolvedOffset;
-    }
-
-    private long computeLocalCoherenceHoldbackMs(int syncGroupSize, long expectedOffsetAtStartMs) {
-        int safeGroupSize = Math.max(1, syncGroupSize);
-        long holdback = LOCAL_SYNC_HOLDBACK_BASE_MS +
-                Math.min(LOCAL_SYNC_HOLDBACK_MAX_MS - LOCAL_SYNC_HOLDBACK_BASE_MS,
-                        (long) (safeGroupSize - 1) * LOCAL_SYNC_HOLDBACK_PER_SPEAKER_MS);
-
-        if (expectedOffsetAtStartMs < SMALL_OFFSET_SYNC_WINDOW_MS) {
-            holdback = Math.max(holdback, LOCAL_SYNC_SMALL_OFFSET_MIN_HOLDBACK_MS);
-        }
-
-        if (safeGroupSize >= HIGH_DENSITY_SPEAKER_THRESHOLD) {
-            holdback = Math.max(holdback, LOCAL_SYNC_HOLDBACK_MAX_MS);
-        }
-
-        if (expectedOffsetAtStartMs >= LARGE_OFFSET_THRESHOLD_MS) {
-            holdback = Math.max(holdback, LOCAL_SYNC_LARGE_OFFSET_MIN_HOLDBACK_MS);
-        }
-
-        return Math.max(0L, Math.min(LOCAL_SYNC_HOLDBACK_MAX_MS, holdback));
-    }
-
-    private long estimateServerToLocalOffset(long packetSentTimeServerMs,
-            long packetReceivedLocalMs,
-            int localOneWayLatencyCompMs) {
-        if (packetSentTimeServerMs <= 0L) {
-            return 0L;
-        }
-
-        long safeReceive = packetReceivedLocalMs > 0L ? packetReceivedLocalMs : System.currentTimeMillis();
-        long safeCompensation = Math.max(0L, Math.min(1000L, localOneWayLatencyCompMs));
-
-        long adjustedReceive;
-        if (safeCompensation > 0L && safeReceive <= Long.MIN_VALUE + safeCompensation) {
-            adjustedReceive = Long.MIN_VALUE;
-        } else {
-            adjustedReceive = safeReceive - safeCompensation;
-        }
-
-        return adjustedReceive - packetSentTimeServerMs;
-    }
-
     private int estimateLocalOneWayLatencyCompMs() {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.player == null || client.getNetworkHandler() == null) {
@@ -380,17 +255,7 @@ public class ClientConcertAudioManager {
         }
 
         int rttMs = Math.max(0, entry.getLatency());
-        int oneWay = (int) Math.round(rttMs * 0.5);
-        return Math.max(0, Math.min(MAX_LOCAL_ONE_WAY_COMP_MS, oneWay));
-    }
-
-    private void cleanupEpochOffsetCache(long latestEpoch) {
-        if (epochServerToLocalOffsets.size() <= MAX_EPOCH_OFFSET_CACHE) {
-            return;
-        }
-
-        long minEpochToKeep = Math.max(1L, latestEpoch - MAX_EPOCH_OFFSET_CACHE);
-        epochServerToLocalOffsets.keySet().removeIf(epochKey -> epochKey.epoch < minEpochToKeep);
+        return (int) Math.round(rttMs * 0.5);
     }
 
     /**
@@ -435,7 +300,6 @@ public class ClientConcertAudioManager {
         speakerSyncEpochs.clear();
         speakerSourceArbiters.clear();
         consolePrecacheEpochs.clear();
-        epochServerToLocalOffsets.clear();
         SoundfieldEngine.get().clearRadiators();
         SoundfieldEngine.get().endAllSessions();
     }

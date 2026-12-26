@@ -172,7 +172,7 @@ public record SaveSettingsPacket(BlockPos pos, SettingsType type, int volume, in
                                     && linkedConsole.isPlaying()
                                     && !linkedConsole.getCurrentAudioSource().isEmpty()
                                     && !linkedConsole.getSourceUrl().isEmpty()) {
-                                long restartTime = System.currentTimeMillis() + 120L + targetSpeaker.getEffectiveDelayMs();
+                                long restartTime = System.currentTimeMillis() + 120L;
                                 long timelineStart = linkedConsole.getPlaybackTimelineStartTime();
                                 if (timelineStart <= 0L) {
                                     timelineStart = System.currentTimeMillis() - linkedConsole.getPlayProgress();

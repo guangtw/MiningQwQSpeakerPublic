@@ -35,7 +35,6 @@ public final class ConcertPlaybackSession {
     private static final long PRECISE_START_SLEEP_GUARD_MS = 2L;
     private static final long PRECISE_START_REALIGN_GUARD_MS = 6L;
     private static final long ASSEMBLY_GRACE_MS = 180L;
-    private static final long ASSEMBLY_MAX_WAIT_MS = 2_500L;
     private static final AtomicInteger SESSION_THREAD_SEQ = new AtomicInteger(1);
 
     static long preparationRetryDelayMs(int completedAttempts, boolean recoverable) {
@@ -96,7 +95,6 @@ public final class ConcertPlaybackSession {
     private final AtomicBoolean prepareStarted = new AtomicBoolean(false);
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean stopRequested = new AtomicBoolean(false);
-    private final AtomicBoolean recheckScheduled = new AtomicBoolean();
     private final AtomicBoolean cleanedUp = new AtomicBoolean(false);
     private final AtomicBoolean paused = new AtomicBoolean(false);
     /** 仅在音乐会音频线程执行 OpenAL flush（对齐 Channel 单线程 AL） */
@@ -105,7 +103,6 @@ public final class ConcertPlaybackSession {
     private final AtomicInteger progressMs = new AtomicInteger(0);
 
     private volatile long baseScheduledStartMs;
-    private volatile long minVoiceScheduledStartMs = Long.MAX_VALUE;
     private volatile Thread playbackThread;
     private volatile AudioInputStream masterStream;
     private volatile AudioFormat format;
@@ -169,7 +166,6 @@ public final class ConcertPlaybackSession {
         this.expectedGroupSize = Math.max(1, expectedGroupSize);
         this.onEnded = onEnded;
         this.liveCefMode = liveCefMode;
-        this.baseScheduledStartMs = System.currentTimeMillis();
     }
 
     public boolean isLiveCefMode() {
@@ -186,6 +182,10 @@ public final class ConcertPlaybackSession {
 
     public String getSourceUrl() {
         return sourceUrl;
+    }
+
+    boolean accepts(long epoch) {
+        return syncEpoch == epoch && !stopRequested.get() && !liveCefMode;
     }
 
     public boolean isRunning() {
@@ -222,8 +222,9 @@ public final class ConcertPlaybackSession {
 
         long safeScheduled = localScheduledStartMs > 0L ? localScheduledStartMs : System.currentTimeMillis();
         synchronized (lifecycleLock) {
-            minVoiceScheduledStartMs = Math.min(minVoiceScheduledStartMs, safeScheduled);
-            baseScheduledStartMs = minVoiceScheduledStartMs;
+            // One shared programme has one cue. Later packets may have a different
+            // one-way time estimate and must not move the already selected origin.
+            if (baseScheduledStartMs == 0) baseScheduledStartMs = safeScheduled;
         }
 
         maybeStartPrepare();
@@ -323,27 +324,9 @@ public final class ConcertPlaybackSession {
             return;
         }
 
-        int ready = voices.size();
-        long now = System.currentTimeMillis();
-        long earliestSchedule = minVoiceScheduledStartMs == Long.MAX_VALUE ? now : minVoiceScheduledStartMs;
-        long waitBudget = Math.max(0L, earliestSchedule - now);
-
-        boolean groupComplete = ready >= expectedGroupSize;
-        boolean graceElapsed = ready > 0 && waitBudget <= ASSEMBLY_GRACE_MS;
-        boolean maxWait = ready > 0 && waitBudget <= 0 && (now - (earliestSchedule - ASSEMBLY_MAX_WAIT_MS)) > 0;
-
-        if (!groupComplete && !graceElapsed && ready < expectedGroupSize) {
-            if (waitBudget > ASSEMBLY_GRACE_MS && ready < expectedGroupSize) {
-                scheduleAssemblyRecheck(Math.min(ASSEMBLY_GRACE_MS, Math.max(20L, waitBudget - ASSEMBLY_GRACE_MS)));
-                return;
-            }
-        }
-
-        if (!groupComplete && ready < expectedGroupSize && waitBudget > ASSEMBLY_MAX_WAIT_MS) {
-            scheduleAssemblyRecheck(80L);
-            return;
-        }
-
+        // The server can address speakers outside this player's delivery
+        // radius. Start the sole decoder with the first voice. Other speakers
+        // join while it opens, and the cue itself still gates PCM delivery.
         if (!prepareStarted.compareAndSet(false, true)) {
             return;
         }
@@ -388,9 +371,6 @@ public final class ConcertPlaybackSession {
 
             // 尽快开播，网页流不能等装配太久
             long baseSchedule = System.currentTimeMillis() + 40L;
-            synchronized (lifecycleLock) {
-                baseScheduledStartMs = baseSchedule;
-            }
             waitUntil(baseSchedule);
             if (stopRequested.get()) {
                 return;
@@ -449,24 +429,6 @@ public final class ConcertPlaybackSession {
         }
     }
 
-    private void scheduleAssemblyRecheck(long delayMs) {
-        if (!recheckScheduled.compareAndSet(false, true)) return;
-        Thread t = new Thread(() -> {
-            try {
-                Thread.sleep(Math.max(10L, delayMs));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return;
-            }
-            recheckScheduled.set(false);
-            if (!prepareStarted.get() && !stopRequested.get()) {
-                maybeStartPrepare();
-            }
-        }, "ConcertAssemble-" + SESSION_THREAD_SEQ.getAndIncrement());
-        t.setDaemon(true);
-        t.start();
-    }
-
     private void prepareAndRun() {
         try {
             if (stopRequested.get()) {
@@ -476,8 +438,7 @@ public final class ConcertPlaybackSession {
             LOGGER.info("[ConcertPlaybackSession] 准备会话 console=" + consolePos
                     + " epoch=" + syncEpoch
                     + " voices=" + voices.size()
-                    + " expected=" + expectedGroupSize
-                    + " source=" + audioSource);
+                    + " expected=" + expectedGroupSize);
 
             File localFile;
             AudioInputStream stream;
@@ -539,13 +500,7 @@ public final class ConcertPlaybackSession {
             this.frameSize = Math.max(1, format.getFrameSize());
             this.totalDurationMs = estimateDurationMs(stream, localFile);
 
-            long baseSchedule;
-            synchronized (lifecycleLock) {
-                baseSchedule = minVoiceScheduledStartMs == Long.MAX_VALUE
-                        ? System.currentTimeMillis()
-                        : minVoiceScheduledStartMs;
-                baseScheduledStartMs = baseSchedule;
-            }
+            long baseSchedule = baseScheduledStartMs;
 
             // 目标内容偏移：以基准调度时刻相对时间轴的位置为准，并在等待期间动态追平。
             long targetContentMs = Math.max(0L, baseSchedule - localTimelineStartMs);
@@ -570,10 +525,7 @@ public final class ConcertPlaybackSession {
             waitUntil(baseSchedule - PRECISE_START_REALIGN_GUARD_MS);
             long now = System.currentTimeMillis();
             long desiredMs = Math.max(0L, now - localTimelineStartMs);
-            long currentMs = seekBaseMs + (long) ((masterSampleIndex.get() * 1000.0) / sampleRate);
-            // masterSampleIndex still 0 here — skip advanced seekBaseMs via stream only
-            currentMs = seekBaseMs;
-            long catchUp = desiredMs - currentMs;
+            long catchUp = desiredMs - seekBaseMs;
             if (catchUp >= 8L) {
                 skipToOffsetMs(stream, catchUp);
                 seekBaseMs += catchUp;

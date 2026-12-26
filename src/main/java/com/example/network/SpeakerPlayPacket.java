@@ -22,14 +22,15 @@ import net.minecraft.util.math.BlockPos;
  * 2. 包含音箱位置、音频源、播放时间、音量、音高等参数
  * 3. 客户端收到后交由 ConcertPlaybackSession + SoundfieldEngine 单管线播放
  *
- * 这是实现多音响独立播放和 delay 效果的关键网络包。
+ * 同一次装配的各音箱共用节目起点。单箱固定延迟在声场中施加一次，
+ * 不计入解码或定位时间，避免跳过开头的瞬态。
  */
 public record SpeakerPlayPacket(
         BlockPos consolePos, // 控制台位置
         BlockPos speakerPos, // 音箱位置
         String audioSource, // 音频源（如 "netease"）
         String sourceUrl, // 音频URL
-        long scheduledStartTime, // 服务器调度好的开播时间戳
+        long scheduledStartTime, // 节目调度时间戳，不含单箱固定延迟
         long timelineStartTime, // 曲目时间轴起点（用于偏移追平）
         long packetSentTime, // 服务器发送该包的时间戳（用于本地时间换算）
         int oneWayLatencyCompMs, // 兼容保留字段（客户端改为本地估算补偿）

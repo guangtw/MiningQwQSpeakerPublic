@@ -741,6 +741,8 @@ public class MusicConsoleBlockEntity extends BlockEntity
             BlockPos speakerPos = speaker.getPos();
 
             // 每个音箱拥有独立开播时间：统一时间轴 + 音箱延迟
+            // A speaker's local state follows its calibrated arrival. All clients
+            // decode from the common cue and apply the per-cabinet delay once in DSP.
             long speakerStartTime = globalStartTime + speaker.getEffectiveDelayMs();
             speaker.schedulePlayback(currentAudioSource, sourceUrl, speakerStartTime, totalDuration);
             speaker.setConsolePos(pos);
@@ -757,7 +759,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
                         speakerPos,
                         currentAudioSource,
                         sourceUrl,
-                        speakerStartTime,
+                        globalStartTime,
                         playbackTimelineStartTime,
                         syncEpoch,
                         syncGroupSize,
@@ -1285,7 +1287,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
                     speakerPos,
                     currentAudioSource,
                     sourceUrl,
-                    speakerStartTime,
+                    now + HOT_JOIN_LEAD_MS,
                     timelineStart,
                     syncEpoch,
                     1,
@@ -2023,7 +2025,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
                     speaker.getPos(),
                     currentAudioSource,
                     sourceUrl,
-                    now + scheduleLeadMs + speaker.getEffectiveDelayMs(),
+                    now + scheduleLeadMs,
                     timelineStart,
                     syncEpoch,
                     syncGroupSize,
