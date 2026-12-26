@@ -65,6 +65,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg
           npm ci --prefix verification/stagelink --ignore-scripts --no-audit --no-fund
           verification/stagelink/node_modules/.bin/playwright install --with-deps --only-shell chromium
+          sudo apt-get install --yes --no-install-recommends pulseaudio pulseaudio-utils libasound2-plugins
           cd "$RUNNER_TEMP"
           curl --fail --silent --show-error --location --retry 3 --output relay.tar.gz \
             https://github.com/bluenviron/mediamtx/releases/download/v1.22.1/mediamtx_v1.22.1_linux_amd64.tar.gz
@@ -75,3 +76,11 @@ jobs:
           jar=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["editions"]["1.21.1"]["jar"])' "$RUNNER_TEMP/mq-checks/verified.json")
           python -B verification/stagelink/local_relay.py "$RUNNER_TEMP/mediamtx" \
             --opening --jar "build/minecraft-1.21.1/libs/$jar"
+      - name: Capture a generated tone and release the virtual input three times per edition
+        env:
+          JAVA21_HOME: ${{ steps.jdk21.outputs.path }}
+          JAVA25_HOME: ${{ steps.jdk25.outputs.path }}
+        run: |
+          python -B verification/stagelink/virtual_mic.py --jdk "$JAVA21_HOME" --jar build/minecraft-1.21.1/libs/*public.jar
+          python -B verification/stagelink/virtual_mic.py --jdk "$JAVA21_HOME" --jar build/libs/*public.1.jar
+          python -B verification/stagelink/virtual_mic.py --jdk "$JAVA25_HOME" --jar build/minecraft-26.3/libs/*public.jar
