@@ -16,7 +16,7 @@ from terrain import generate
 
 ROOT = Path(__file__).resolve().parents[2]
 VERSIONS = ('1.21.1', '1.21.4', '26.3')
-MIN_TESTS = {'1.21.1':503, '1.21.4':502, '26.3':519}
+MIN_TESTS = {'1.21.1':545, '1.21.4':544, '26.3':561}
 ACOUSTIC = {'1.21.1':('registeredMaterials', 'test'), '26.3':('acousticParity',)}
 ARCHIVE = 'com.example.util.WorldArchiveScanTest.scansReadableTerrainInIsolatedWorlds'
 
@@ -162,6 +162,14 @@ def build(edition, args, saves):
     run(edition, ['build','test','--rerun'], args, capture, saves)
     required = [
         ARCHIVE,
+        'com.example.audio.ConcertStartTest.preparationUsesExistingLeadAndPreservesTheFirstSample',
+        'com.example.audio.NeteaseMaterializationCoordinatorTest.completionCallbackCanRetryBeforeWorkerReturns',
+        'com.example.audio.PlaybackSharingTest.consentIsPerConnectionAndAnOldCallbackCannotUseANewGrant',
+        'com.example.audio.SharedPlayUrlRelayTest.onlyAnExplicitProviderMayAnswerItsOwnActiveServerRequest',
+        'com.example.audio.soundfield.render.SpeakerAlignmentTest.highRateCalibrationDoesNotHitTheOld65536FrameCeiling',
+        'com.example.audio.soundfield.render.RetiringFieldTest.freesCabinetHistoriesAfterFadingWhileTheRoomStillRings',
+        'com.example.stagelink.ScreeningBridgeTest.staleVideoCannotStartAReplacementDelayHistory',
+        'com.example.stagelink.ScreeningTest.absentVideoGetsOneRetryWhileTheSeatRemainsActive',
         'com.example.util.MediaReferencesTest.sessionStampOnlyChangesTheFourMarkerPrefixes',
         'com.example.network.MediaPublicationTest.oldSceneKeepsFixturesVolumeAndPublicPageWhileRemovingJustTheGrant',
         'com.example.client.BrowserRetirementTest.cancelledBeforeCreateAndDuplicateCloseWaitForAStableView',
@@ -195,7 +203,7 @@ def build(edition, args, saves):
         separate.mkdir()
         run(edition, [arg for task in tasks for arg in (task,'--rerun')], args, separate)
         counts = {task:verify_xml(independent/'test-results'/task,1) for task in tasks}
-        if sum(counts.values()) < (181 if edition=='1.21.1' else 90):
+        if sum(counts.values()) < (191 if edition=='1.21.1' else 100):
             raise ValueError('Incomplete acoustic suite')
         report['independentOverlapping'] = counts
         for name in ['concert.pcm', 'alignment.pcm', *(f'geometry/{s}.{ext}' for s in ('open','hall','rock','lined')
