@@ -121,6 +121,8 @@ def concert(tmp, args):
         (tmp/'swarm').touch()
     roles='abc' if args.mics or args.swarm else 'ab'
     jdk, report = run.prepare(args.mc.resolve(), v, tmp, args.jar, roles)
+    report['clientC1Requested'] = args.client_c1
+    report['clients'] = len(roles)
     if args.gallery:
         report['gallery']=True
         camera=tmp/'a/game.args'
@@ -168,7 +170,8 @@ def concert(tmp, args):
         game = tmp/role
         quick = ['--quickPlaySingleplayer','probe'] if role=='a' else ['--quickPlayMultiplayer','127.0.0.1:'+str(port)]
         with (args.out/(v+'-'+role+'.log')).open('wb') as log:
-            proc.append(subprocess.Popen([run.java_tool(jdk,'java'),'-Dprobe.port='+str(port),
+            compilation = ['-XX:TieredStopAtLevel=1'] if args.client_c1 else []
+            proc.append(subprocess.Popen([run.java_tool(jdk,'java'),*compilation,'-Dprobe.port='+str(port),
                 '-Dprobe.sample='+str(args.sample_pixels).lower(),'-Dprobe.first=sl-'+hashes[0],'-Dprobe.second=sl-'+hashes[1],
                 '-Dprobe.inband='+(args.inband or ''),'-Dprobe.storage='+(args.storage or ''),'-Dprobe.turn='+str(bool(args.turn)).lower(),'-Dprobe.relay='+str(bool(args.relay)).lower(),'-Dprobe.show='+str(args.source=='show').lower(),'-Dprobe.mics='+str(args.mics).lower(),'-Dprobe.film='+str(args.film).lower(),'-Dprobe.lights='+str(args.lights).lower(),'@game.args',*quick],cwd=game,stdout=log,stderr=subprocess.STDOUT,creationflags=run.NO_WINDOW,
                 env=run.client_environment(game)))
@@ -369,6 +372,8 @@ def concert(tmp, args):
         from wall import verify_samples
         assert report['cleanWorld'] and report['browserExit']==0, 'screening failed to shut down'
         verify_samples(report['colourSamples'])
+        if args.sample_pixels:
+            assert not report['missingObservations'], report['missingObservations']
         if args.relay:
             traffic=(args.out/(v+'-relay.log')).read_text('utf8')
             report['upstreams']=traffic.count('is publishing to path')
@@ -405,6 +410,7 @@ if __name__ == '__main__':
     parser.add_argument('--graphics-mod',action='append',type=Path,default=[],help='Explicit version-specific Iris or Sodium .jar')
     parser.add_argument('--clip-cache',type=Path,help='Private, disposable directory for reusing the generated test clip')
     parser.add_argument('--sample-pixels',action='store_true',help='Probe synthetic viewer and CEF pixels, plus live, delayed and game textures on 1.21.x')
+    parser.add_argument('--client-c1',action='store_true',help='Use C1-only HotSpot compilation for the game clients on constrained test machines. Record this separately.')
     parser.add_argument('--reconnect',action='store_true',help='Lose an offer, then restart ICE on the same seat')
     mode.add_argument('--film', action='store_true')
     mode.add_argument('--lights', action='store_true')

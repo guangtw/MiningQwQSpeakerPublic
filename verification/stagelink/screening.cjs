@@ -29,15 +29,18 @@ async function run(){
                 v.addEventListener('waiting',()=>metrics.waiting++);
             });
             window.qaStats=async()=>{
-                let audioEnergy=0, duration=0, frames=0;
+                let audioEnergy=0, duration=0, frames=0, encodedAudio=0;
                 for (const pc of connections) for (const stat of (await pc.getStats()).values()) {
                     if (stat.type==='media-source' && stat.kind==='audio') {
                         audioEnergy+=stat.totalAudioEnergy||0;
                         duration+=stat.totalSamplesDuration||0;
                     }
                     if (stat.type==='outbound-rtp' && stat.kind==='video') frames+=stat.framesEncoded||0;
+                    if (stat.type==='outbound-rtp' && stat.kind==='audio') encodedAudio+=stat.packetsSent||0;
                 }
-                return {...metrics,seekMs:Math.round(metrics.seekMs),frames,
+                const video=document.getElementById('video');
+                return {...metrics,seekMs:Math.round(metrics.seekMs),frames,encodedAudio,
+                    seeking:video.seeking,ready:video.readyState,drops:video.getVideoPlaybackQuality().droppedVideoFrames,
                     energy:Math.round(audioEnergy*100000),audioMs:Math.round(duration*1000)};
             };
         });
@@ -79,10 +82,17 @@ async function run(){
             if (!r.url().endsWith('/event')) return;
             const e=JSON.parse(r.postData()); console.log('Host event',e.type,e.body.length);
         });
+        let latestCue;
         host.on('response',async r=>{
             if (!r.url().endsWith('/events')) return;
             try {
-                for(const e of await r.json()) console.log('Received',e.type,e.body.length);
+                for (const e of await r.json()) {
+                    console.log('Received',e.type,e.body.length);
+                    if (trace && e.type==='timeline') {
+                        const [action,offset,stamp]=e.body.split('|');
+                        latestCue={play:action==='play',offset:Number(offset),stamp:Number(stamp)};
+                    }
+                }
             } catch {}
         });
         const noAccess=await host.request.get(url+'config');
@@ -116,8 +126,9 @@ async function run(){
                 const [t,held]=await host.locator('video').evaluate(v=>[v.currentTime,v.paused]);
                 if (trace && Date.now()-lastStats>950) {
                     lastStats=Date.now();
+                    const lag=latestCue?.play ? latestCue.offset+lastStats-latestCue.stamp-Math.round(t*1000) : null;
                     console.log('Fixture metrics',JSON.stringify({elapsed:lastStats-start,time:Math.round(t*1000),
-                        held,...await host.evaluate(()=>window.qaStats())}));
+                        held,lag,...await host.evaluate(()=>window.qaStats())}));
                 }
                 function check(name,ok) {
                     if(ok && !fs.existsSync(path.join(dir,name))) {
