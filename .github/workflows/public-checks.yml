@@ -42,7 +42,7 @@ jobs:
           python -m pip install --only-binary=:all: Pillow==13.0.0
           python -B -m unittest discover -s verification/stagelink
           python -B -m unittest discover -s verification/ci
-          node --test verification/stagelink/cue.test.cjs
+          node --test verification/stagelink/*.test.cjs
           for script in src/main/resources/com/example/screening/*.js verification/stagelink/*.cjs
           do
             node --check "$script"

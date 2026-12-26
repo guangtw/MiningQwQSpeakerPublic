@@ -14,7 +14,7 @@ from terrain import generate
 
 ROOT = Path(__file__).resolve().parents[2]
 VERSIONS = ('1.21.1', '1.21.4', '26.3')
-MIN_TESTS = {'1.21.1':486, '1.21.4':485, '26.3':500}
+MIN_TESTS = {'1.21.1':503, '1.21.4':502, '26.3':519}
 ACOUSTIC = {'1.21.1':('registeredMaterials', 'test'), '26.3':('acousticParity',)}
 ARCHIVE = 'com.example.util.WorldArchiveScanTest.scansReadableTerrainInIsolatedWorlds'
 
@@ -62,6 +62,31 @@ def check_jar(directory, edition):
     return matching[0]
 
 
+def fingerprints(path):
+    """Compare ZIP packaging independently from uncompressed contents on different builders."""
+    groups = {key:sha256() for key in ('classes','bundled','metadata','resources','all')}
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        if len(set(names))!=len(names):
+            raise ValueError('Duplicate archive entry')
+        for name in sorted(names):
+            if name.endswith('/'):
+                continue
+            if name.startswith('META-INF/jars/'):
+                key = 'bundled'
+            elif name.endswith('.class'):
+                key = 'classes'
+            elif name.startswith('META-INF/') or name.endswith(('refmap.json','fabric.mod.json')):
+                key = 'metadata'
+            else:
+                key = 'resources'
+            raw = name.encode('utf8')
+            entry = len(raw).to_bytes(4,'big')+raw+sha256(archive.read(name)).digest()
+            groups[key].update(entry)
+            groups['all'].update(entry)
+    return {key:digest.hexdigest() for key,digest in groups.items()}
+
+
 def run(edition, tasks, args, capture, saves=None):
     port = ROOT if edition=='1.21.4' else ROOT/'ports'/edition
     if tasks[0]=='registeredMaterials':
@@ -89,8 +114,15 @@ def build(edition, args, saves):
     capture = args.out/edition
     capture.mkdir()
     run(edition, ['build','test','--rerun'], args, capture, saves)
-    tests = verify_xml(output/'test-results/test', MIN_TESTS[edition], [
+    required = [
         ARCHIVE,
+        'com.example.client.BrowserRetirementTest.cancelledBeforeCreateAndDuplicateCloseWaitForAStableView',
+        'com.example.stagelink.ScreeningBridgeTest.negotiationWakesOnceAndNeverRevivesACancelledBridge',
+        'com.example.stagelink.ScreeningPaintTest.paintDuringTerrainRenderingReachesAllTilesInThisFrame',
+        'com.example.client.render.field.StageBeamTest.lensDetailCannotChangeAnyShaftOrReceiverVertex',
+        'com.example.audio.soundfield.PipelineLifecycleTest.deviceLossDetachesAndClosesOffThreadWithoutAdvancingTheClock',
+        'com.example.audio.soundfield.SoundfieldMixCoordinatorTest.disconnectAndInputNeverWaitForTheDeviceProbe',
+        'com.example.audio.soundfield.propagation.LoadedRayTest.anUnloadedGapStopsTheRayBeforeASecondLoadedIsland',
         'com.example.network.ConsoleAccessRateTest.twoBunchedEditsBorrowOnlyOneFutureSlot',
         'com.example.stagelink.AssetCacheTest.badHeadersAndWrongBodiesAreBothRepairable',
         'com.example.stagelink.AssetChecksTest.revokingConsentInvalidatesAnAlreadyQueuedReplyEvenAfterRejoin',
@@ -101,9 +133,13 @@ def build(edition, args, saves):
         'com.example.stagelink.ScreeningPumpTest.onlyFillsRenderGapsAndExpiresAcrossClockWrap',
         'com.example.client.render.PresentationHistoryTest.maxDelayFitsAtEveryProfileWithoutRetainingUnusedSlots',
         'com.example.audio.soundfield.propagation.GeometryListeningTest.sameScoreRevealsMaterialAndGeometryWithoutRoomPresets',
-    ])
+    ]
+    if edition=='26.3':
+        required.append('com.example.client.render.BrowserPixelUploadTest.fullRowsMatchTheBundledRinkuIncludingOffsetOddWidthAndAlpha')
+    tests = verify_xml(output/'test-results/test', MIN_TESTS[edition], required)
     jar = check_jar(output/'libs', edition)
-    report = dict(tests=tests, jar=jar.name, jarSha256=sha256(jar.read_bytes()).hexdigest())
+    report = dict(tests=tests, jar=jar.name, jarSha256=sha256(jar.read_bytes()).hexdigest(),
+                  contentsSha256=fingerprints(jar))
     if edition in ACOUSTIC:
         independent = ROOT/'verification/acoustics-1.21.1/build' if edition=='1.21.1' else output
         tasks = ACOUSTIC[edition]
@@ -111,7 +147,7 @@ def build(edition, args, saves):
         separate.mkdir()
         run(edition, [arg for task in tasks for arg in (task,'--rerun')], args, separate)
         counts = {task:verify_xml(independent/'test-results'/task,1) for task in tasks}
-        if sum(counts.values()) < (172 if edition=='1.21.1' else 70):
+        if sum(counts.values()) < (181 if edition=='1.21.1' else 90):
             raise ValueError('Incomplete acoustic suite')
         report['independentOverlapping'] = counts
         for name in ['concert.pcm', *(f'geometry/{s}.{ext}' for s in ('open','hall','rock','lined')

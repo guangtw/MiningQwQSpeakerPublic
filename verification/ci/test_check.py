@@ -4,6 +4,8 @@ from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
 import unittest
+import warnings
+import zipfile
 import zlib
 
 import check
@@ -11,6 +13,27 @@ import terrain
 
 
 class VerificationTest(unittest.TestCase):
+    def test_jar_contents_are_compared_independently_of_packaging(self):
+        with TemporaryDirectory() as directory:
+            jar=Path(directory)/'test.jar'
+            entries=[('r.class',b'A'),('META-INF/jars/r.jar',b'B'),('a.json',b'C'),('mix.refmap.json',b'D')]
+            def package(items, method=zipfile.ZIP_DEFLATED):
+                with zipfile.ZipFile(jar,'w',compression=method) as out:
+                    for name,data in items:
+                        out.writestr(name,data)
+                return check.fingerprints(jar)
+            first=package(entries)
+            self.assertEqual(first,package(reversed(entries),zipfile.ZIP_STORED))
+            for index,key in enumerate(('classes','bundled','resources','metadata')):
+                changed=list(entries)
+                changed[index]=(entries[index][0],b'E')
+                updated=package(changed)
+                self.assertEqual({key,'all'},{k for k in first if first[k]!=updated[k]})
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore',UserWarning)
+                with self.assertRaises(ValueError):
+                    package(entries+entries)
+
     def test_reports_are_complete_and_unique(self):
         case = '<testcase classname="a" name="b">{}</testcase>'
         with TemporaryDirectory() as directory:
