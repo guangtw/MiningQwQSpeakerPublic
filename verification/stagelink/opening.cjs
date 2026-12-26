@@ -23,15 +23,18 @@ const servers = new Set();
 
 async function exchange(publish, event) {
     const resource = endpoint + (publish ? 'whip' : 'whep');
-    const {sdp} = JSON.parse(event.body);
+    const {sdp, viewId} = JSON.parse(event.body);
+    if (viewId !== undefined) {
+        assert.ok(!publish && /^v[0-9]*$/.test(viewId) && viewId === event.id, 'invalid video subscription');
+    }
     const response = await fetch(resource, {method:'POST', body:sdp, redirect:'error',
         signal:AbortSignal.timeout(6500), headers:{Authorization:auth, 'Content-Type':'application/sdp'}});
     assert.equal(response.status, 201, 'WHIP/WHEP response');
     const location = response.headers.get('location');
     assert.match(location, /^\/mq-[a-f0-9-]+\/wh[ie]p\/[a-f0-9-]+$/);
     sessions.add(address + location);
-    const prefix = publish ? '' : event.id + '|';
-    return {type:'relay', id:'', body:prefix + JSON.stringify({type:'answer', sdp:await response.text()})};
+    const prefix = publish ? '' : event.id[0] + '|';
+    return {type:'relay', id:'', body:prefix + JSON.stringify({type:'answer', sdp:await response.text(), viewId})};
 }
 
 async function stagePage(browser, host, upstream) {
@@ -137,12 +140,25 @@ async function stagePage(browser, host, upstream) {
                 events[event.type] ??= Date.now();
                 trace(host ? 'host' : 'viewer', event.type, event.body.length);
                 if (event.type === 'offer') {
-                    if (!host && event.id === 'v') {
+                    const picture=!host && event.id.startsWith('v');
+                    if (picture) {
                         state.requests=0; // one budget for each WHEP lease
                         state.picture={offer:Date.now()};
+                        state.viewId=event.id;
+                        state.tagged ||= JSON.parse(event.body).viewId!==undefined;
                     }
-                    queue.push(await exchange(host,event));
-                    if (!host && event.id === 'v') state.picture.answer=Date.now();
+                    const answer=await exchange(host,event);
+                    if (picture) {
+                        if (event.id==='v1') {
+                            // Simulate an old answer crossing pause and resume. The new
+                            // peer must ignore it even when both arrive in one poll.
+                            assert.ok(state.oldAnswer);
+                            queue.push(state.oldAnswer);
+                            state.injected=true;
+                        } else state.oldAnswer=answer;
+                        state.picture.answer=Date.now();
+                    }
+                    queue.push(answer);
                 }
                 if (!host && event.type === 'keyframe') {
                     assert.ok(++state.requests<=3, 'unbounded keyframe requests');
@@ -157,8 +173,9 @@ async function stagePage(browser, host, upstream) {
                 }
             } else if (file.startsWith('phase-')) {
                 events[file] ??= Date.now();
-                if (state.picture && (file==='phase-video' || file==='phase-frame'))
-                    state.picture[file.slice(6)] ??= Date.now();
+                const match=/^phase-(video|frame)(?:-(v[1-9][0-9]*))?$/.exec(file);
+                if (state.picture && match && (match[2] || 'v')===state.viewId)
+                    state.picture[match[1]] ??= Date.now();
             }
             else throw Error('unknown route');
             res.writeHead(204).end();
@@ -255,6 +272,7 @@ async function run() {
             assert.equal(await viewer.page.evaluate(() => window.samples.visible),false,'preview visible after out');
         }
         // A client may switch off its picture while continuing to hear the PA.
+        const priorPicture=guest.picture;
         guest.queue.push({type:'video',id:'',body:'0'});
         await guest.page.waitForFunction(()=>!document.querySelector('video').srcObject, null, {timeout:2000});
         const privateAfterOut=guest.pcm;
@@ -264,27 +282,29 @@ async function run() {
         await wait(1200);
         assert.ok(guest.pcm>privateAfterOut, 'closing the video subscription also stopped audio');
         assert.equal(await guest.page.evaluate(()=>!!document.querySelector('video').srcObject),false);
+        assert.strictEqual(guest.picture,priorPicture,'new video subscription while saving bandwidth');
         // Observe a genuinely new stream. Neither the last displayed colour nor
         // an already connected audio peer is evidence of a video recovery.
         await guest.page.evaluate(() => {
             Object.assign(window.samples,{frames:0,first:null,bands:null,visible:false,lastColour:null});
         });
-        const priorPicture=guest.picture;
         const audioBefore=guest.pcm;
         const rejoin=Date.now();
-        guest.queue.push({type:'video',id:'',body:'1'});
+        guest.queue.push({type:'video',id:'v1',body:'1'});
         await wait(450);
         const resumed=await guest.page.evaluate(()=>window.samples);
         await wait(1000);
         const afterResume=await guest.page.evaluate(()=>window.samples);
         const recovery={
             newLease:guest.picture!==priorPicture,
+            staleAnswerInjected:guest.injected===true,
             timesMs:Object.fromEntries(Object.entries(guest.picture).map(([k,t])=>[k,t-rejoin])),
             firstBandsMs:delta(afterResume.bands,rejoin), framesAt450ms:resumed.frames,
             bandsAt450ms:resumed.visible && resumed.bands!==null && resumed.bands<=rejoin+450,
             frames:afterResume.frames, audioPackets:guest.pcm-audioBefore, refreshes:guest.requests
         };
         console.log(JSON.stringify({recovery}));
+        if (guest.tagged) assert.ok(recovery.staleAnswerInjected,'no old answer injected on tagged rejoin');
         assert.ok(recovery.newLease && guest.picture.frame && recovery.bandsAt450ms,
             'WHEP resume missed the new decodable picture');
         assert.ok(afterResume.visible && afterResume.frames>resumed.frames && recovery.audioPackets>0,

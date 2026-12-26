@@ -2,7 +2,7 @@
 (async () => {
     const link=StageLink;
     const peers=new Map();
-    let ctx, node, ended=false, announced=false, rendered, picture='v';
+    let ctx, node, ended=false, announced=false, rendered, picture='v', spare;
     const video=document.getElementById('screen');
     // Chromium needs a playing sink to pull incoming WebRTC audio on some
     // backends. Give WHEP its own muted sink, kept alive across video re-joins.
@@ -11,10 +11,15 @@
     soundtrack.muted=true;
     const phase=(name,lease)=>link.call('phase-'+name+(lease && lease!=='v'?'-'+lease:'')).catch(()=>{});
     const media=new MediaStream();
+    function releaseSpare() {
+        if (spare) spare.close();
+        spare=undefined;
+    }
     function close() {
         if (ended) return;
         ended=true;
         link.close();
+        releaseSpare();
         for (const peer of peers.values()) peer.close();
         peers.clear();
         if (ctx) ctx.close().catch(()=>{});
@@ -34,7 +39,7 @@
         let config=await link.config();
         while (!ended && config.pending) config=await link.config();
         if (ended) return;
-        const {quality,ice,policy,waiting,relay,sound:hasAudio}=config;
+        const {quality,policy,waiting,relay,sound:hasAudio}=config;
         async function ready() {
             if (ended || announced) return;
             announced=true;
@@ -91,8 +96,28 @@
             }
             video.play().catch(e=>{ if (peers.get(key)===pc && e.name!=='AbortError') fail(); });
         };
-        function peer(key,lease) {
-            const pc=new RTCPeerConnection({iceServers:ice,iceTransportPolicy:policy||"all"});
+        // A rapid toggle otherwise waits for a full ICE gather before we can
+        // even request video. Only prepare local sockets, never a transceiver,
+        // offer, remote STUN/TURN request or WHEP session while paused.
+        function localOnly(settings) {
+            return settings.ice?.length===0 && settings.policy!=='relay' && policy!=='relay';
+        }
+        function prepareLocal() {
+            if (ended || !localOnly(config)) return;
+            try {
+                const local=new RTCPeerConnection({iceServers:[],iceCandidatePoolSize:1});
+                spare=local;
+                setTimeout(()=>{ if (spare===local) releaseSpare(); },3000);
+            } catch { /* No pooling support. Gather normally on resume. */ }
+        }
+        function peer(key,lease,settings=config) {
+            const pc=key==='v' && spare && localOnly(settings)?spare:
+                new RTCPeerConnection({iceServers:settings.ice,
+                    iceTransportPolicy:policy==='relay'?'relay':settings.policy||'all'});
+            if (key==='v') {
+                if (pc===spare) spare=undefined;
+                else releaseSpare();
+            }
             peers.set(key,pc);
             let lostAt=0, requested=false;
             pc.ontrack=event=>{
@@ -131,10 +156,16 @@
             };
             return pc;
         }
-        async function subscribe(key) {
+        async function subscribe(key,renew=false) {
             if (ended || peers.has(key)) return;
             const lease=key==='v'?picture:undefined;
-            const pc=peer(key,lease);
+            let settings=config;
+            if (renew) {
+                try { settings=await link.config(); }
+                catch (error) { if (!ended && picture===lease) throw error; return; }
+            }
+            if (ended || peers.has(key) || key==='v' && picture!==lease) return;
+            const pc=peer(key,lease,settings);
             pc.addTransceiver(key==='v'?'video':'audio',{direction:'recvonly'});
             try { await link.publish(pc,lease||key,'offer',false,lease); }
             catch (e) { if (peers.get(key)===pc) throw e; }
@@ -142,10 +173,12 @@
         function pausePicture() {
             const old=peers.get('v');
             peers.delete('v');
+            picture=undefined;
             rendered=undefined;
             for (const track of media.getVideoTracks()) { media.removeTrack(track); track.stop(); }
             video.srcObject=null;
             old?.close();
+            if (old) prepareLocal();
         }
         async function receive({type,id,body}) {
             if (relay) {
@@ -153,7 +186,7 @@
                     if (body==='0') pausePicture();
                     else if (quality>0 && !peers.has('v')) {
                         picture=/^v[1-9][0-9]{0,9}$/.test(id)?id:'v';
-                        await subscribe('v');
+                        await subscribe('v',true);
                     }
                 } else if (type==='relay') {
                     const key=body[0], pc=peers.get(key);

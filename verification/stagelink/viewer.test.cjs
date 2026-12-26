@@ -6,8 +6,8 @@ const path=require('node:path');
 const vm=require('node:vm');
 const source=fs.readFileSync(path.resolve(__dirname,'../../src/main/resources/com/example/screening/viewer.js'),'utf8');
 
-async function setup(quality,relay=true,grant=null) {
-    const posts=[], offers=[], audio=[], callbacks=[], timers=[];
+async function setup(quality,relay=true,grant=null,settings={}) {
+    const posts=[], offers=[], audio=[], callbacks=[], timers=[], sockets=[];
     const video={videoWidth:640,srcObject:null,plays:0,async play(){this.plays++;},
         requestVideoFrameCallback(f){callbacks.push(f);}};
     const sink={muted:false,srcObject:null,plays:0,paused:true,
@@ -21,7 +21,11 @@ async function setup(quality,relay=true,grant=null) {
         removeTrack(t){this.tracks=this.tracks.filter(x=>x!==t);}
     }
     class Peer {
-        constructor(){this.closed=false;this.connectionState='new';this.signalingState='stable';}
+        constructor(options){
+            this.options=options;
+            this.closed=false;this.connectionState='new';this.signalingState='stable';
+            sockets.push(this);
+        }
         addTransceiver(kind){this.kind=kind;}
         close(){this.closed=true;}
         track(kind) {
@@ -46,7 +50,7 @@ async function setup(quality,relay=true,grant=null) {
                 if (!grant.pending) { grant.pending=true; return {pending:true}; }
                 await grant.wait;
             }
-            return {relay,quality,waiting:true,sound:true};
+            return {relay,quality,waiting:true,sound:true,...settings};
         },
         async send(type){posts.push(type);}, async call(url){posts.push(url);},
         poll(onEvent,onClose){receive=onEvent;disconnect=onClose;},
@@ -69,7 +73,7 @@ async function setup(quality,relay=true,grant=null) {
     }
     await boot;
     const event=async(type,body='',id='seat')=>{receive({type,id,body});await turn();};
-    return {video,sink,offers,audio,posts,callbacks,timers,event,disconnect,turn,
+    return {video,sink,offers,audio,posts,callbacks,timers,sockets,event,disconnect,turn,
         frame:()=>callbacks.shift()(),pcm:()=>port.onmessage({data:new Uint8Array(3840)})};
 }
 
@@ -167,6 +171,49 @@ test('a late callback cannot claim a replacement picture or use its keyframe bud
     assert.equal(c.posts.filter(t=>t==='keyframe').length,1);
     assert.ok(!audio.closed && !soundtrack.stopped && !c.sink.paused);
     c.disconnect();
+});
+
+test('a quick resume may reuse a local socket without negotiating while paused',async()=>{
+    for (const action of ['resume','expired','close','newRelay']) {
+        const settings={ice:[],policy:'all'};
+        const c=await setup(2,true,null,settings);
+        await c.event('video','0');
+        assert.equal(c.offers.length,2);
+        const spare=c.sockets[2];
+        assert.equal(spare.options.iceServers.length,0);
+        assert.equal(spare.options.iceCandidatePoolSize,1);
+        assert.equal(spare.kind,undefined);
+        if (action==='expired') c.timers.forEach(f=>f());
+        if (action==='newRelay') {
+            settings.policy='relay';
+            settings.ice=[{urls:'turn:relay.invalid'}];
+        }
+        if (action!=='close') {
+            await c.event('video','1','v1');
+            const fresh=c.offers[2].pc;
+            assert.equal(fresh===spare,action==='resume');
+            c.timers.forEach(f=>f());
+            assert.ok(!fresh.closed);
+            if (action==='newRelay') assert.equal(fresh.options.iceTransportPolicy,'relay');
+        }
+        c.disconnect();
+        assert.ok(c.sockets.every(p=>p.closed));
+    }
+});
+
+test('no standby STUN or TURN traffic and a renewal cannot lower the original policy',async()=>{
+    for (const policy of ['all','relay']) {
+        const settings={policy,ice:[{urls:'turn:relay.invalid'}]};
+        const c=await setup(2,true,null,settings);
+        await c.event('video','0');
+        assert.equal(c.sockets.length,2);
+        settings.policy='all';
+        settings.ice=[{urls:'turn:fresh.invalid'}];
+        await c.event('video','1','v1');
+        assert.equal(c.offers[2].pc.options.iceTransportPolicy,policy);
+        assert.equal(c.offers[2].pc.options.iceServers[0].urls,'turn:fresh.invalid');
+        c.disconnect();
+    }
 });
 
 test('a wrong or duplicate track terminates the seat without a second audio sink',async()=>{
