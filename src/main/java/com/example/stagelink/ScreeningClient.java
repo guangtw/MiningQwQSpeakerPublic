@@ -305,7 +305,9 @@ public final class ScreeningClient {
                         if (at<0 || at>com.example.block.ShowTimeline.MAX_MS) return;
                         Long offset=StageClient.clockOffset();
                         long local=offset==null ? System.currentTimeMillis() : time+offset;
-                        source.post("timeline",id,f[0]+"|"+at+"|"+local);
+                        // A refreshed local offset is not a new cue. Use the server
+                        // origin to tell periodic corrections apart from explicit seeks.
+                        source.post("timeline",id,f[0]+"|"+at+"|"+local+"|"+(time-at));
                     } else if (id.equals(seat) && viewer!=null && text.matches("play|hold|out")) {
                         boolean wasHidden=hidden;
                         hidden=text.equals("out");

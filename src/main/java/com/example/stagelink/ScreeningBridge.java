@@ -25,7 +25,7 @@ final class ScreeningBridge implements AutoCloseable {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final int MAX = 16384;
     private static final Set<String> PUBLIC = Set.of("link.js", "screen.css", "viewer.js",
-            "host.js", "stereo.js", "probe.js", "probe.html", "host-screening.html", "viewer-screening.html");
+            "host.js", "cue.js", "stereo.js", "probe.js", "probe.html", "host-screening.html", "viewer-screening.html");
     record Event(String type, String id, String body) {}
     private final ArrayBlockingQueue<Event> toPage = new ArrayBlockingQueue<>(64);
     private final ArrayBlockingQueue<Event> toGame = new ArrayBlockingQueue<>(64);
@@ -174,7 +174,8 @@ final class ScreeningBridge implements AutoCloseable {
             if (route.isEmpty()) route = entry;
             if (get && PUBLIC.contains(route) && (route.equals(entry) || route.equals("link.js") ||
                     (probe ? route.equals("probe.js") : route.equals("screen.css") ||
-                    (host ? route.equals("host.js") : route.equals("viewer.js") || route.equals("stereo.js"))))) {
+                    (host ? route.equals("host.js") || route.equals("cue.js")
+                            : route.equals("viewer.js") || route.equals("stereo.js"))))) {
                 try (var resource = ScreeningBridge.class.getResourceAsStream("/com/example/screening/"+route)) {
                     if (resource == null) { ex.sendResponseHeaders(404,-1); return; }
                     respond(ex,route.endsWith(".html") ? "text/html" : route.endsWith(".css") ?

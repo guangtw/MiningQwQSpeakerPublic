@@ -111,6 +111,8 @@ def main():
                 resources = tmp/'screening'
                 resources.mkdir()
                 with zipfile.ZipFile(args.jar) as package:
+                    if 'com/example/screening/cue.js' in package.namelist():
+                        (resources/'cue.js').write_bytes(package.read('com/example/screening/cue.js'))
                     for file in ('host-screening.html', 'viewer-screening.html', 'screen.css',
                                  'link.js', 'host.js', 'viewer.js', 'stereo.js'):
                         (resources/file).write_bytes(package.read('com/example/screening/'+file))

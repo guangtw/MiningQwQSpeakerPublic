@@ -102,7 +102,7 @@ async function stagePage(browser, host, upstream) {
         if (!req.url.startsWith(token)) return res.writeHead(404).end();
         const file = req.url.slice(token.length);
         try {
-            if (!file || ['host.js','viewer.js','stereo.js','link.js','screen.css'].includes(file)) {
+            if (!file || ['host.js','cue.js','viewer.js','stereo.js','link.js','screen.css'].includes(file)) {
                 const name = file || (host?'host-screening.html':'viewer-screening.html');
                 const mime = !file?'text/html':file.endsWith('.js')?'application/javascript':'text/css';
                 return res.writeHead(200, {'Content-Type': mime+'; charset=utf-8'}).end(fs.readFileSync(path.join(root,name)));

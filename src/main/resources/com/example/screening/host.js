@@ -7,6 +7,7 @@
     const pending=new Set();
     let config, source, objectURL, input, kind='', active=false, closed=false, busy=false;
     let epoch=0, started=0, following=false, cue='out';
+    const cueClock=new StageCueClock();
     const follow=el('follow');
     function message(s) {
         el('feedback').hidden=!s;
@@ -337,22 +338,31 @@
         }
         for (const track of source.getAudioTracks()) track.enabled=ready && cue==='play';
     }
-    video.addEventListener('seeked',applyCue);
+    video.addEventListener('seeked',()=>{
+        if (!video.seeking) cueClock.seeked(performance.now());
+        applyCue();
+    });
     video.addEventListener('loadeddata',applyCue);
+    video.addEventListener('playing',applyCue);
+    video.addEventListener('canplay',applyCue);
     // The controller may locate only the file the operator explicitly armed.
     function locate(body) {
         if (!active || !following || kind!=='file' || closed) return;
-        const [command,offset,stamp]=body.split('|');
+        const [command,offset,stamp,origin]=body.split('|');
         if (!['play','hold','out'].includes(command) || !Number.isFinite(+stamp) || !Number.isFinite(+offset)) return;
         const play=command==='play';
-        const time=(Number(offset)+(play?Math.max(0,Math.min(2000,Date.now()-Number(stamp))):0))/1000;
-        const target=Math.min(Math.max(0,video.duration-.04),Math.max(0,time));
+        const anchor=origin===undefined ? Number(stamp)-Number(offset) : Number(origin);
+        if (!Number.isFinite(anchor) || !Number.isFinite(video.duration)) return;
+        const time=Number(offset)+(play?Math.max(0,Math.min(2000,Date.now()-Number(stamp))):0);
+        const end=Math.max(0,video.duration-.04)*1000;
+        const target=Math.min(end,Math.max(0,time));
         cue=command;
         if (cue==='out') applyCue();
-        if (!play || time>=video.duration-.04) video.pause();
-        if (Math.abs(video.currentTime-target)>(play && !video.paused ? .22 : .035)) video.currentTime=target;
+        if (!play || time>=end) video.pause();
+        const seek=cueClock.locate(video,play,target,anchor,performance.now());
+        if (seek!==null) video.currentTime=seek;
         applyCue();
-        if (play && video.paused && time<video.duration-.04)
+        if (play && video.paused && time<end)
             video.play().catch(e=>{if(e.name!=='AbortError')message(blocked(e));});
         message(command==='out'?'已就绪，等待舞台时间轴。':play?'正在跟随舞台时间轴。':'画面已定格，等待继续。');
     }
