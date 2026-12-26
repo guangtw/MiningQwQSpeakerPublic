@@ -36,11 +36,7 @@ public record StagePlaybackSyncPacket(
 
     public void write(PacketByteBuf buf) {
         buf.writeBlockPos(consolePos);
-        String safe = url != null ? url : "";
-        if (safe.length() > 2048) {
-            safe = safe.substring(0, 2048);
-        }
-        buf.writeString(safe);
+        buf.writeString(com.example.client.LiveWebUrlSync.shareableUrl(url));
         buf.writeBoolean(playing);
         buf.writeDouble(positionSec);
         buf.writeLong(reportedAtMs);

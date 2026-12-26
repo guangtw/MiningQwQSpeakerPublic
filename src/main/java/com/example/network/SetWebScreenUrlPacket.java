@@ -22,6 +22,8 @@ public record SetWebScreenUrlPacket(BlockPos screenPos, String url, boolean togg
             SetWebScreenUrlPacket::read);
 
     public void write(PacketByteBuf buf) {
+        if (url != null && !url.isEmpty() && com.example.util.SafeUrlPolicy.screen(url,4096,false).isEmpty())
+            throw new IllegalArgumentException("Invalid shared media link");
         buf.writeBlockPos(screenPos);
         buf.writeBoolean(toggleMode);
         buf.writeString(url != null ? url : "");
@@ -72,7 +74,7 @@ public record SetWebScreenUrlPacket(BlockPos screenPos, String url, boolean togg
                 } else {
                     String url=packet.url().strip();
                     if (!url.isEmpty() && com.example.util.SafeUrlPolicy.screen(url,4096,false).isEmpty()) {
-                        error.accept("网址被网络策略拦截，请检查地址或白名单");return;
+                        error.accept("仅支持不含授权信息的公开网址");return;
                     }
                     screen.setUrlAndSync(url);
                 }
@@ -88,6 +90,9 @@ public record SetWebScreenUrlPacket(BlockPos screenPos, String url, boolean togg
         if (screenPos == null) {
             return;
         }
-        ClientPlayNetworking.send(new SetWebScreenUrlPacket(screenPos, url != null ? url : "",false));
+        String value = url == null ? "" : url.strip();
+        String safe = com.example.util.SafeUrlPolicy.screen(value,4096,false);
+        if (value.isEmpty() || !safe.isEmpty())
+            ClientPlayNetworking.send(new SetWebScreenUrlPacket(screenPos,safe,false));
     }
 }

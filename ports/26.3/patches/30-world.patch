@@ -290,7 +290,7 @@
 +        super.saveAdditional(nbt);
  
          nbt.putString("CurrentAudioSource", currentAudioSource);
-         nbt.putString("SourceUrl", sourceUrl);
+         nbt.putString("SourceUrl", com.example.data.CatalogFields.playback(sourceUrl));
 @@ -2980,7 +2991,7 @@
  
          saveStringList(nbt, "ImportedSongs", importedSongs);
@@ -300,7 +300,7 @@
          saveStringList(nbt, "PlaylistSongIds", new ArrayList<>(playlistSongIds));
          savePlaylists(nbt);
          nbt.putString("CurrentPlaylistId", currentPlaylistId != null ? currentPlaylistId : "");
-@@ -2988,65 +2999,60 @@
+@@ -2988,64 +2999,60 @@
          // 每次切歌/ESC autosave 都把整表写进 region。曲目详情已进入世界级音乐资料库，
          // 盘上只保留 ID 列表；读档后由 restoreSongsFromPersistentLibrary 填回。
          // 仍写出空列表，避免旧读档逻辑对缺失键行为不一致。
@@ -316,7 +316,7 @@
 -        super.loadAdditional(nbt, registryLookup);
 -
 -        currentAudioSource = nbt.getString("CurrentAudioSource");
--        sourceUrl = nbt.getString("SourceUrl");
+-        sourceUrl = com.example.data.CatalogFields.playback(nbt.getString("SourceUrl"));
 -        isPlaying = nbt.getBoolean("IsPlaying");
 -        playProgress = nbt.getInt("PlayProgress");
 -        totalDuration = nbt.getInt("TotalDuration");
@@ -331,14 +331,13 @@
 -        consoleDisplayName = nbt.contains("ConsoleDisplayName") ? nbt.getString("ConsoleDisplayName") : "";
 -        stageScreenUrl = sanitizeStageScreenUrl(nbt.contains("StageScreenUrl") ? nbt.getString("StageScreenUrl") : "");
 -        stageAudioUrl = sanitizeStageAudioUrl(nbt.contains("StageAudioUrl") ? nbt.getString("StageAudioUrl") : "");
--        stageAudioUrlPlayerSet = nbt.contains("StageAudioUrlPlayerSet")
--                ? nbt.getBoolean("StageAudioUrlPlayerSet")
--                : (stageAudioUrl != null && !stageAudioUrl.isBlank());
+-        stageAudioUrlPlayerSet = !stageAudioUrl.isBlank() && (!nbt.contains("StageAudioUrlPlayerSet")
+-                || nbt.getBoolean("StageAudioUrlPlayerSet"));
 +    public void loadAdditional(ValueInput nbt) {
 +        super.loadAdditional(nbt);
 +
 +        currentAudioSource = nbt.getStringOr("CurrentAudioSource", "");
-+        sourceUrl = nbt.getStringOr("SourceUrl", "");
++        sourceUrl = com.example.data.CatalogFields.playback(nbt.getStringOr("SourceUrl", ""));
 +        isPlaying = nbt.getBooleanOr("IsPlaying", false);
 +        playProgress = nbt.getIntOr("PlayProgress", 0);
 +        totalDuration = nbt.getIntOr("TotalDuration", 0);
@@ -351,7 +350,7 @@
 +        consoleDisplayName = nbt.getStringOr("ConsoleDisplayName", "");
 +        stageScreenUrl = sanitizeStageScreenUrl(nbt.getStringOr("StageScreenUrl", ""));
 +        stageAudioUrl = sanitizeStageAudioUrl(nbt.getStringOr("StageAudioUrl", ""));
-+        stageAudioUrlPlayerSet = nbt.getBooleanOr("StageAudioUrlPlayerSet", (stageAudioUrl != null && !stageAudioUrl.isBlank()));
++        stageAudioUrlPlayerSet = !stageAudioUrl.isBlank() && nbt.getBooleanOr("StageAudioUrlPlayerSet", true);
          audioOutputMode = AudioOutputMode.fromString(
 -                nbt.contains("AudioOutputMode") ? nbt.getString("AudioOutputMode") : AudioOutputMode.MUSIC.name());
 +                nbt.getStringOr("AudioOutputMode", AudioOutputMode.MUSIC.name()));
@@ -487,9 +486,9 @@
 -                song.name = songNbt.getString("name");
 -                song.artist = songNbt.getString("artist");
 -                song.album = songNbt.getString("album");
--                song.playUrl = songNbt.getString("playUrl");
+-                song.playUrl = com.example.data.CatalogFields.url(songNbt.getString("playUrl"), 4096);
 -                song.duration = songNbt.getLong("duration");
--                song.albumPic = songNbt.contains("albumPic") ? songNbt.getString("albumPic") : "";
+-                song.albumPic = com.example.data.CatalogFields.url(songNbt.contains("albumPic") ? songNbt.getString("albumPic") : "", 2048);
 -                if (song.id != null && !song.id.isEmpty()) {
 -                    songInfoCache.put(song.id, song);
 -                }
@@ -499,9 +498,9 @@
 +            song.name = songNbt.getStringOr("name", "");
 +            song.artist = songNbt.getStringOr("artist", "");
 +            song.album = songNbt.getStringOr("album", "");
-+            song.playUrl = songNbt.getStringOr("playUrl", "");
++            song.playUrl = com.example.data.CatalogFields.url(songNbt.getStringOr("playUrl", ""), 4096);
 +            song.duration = songNbt.getLongOr("duration", 0L);
-+            song.albumPic = songNbt.getStringOr("albumPic", "");
++            song.albumPic = com.example.data.CatalogFields.url(songNbt.getStringOr("albumPic", ""), 2048);
 +            if (song.id != null && !song.id.isEmpty()) {
 +                songInfoCache.put(song.id, song);
              }

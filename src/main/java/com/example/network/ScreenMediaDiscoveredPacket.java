@@ -51,10 +51,7 @@ public record ScreenMediaDiscoveredPacket(BlockPos screenOriginPos, String disco
 
     public void write(PacketByteBuf buf) {
         buf.writeBlockPos(screenOriginPos);
-        String safe = discoveredUrl != null ? discoveredUrl : "";
-        if (safe.length() > MAX_URL_LEN) {
-            safe = "";
-        }
+        String safe = StageAudioResolver.looksLikeMediaUrl(discoveredUrl) ? discoveredUrl : "";
         buf.writeString(safe);
     }
 
@@ -112,7 +109,7 @@ public record ScreenMediaDiscoveredPacket(BlockPos screenOriginPos, String disco
     }
 
     public static void send(BlockPos originPos, String url) {
-        if (originPos == null || url == null || url.isBlank()) {
+        if (originPos == null || !StageAudioResolver.looksLikeMediaUrl(url)) {
             return;
         }
         ClientPlayNetworking.send(new ScreenMediaDiscoveredPacket(originPos, url));

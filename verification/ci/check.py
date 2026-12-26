@@ -106,6 +106,8 @@ def run(edition, tasks, args, capture, saves=None):
     if tasks[0]=='registeredMaterials':
         port = ROOT/'verification/acoustics-1.21.1'
     env = dict(os.environ, MQ_AUDIO_CAPTURE=str(capture))
+    if tasks[0]=='build':
+        env['MQ_WEB_PROBE'] = str(capture/'screen-probe.js')
     for number in ((21,25) if edition=='26.3' else (21,)):
         home = os.environ.get(f'JAVA{number}_HOME')
         if not home or not (Path(home)/'bin'/('java.exe' if os.name=='nt' else 'java')).is_file():
@@ -130,6 +132,8 @@ def build(edition, args, saves):
     run(edition, ['build','test','--rerun'], args, capture, saves)
     required = [
         ARCHIVE,
+        'com.example.util.MediaReferencesTest.sessionStampOnlyChangesTheFourMarkerPrefixes',
+        'com.example.network.MediaPublicationTest.oldSceneKeepsFixturesVolumeAndPublicPageWhileRemovingJustTheGrant',
         'com.example.client.BrowserRetirementTest.cancelledBeforeCreateAndDuplicateCloseWaitForAStableView',
         'com.example.stagelink.ScreeningBridgeTest.negotiationWakesOnceAndNeverRevivesACancelledBridge',
         'com.example.stagelink.ScreeningPaintTest.paintDuringTerrainRenderingReachesAllTilesInThisFrame',

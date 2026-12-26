@@ -214,6 +214,10 @@ final class ConsoleDiscovery {
         }
 
         url = extractPrimaryUrl(url);
+        if (!com.example.util.MediaReferences.shareable(url)) {
+            showStatus("请使用公开曲目链接，勿粘贴临时授权地址");
+            return;
+        }
         if (looksLikeNeteasePlaylistInput(url)) {
             loading = true;
             ImportNeteasePlaylistPacket.send(consolePos, url);

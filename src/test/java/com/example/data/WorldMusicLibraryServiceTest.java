@@ -25,7 +25,7 @@ public class WorldMusicLibraryServiceTest {
     @Test
     public void legacyConfigIsImportedOnlyOnceAndBecomesLibraryContent() {
         WorldMusicLibraryState state = new WorldMusicLibraryState();
-        WorldSong song = new WorldSong("9", "Legacy", "Artist", "", "https://a/9.mp3", 9L, "");
+        WorldSong song = new WorldSong("9", "Legacy", "Artist", "", "https://a.example/9.mp3", 9L, "");
 
         assertTrue(WorldMusicLibraryService.importLegacyConfigOnce(state, List.of(song)));
         long revision = state.getRevision();

@@ -1,5 +1,6 @@
 package com.example.audio;
 
+import com.example.util.MediaReferences;
 import net.minecraft.util.math.BlockPos;
 
 import java.util.Locale;
@@ -69,7 +70,7 @@ public final class StageAudioResolver {
             return null;
         }
         String trimmed = stageScreenUrl.trim();
-        if (isEphemeralVideoCdnUrl(trimmed)) {
+        if (!MediaReferences.shareable(trimmed)) {
             return null;
         }
         if (DIRECT_AUDIO_URL_PATTERN.matcher(trimmed).matches()) {
@@ -86,7 +87,7 @@ public final class StageAudioResolver {
             return false;
         }
         String trimmed = url.trim();
-        if (isEphemeralVideoCdnUrl(trimmed)) {
+        if (!MediaReferences.automatic(trimmed)) {
             return false;
         }
         if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
@@ -109,23 +110,20 @@ public final class StageAudioResolver {
             return true;
         }
         try {
-            java.net.URI uri = java.net.URI.create(trimmed);
-            String host = uri.getHost();
-            if (host == null || host.isBlank()) {
-                return false;
-            }
-            String h = host.toLowerCase(Locale.ROOT);
-            if (h.endsWith("bilivideo.com") || h.endsWith("bilivideo.cn")
-                    || h.contains("bilivideo")
-                    || h.endsWith("googlevideo.com")
-                    || h.contains("upos-")) {
-                return true;
-            }
-            String path = uri.getPath() != null ? uri.getPath().toLowerCase(Locale.ROOT) : "";
-            return path.endsWith(".m4s") || path.endsWith(".flv");
+            return MediaReferences.videoCdn(java.net.URI.create(trimmed));
         } catch (IllegalArgumentException ignored) {
             return false;
         }
+    }
+
+    /** Match complete delimiters. A bare "__|" also matches JavaScript such as marker__||''. */
+    public static String buildProbeScript(BlockPos pos, java.util.UUID session) {
+        String suffix = session.toString() + "|";
+        return buildProbeScript(pos)
+                .replace(MEDIA_MARKER, MEDIA_MARKER + suffix)
+                .replace(VIDEO_MARKER, VIDEO_MARKER + suffix)
+                .replace(CLOCK_MARKER, CLOCK_MARKER + suffix)
+                .replace(PAGE_MARKER, PAGE_MARKER + suffix);
     }
 
     /**
@@ -135,7 +133,7 @@ public final class StageAudioResolver {
      * - 选择视口中面积最大的可见 video，记录其归一化矩形供世界屏幕裁切
      * - 把媒体 URL、视频矩形、播放时钟、页面 URL 写成 document.title 追加标记：
      *   "原标题 //__MQ__|tag|url //__MQV__|tag|u0,v0,u1,v1 //__MQC__|pos|playing //__MQP__|page"
-     * - 标记签名变化时调用一次 console.info(sig)，让 CEF 显示回调立即触发
+     * - 页面改写标题时，控制台回调只传递矩形和时钟，绝不输出页面和媒体地址
      *
      * 客户端 ScreenMediaProbeClient 通过 onTitleChange/onConsoleMessage 读取标记并自动上行，
      * 无需任何手动"扫描"按钮。无可用 video 时回退为页面 URL 标记。
@@ -145,6 +143,7 @@ public final class StageAudioResolver {
                 ? originPos.getX() + ":" + originPos.getY() + ":" + originPos.getZ()
                 : "0:0:0";
         return "(function(){try{"
+                + MediaReferences.PROBE_FILTER
                 + "if(!window.__mqProbeBuffer__){window.__mqProbeBuffer__=[];}"
                 + "if(!window.__mqProbeSeen__){window.__mqProbeSeen__={};}"
                 + "var seen=window.__mqProbeSeen__;var buf=window.__mqProbeBuffer__;"
@@ -155,14 +154,15 @@ public final class StageAudioResolver {
                 + "  if(window.__mqClockMarker__)t+=window.__mqClockMarker__;"
                 + "  if(window.__mqPageMarker__)t+=window.__mqPageMarker__;"
                 + "  if(document.title!==t)document.title=t;"
-                + "  var sig=(window.__mqMediaMarker__||'')+(window.__mqVideoMarker__||'')+(window.__mqClockMarker__||'')+(window.__mqPageMarker__||'');"
-                + "  if(window.__mqLastProbeSig__!==sig){window.__mqLastProbeSig__=sig;"
+                + "  var sig=(window.__mqVideoMarker__||'')+(window.__mqClockMarker__||'');"
+                + "  if(sig&&window.__mqLastProbeSig__!==sig){window.__mqLastProbeSig__=sig;"
                 + "    try{console.info(sig);}catch(e){}}};"
                 + "var add=function(u){if(!u)return;if(typeof u!=='string')return;"
                 + "  if(u.indexOf('blob:')===0||u.indexOf('data:')===0)return;"
                 + "  if(u.indexOf('http')!==0)return;"
                 + "  if(/bilivideo\\.|googlevideo\\.|upos-/i.test(u))return;"
-                + "  if(seen[u])return;seen[u]=1;buf.push(u);"
+                + "  if(seen[u]||!publishable(u)||!publishable(location.href))return;"
+                + "  if(buf.length>=64)delete seen[buf.shift()];seen[u]=1;buf.push(u);"
                 + "  try{window.__mqMediaMarker__=' //__MQ__|" + tag + "|'+u;publish();}catch(e){}};"
                 + "var scanVideo=function(){try{var best=null,bestScore=0;"
                 + "  var consider=function(v){try{"
@@ -179,7 +179,7 @@ public final class StageAudioResolver {
                 + "  if(!best){window.__mqVideoMarker__='';window.__mqClockMarker__='';"
                 + "    try{var page=location.href;var c=document.querySelector('link[rel=\"canonical\"]');if(c&&c.href)page=c.href;"
                 + "      var og=document.querySelector('meta[property=\"og:url\"]');if(og&&og.content)page=og.content;"
-                + "      window.__mqPageMarker__=' //__MQP__|'+page;}catch(e){window.__mqPageMarker__='';}publish();return;}"
+                + "      window.__mqPageMarker__=publishable(page)&&publishable(location.href)?' //__MQP__|'+page:'';}catch(e){window.__mqPageMarker__='';}publish();return;}"
                 + "  var r=best.getBoundingClientRect(),vw=Math.max(1,window.innerWidth),vh=Math.max(1,window.innerHeight);"
                 + "  var clamp=function(n){return Math.max(0,Math.min(1,n));};"
                 + "  var a=[clamp(r.left/vw),clamp(r.top/vh),clamp(r.right/vw),clamp(r.bottom/vh)];"
@@ -189,7 +189,7 @@ public final class StageAudioResolver {
                 + "  try{var page=location.href;"
                 + "    var c=document.querySelector('link[rel=\"canonical\"]'); if(c&&c.href)page=c.href;"
                 + "    var og=document.querySelector('meta[property=\"og:url\"]'); if(og&&og.content)page=og.content;"
-                + "    window.__mqPageMarker__=' //__MQP__|'+page;"
+                + "    window.__mqPageMarker__=publishable(page)&&publishable(location.href)?' //__MQP__|'+page:'';"
                 + "  }catch(e){window.__mqPageMarker__='';}"
                 + "  publish();"
                 + "}catch(e){}};"
@@ -304,7 +304,7 @@ public final class StageAudioResolver {
         if (nextMarker >= 0) {
             tail = tail.substring(0, nextMarker).trim();
         }
-        return tail;
+        return MediaReferences.automatic(tail) ? tail : "";
     }
 
     public static MediaClock parseMediaClockFromTitle(String title) {

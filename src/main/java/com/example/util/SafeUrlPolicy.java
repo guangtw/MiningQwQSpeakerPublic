@@ -62,6 +62,10 @@ public final class SafeUrlPolicy {
     }
 
     public static URI external(String raw) {
+        return external(raw, false);
+    }
+
+    static URI external(String raw, boolean publishing) {
         if (raw == null || raw.isBlank() || raw.length() > 4096 || raw.indexOf('\\') >= 0
                 || raw.chars().anyMatch(c -> c <= 32 || c == 127)) return null;
         try {
@@ -76,7 +80,8 @@ public final class SafeUrlPolicy {
             if (host.startsWith("[") || host.matches("[0-9.]+")) {
                 if (!host.startsWith("[") && (!host.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")
                         || host.matches(".*\\b0[0-9]+.*"))) return null;
-                if (!NETWORK.permits(host,InetAddress.getByName(host))) return null;
+                var address = InetAddress.getByName(host);
+                if (publishing ? !publicAddress(address) : !NETWORK.permits(host, address)) return null;
             } else if (!host.contains(".") || host.matches(".*\\.(0x[0-9a-f]+|[0-9]+)")) return null;
             return uri;
         } catch (IllegalArgumentException | UnknownHostException e) {
@@ -88,7 +93,7 @@ public final class SafeUrlPolicy {
         if (value == null || value.isBlank() || value.length() > limit) return "";
         if (lyrics && value.matches("mqlyrics://v1(\\?id=[0-9]{1,64})?")) return value;
         String url = value.contains(":") ? value : "https://" + value;
-        return url.length() <= limit && external(url) != null ? url : "";
+        return url.length() <= limit && MediaReferences.shareable(url) ? url : "";
     }
 
     public static URI resolve(String raw) throws IOException {

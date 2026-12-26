@@ -62,6 +62,7 @@ public record ConsoleControlPacket(BlockPos consolePos, Action action, String so
     }
 
     public void write(PacketByteBuf buf) {
+        if (!publishable(action,songId,extra)) throw new IllegalArgumentException("Invalid shared media link");
         buf.writeBlockPos(consolePos);
         buf.writeEnumConstant(action);
         buf.writeString(songId != null ? songId : "");
@@ -246,8 +247,20 @@ public record ConsoleControlPacket(BlockPos consolePos, Action action, String so
         send(consolePos, action, songId, "");
     }
 
+    static boolean publishable(Action action, String songId, String extra) {
+        return switch (action) {
+            case PUSH_STAGE -> allowed(songId,true) && allowed(extra,false);
+            case SET_STAGE_SCREEN_URL, SET_STAGE_AUDIO_URL -> allowed(extra,action==Action.SET_STAGE_SCREEN_URL);
+            default -> true;
+        };
+    }
+
+    private static boolean allowed(String value, boolean lyrics) {
+        return value==null || value.isEmpty() || !com.example.util.SafeUrlPolicy.screen(value,4096,lyrics).isEmpty();
+    }
+
     public static void send(BlockPos consolePos, Action action, String songId, String extra) {
-        if (consolePos == null || action == null) {
+        if (consolePos == null || action == null || !publishable(action,songId,extra)) {
             return;
         }
         ClientPlayNetworking.send(new ConsoleControlPacket(

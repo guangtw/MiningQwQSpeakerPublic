@@ -688,7 +688,7 @@ public final class MusicConsoleScreen extends ConsoleSurface {
         String raw=overrideAudio ? stageAudioField.getText().strip() : "";
         String audio=raw.isEmpty() ? "" : ConsoleInput.web(raw);
         if (value.isEmpty() || !raw.isEmpty() && audio.isEmpty()) {
-            showStatus("请检查网页和音轨地址，内网地址需要先配置白名单");
+            showStatus("请使用不含授权信息的公开网页和音轨地址");
             return;
         }
         recentUrl=value;

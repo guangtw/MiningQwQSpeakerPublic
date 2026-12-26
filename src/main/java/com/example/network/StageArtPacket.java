@@ -11,6 +11,9 @@ import net.minecraft.util.math.BlockPos;
 
 /** Current cover URL only. No color packet per frame or per fixture. */
 public record StageArtPacket(BlockPos console,String url) implements CustomPayload {
+    public StageArtPacket {
+        url = com.example.data.CatalogFields.url(url,2048);
+    }
     public static final Id<StageArtPacket> ID=new Id<>(Identifier.of(MiningQwQMod.MOD_ID,"stage_art"));
     @Override public Id<? extends CustomPayload> getId() { return ID; }
     private void write(PacketByteBuf buffer) {

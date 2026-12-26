@@ -34,8 +34,8 @@ public class WorldMusicLibraryStateTest {
     @Test
     public void legacyConsoleMergeIsIdempotentAndKeepsPlaylistOrder() {
         WorldMusicLibraryState state = new WorldMusicLibraryState();
-        WorldSong first = new WorldSong("1", "One", "A", "Album", "https://a/1.mp3", 1_000L, "");
-        WorldSong second = new WorldSong("2", "Two", "B", "Album", "https://a/2.mp3", 2_000L, "");
+        WorldSong first = new WorldSong("1", "One", "A", "Album", "https://a.example/1.mp3", 1_000L, "");
+        WorldSong second = new WorldSong("2", "Two", "B", "Album", "https://a.example/2.mp3", 2_000L, "");
         WorldPlaylist playlist = new WorldPlaylist("netease:9", "Road Trip", "netease", List.of("2", "1"), "");
 
         assertTrue(state.mergeLegacyConsole("overworld:10,64,10", List.of(first, second),
@@ -52,7 +52,7 @@ public class WorldMusicLibraryStateTest {
     @Test
     public void removingFavoriteDoesNotRemoveLibraryMembership() {
         WorldMusicLibraryState state = new WorldMusicLibraryState();
-        WorldSong song = new WorldSong("3", "Three", "C", "", "https://a/3.mp3", 0L, "");
+        WorldSong song = new WorldSong("3", "Three", "C", "", "https://a.example/3.mp3", 0L, "");
         state.upsertCatalogSong(song);
         state.setFavorite(song.id(), true);
 
@@ -64,7 +64,7 @@ public class WorldMusicLibraryStateTest {
     @Test
     public void deletingWorldSongRemovesEveryLibraryReference() {
         WorldMusicLibraryState state = new WorldMusicLibraryState();
-        WorldSong song = new WorldSong("4", "Original", "D", "", "https://a/4.mp3", 4L, "");
+        WorldSong song = new WorldSong("4", "Original", "D", "", "https://a.example/4.mp3", 4L, "");
         state.upsertCatalogSong(song);
         state.setFavorite(song.id(), true);
         state.putPlaylist(new WorldPlaylist("p", "Playlist", "local", List.of("4"), ""));

@@ -723,6 +723,12 @@ public class StagePreviewScreen extends Screen {
                 com.example.audio.StageAudioResolver.parseMediaClockFromTitle(
                         com.example.client.ScreenMediaProbeClient.lastProbeText());
         String syncUrl = com.example.client.LiveWebUrlSync.canonicalWatchPageUrl(liveUrl);
+        // Preview navigation and login redirects are private. Report a clock only
+        // for the link already published by the server at this console.
+        if (syncUrl.isEmpty() || client==null || client.world==null) return;
+        var console = com.example.util.LoadedWorldAccess.getBlockEntity(
+                client.world,consolePos,com.example.block.MusicConsoleBlockEntity.class);
+        if (console==null || !syncUrl.equals(console.getStageScreenUrl())) return;
         long now = System.currentTimeMillis();
         boolean playing = !clock.detected() || clock.playing();
         if (now - lastClockAt < 1000 && lastPlaying == playing && java.util.Objects.equals(lastClockUrl, liveUrl)) return;
@@ -731,7 +737,7 @@ public class StagePreviewScreen extends Screen {
         lastPlaying = playing;
         com.example.network.StagePlaybackReportPacket.send(
                 consolePos,
-                !syncUrl.isEmpty() ? syncUrl : (liveUrl != null ? liveUrl : ""),
+                syncUrl,
                 !clock.detected() || clock.playing(),
                 clock.positionSec());
     }

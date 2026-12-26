@@ -1,6 +1,7 @@
 package com.example.client;
 
 import com.example.util.SafeUrlPolicy;
+import com.example.util.MediaReferences;
 import org.jetbrains.annotations.Nullable;
 
 import java.net.URI;
@@ -42,7 +43,7 @@ public final class LiveWebUrlSync {
             return "";
         }
 
-        String live = shareableUrl(liveUrl);
+        String live = MediaReferences.automatic(liveUrl) ? liveUrl : "";
         if (live.isEmpty()) {
             clearCandidate();
             return "";
@@ -79,23 +80,10 @@ public final class LiveWebUrlSync {
             return "";
         }
         try {
-            URI uri = SafeUrlPolicy.external(raw);
-            if (uri == null) return "";
-            String scheme = uri.getScheme();
-            if (scheme == null) {
-                return "";
-            }
-            String lowerScheme = scheme.toLowerCase(Locale.ROOT);
-            if (!lowerScheme.equals("http") && !lowerScheme.equals("https")) {
-                return "";
-            }
-            if (uri.getRawAuthority() == null || uri.getRawAuthority().isBlank() || uri.getRawUserInfo() != null) {
-                return "";
-            }
             if (com.example.audio.StageAudioResolver.isEphemeralVideoCdnUrl(trimmed)) {
                 return "";
             }
-            return trimmed;
+            return MediaReferences.shareable(raw) ? trimmed : "";
         } catch (IllegalArgumentException ignored) {
             return "";
         }
@@ -117,7 +105,7 @@ public final class LiveWebUrlSync {
                 return shareable;
             }
             String h = host.toLowerCase(Locale.ROOT);
-            if (h.endsWith("bilibili.com") || h.equals("b23.tv")) {
+            if (SafeUrlPolicy.domain(h,"bilibili.com") || h.equals("b23.tv")) {
                 java.util.regex.Matcher bv = java.util.regex.Pattern
                         .compile("/video/(BV[\\w]+)", java.util.regex.Pattern.CASE_INSENSITIVE)
                         .matcher(path);

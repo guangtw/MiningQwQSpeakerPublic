@@ -2831,6 +2831,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
 
     public void setStageScreenUrl(String url) {
         String sanitized = sanitizeStageScreenUrl(url);
+        if (url != null && !url.isBlank() && sanitized.isEmpty()) return;
         if (Objects.equals(stageScreenUrl, sanitized)) {
             return;
         }
@@ -2889,6 +2890,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
 
     public void setStageAudioUrl(String audioUrl) {
         String sanitized = sanitizeStageAudioUrl(audioUrl);
+        if (audioUrl != null && !audioUrl.isBlank() && sanitized.isEmpty()) return;
         if (Objects.equals(stageAudioUrl, sanitized)) {
             return;
         }
@@ -3047,7 +3049,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
         super.writeNbt(nbt, registryLookup);
 
         nbt.putString("CurrentAudioSource", currentAudioSource);
-        nbt.putString("SourceUrl", sourceUrl);
+        nbt.putString("SourceUrl", com.example.data.CatalogFields.playback(sourceUrl));
         // 运行时播放态禁止落盘：否则异常退档后 IsPlaying=1 + 过期时间戳，
         // 再进可能误触发调度/同步风暴。
         // 进度：仅在「明确暂停」语义下值得保留；正在播时写盘进度会随切歌频繁变脏。
@@ -3101,7 +3103,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
         super.readNbt(nbt, registryLookup);
 
         currentAudioSource = nbt.getString("CurrentAudioSource");
-        sourceUrl = nbt.getString("SourceUrl");
+        sourceUrl = com.example.data.CatalogFields.playback(nbt.getString("SourceUrl"));
         isPlaying = nbt.getBoolean("IsPlaying");
         playProgress = nbt.getInt("PlayProgress");
         totalDuration = nbt.getInt("TotalDuration");
@@ -3116,9 +3118,8 @@ public class MusicConsoleBlockEntity extends BlockEntity
         consoleDisplayName = nbt.contains("ConsoleDisplayName") ? nbt.getString("ConsoleDisplayName") : "";
         stageScreenUrl = sanitizeStageScreenUrl(nbt.contains("StageScreenUrl") ? nbt.getString("StageScreenUrl") : "");
         stageAudioUrl = sanitizeStageAudioUrl(nbt.contains("StageAudioUrl") ? nbt.getString("StageAudioUrl") : "");
-        stageAudioUrlPlayerSet = nbt.contains("StageAudioUrlPlayerSet")
-                ? nbt.getBoolean("StageAudioUrlPlayerSet")
-                : (stageAudioUrl != null && !stageAudioUrl.isBlank());
+        stageAudioUrlPlayerSet = !stageAudioUrl.isBlank() && (!nbt.contains("StageAudioUrlPlayerSet")
+                || nbt.getBoolean("StageAudioUrlPlayerSet"));
         audioOutputMode = AudioOutputMode.fromString(
                 nbt.contains("AudioOutputMode") ? nbt.getString("AudioOutputMode") : AudioOutputMode.MUSIC.name());
         screenDisplayMode = ScreenDisplayMode.fromString(
@@ -3254,9 +3255,9 @@ public class MusicConsoleBlockEntity extends BlockEntity
                 song.name = songNbt.getString("name");
                 song.artist = songNbt.getString("artist");
                 song.album = songNbt.getString("album");
-                song.playUrl = songNbt.getString("playUrl");
+                song.playUrl = com.example.data.CatalogFields.url(songNbt.getString("playUrl"), 4096);
                 song.duration = songNbt.getLong("duration");
-                song.albumPic = songNbt.contains("albumPic") ? songNbt.getString("albumPic") : "";
+                song.albumPic = com.example.data.CatalogFields.url(songNbt.contains("albumPic") ? songNbt.getString("albumPic") : "", 2048);
                 if (song.id != null && !song.id.isEmpty()) {
                     songInfoCache.put(song.id, song);
                 }
@@ -3442,7 +3443,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
         nbt.putBoolean("IsLoadingSong", isLoadingSong);
         nbt.putString("LoadingSongName", loadingSongName != null ? loadingSongName : "");
         nbt.putString("CurrentAudioSource", currentAudioSource != null ? currentAudioSource : "");
-        nbt.putString("SourceUrl", "local".equalsIgnoreCase(currentAudioSource) || sourceUrl == null ? "" : sourceUrl);
+        nbt.putString("SourceUrl", "local".equalsIgnoreCase(currentAudioSource) ? "" : com.example.data.CatalogFields.playback(sourceUrl));
         nbt.putInt("CurrentQueueIndex", currentQueueIndex);
         return nbt;
     }

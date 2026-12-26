@@ -2,6 +2,7 @@ package com.example.block;
 
 import com.example.network.StageRigPacket.Lamp;
 import com.example.screen.ScreenDisplayMode;
+import com.example.util.SafeUrlPolicy;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 
@@ -28,20 +29,35 @@ public final class StageScenes {
         for(int i=0;i<4;i++) {
             String value=get.apply("ShowLook"+i);
             slots[i]=value!=null && value.length()<=60000 ? value : "";
+            if (slots[i].isEmpty()) continue;
+            // A v1 snapshot is a Base64 envelope, not a safe storage boundary.
+            // Preserve good envelopes byte-for-byte and repair only unsafe links.
+            Look look=recall(i);
+            if (look==null) {
+                clear(i);
+                continue;
+            }
+            String page=SafeUrlPolicy.screen(look.page(),4096,true);
+            String audio=SafeUrlPolicy.screen(look.audio(),4096,false);
+            if ((!page.equals(look.page()) || !audio.equals(look.audio()))
+                    && !store(i,look.display(),look.lyrics(),page,audio,look.volume(),List.copyOf(look.fixtures().values()))) {
+                clear(i);
+            }
         }
     }
 
     public void clear(int slot) { slots[slot]=""; }
 
     public boolean store(int slot,ScreenDisplayMode mode,boolean lyrics,String page,String audio,int volume,List<Lamp> lamps) {
-        if (lamps.size()>512 || page.length()>4096 || audio.length()>4096) return false;
+        if (slot<0 || slot>=slots.length || lamps.size()>512 || page.length()>4096 || audio.length()>4096
+                || volume<0 || volume>100) return false;
         var bytes=new ByteArrayOutputStream();
         try (var data=new DataOutputStream(bytes)) {
             data.writeByte(1);
             data.writeUTF(mode.name());
             data.writeBoolean(lyrics);
-            data.writeUTF(page);
-            data.writeUTF(audio);
+            data.writeUTF(SafeUrlPolicy.screen(page,4096,true));
+            data.writeUTF(SafeUrlPolicy.screen(audio,4096,false));
             data.writeByte(volume);
             data.writeShort(lamps.size());
             for(var lamp:lamps) {
@@ -78,7 +94,7 @@ public final class StageScenes {
                 map.put(pos,new Lamp(pos,lit,directions[facing],program,LightCue.tilt(tilt)));
             }
             if (map.size()!=count || in.available()!=0) return null;
-            return new Look(mode,lyrics,page,audio,volume,Map.copyOf(map));
+            return new Look(mode,lyrics,page,audio,volume,Collections.unmodifiableMap(map));
         } catch (IllegalArgumentException | IOException invalid) { return null; }
     }
 }

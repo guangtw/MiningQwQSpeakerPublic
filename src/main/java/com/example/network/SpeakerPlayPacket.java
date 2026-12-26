@@ -42,6 +42,10 @@ public record SpeakerPlayPacket(
         String channelModeName // 声道模式名称
 ) implements CustomPayload {
 
+    public SpeakerPlayPacket {
+        if (!"local".equalsIgnoreCase(audioSource)) sourceUrl = com.example.data.CatalogFields.playback(sourceUrl);
+    }
+
     public static final double DELIVERY_RADIUS = com.example.audio.SpeakerAudibility.DELIVERY_RADIUS;
 
     public static final Identifier ID = Identifier.of(MiningQwQMod.MOD_ID, "speaker_play");

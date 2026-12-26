@@ -18,7 +18,14 @@ public final class CatalogFields {
     }
 
     public static String url(String value, int limit) {
-        return value == null || value.length() > limit ? "" : value.trim();
+        if (value == null || value.length() > limit) return "";
+        String url = value.strip();
+        return com.example.stagelink.Asset.valid(url) || com.example.util.MediaReferences.shareable(url) ? url : "";
+    }
+
+    /** Older consoles sometimes stored just the numeric song ID here. */
+    public static String playback(String value) {
+        return value != null && value.matches("[0-9]{1,64}") ? value : url(value, URL);
     }
 
     public static String id(String value) {

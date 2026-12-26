@@ -31,7 +31,7 @@ public record ImportNeteasePlaylistPacket(BlockPos consolePos, String neteaseSha
 
     public void write(PacketByteBuf buf) {
         buf.writeBlockPos(consolePos);
-        buf.writeString(neteaseShareUrl != null ? neteaseShareUrl : "");
+        buf.writeString(allowed(neteaseShareUrl) ? neteaseShareUrl : "");
     }
 
     public static ImportNeteasePlaylistPacket read(PacketByteBuf buf) {
@@ -52,13 +52,18 @@ public record ImportNeteasePlaylistPacket(BlockPos consolePos, String neteaseSha
                     return;
                 }
 
-                console.importPlaylistFromNeteaseShare(packet.neteaseShareUrl(), context.player());
+                if (allowed(packet.neteaseShareUrl()))
+                    console.importPlaylistFromNeteaseShare(packet.neteaseShareUrl(), context.player());
             });
         });
     }
 
+    static boolean allowed(String url) {
+        return com.example.util.MediaReferences.shareable(url) && com.example.util.SafeUrlPolicy.musicLink(url);
+    }
+
     public static void send(BlockPos consolePos, String shareUrl) {
-        if (consolePos == null || shareUrl == null || shareUrl.isBlank()) {
+        if (consolePos == null || !allowed(shareUrl)) {
             return;
         }
         ClientPlayNetworking.send(new ImportNeteasePlaylistPacket(consolePos, shareUrl));

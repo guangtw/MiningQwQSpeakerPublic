@@ -33,16 +33,16 @@ public final class ScreenMediaProbeClient {
     private static final AtomicBoolean HANDLER_REGISTERED = new AtomicBoolean();
     private static final AtomicReference<String> LAST_PROBE_TEXT = new AtomicReference<>("");
 
-    private static volatile String nonce = java.util.UUID.randomUUID().toString();
+    private static volatile java.util.UUID nonce = java.util.UUID.randomUUID();
 
     public static String probe(BlockPos pos) {
-        return StageAudioResolver.buildProbeScript(pos).replace("__|", "__|" + nonce + "|");
+        return StageAudioResolver.buildProbeScript(pos,nonce);
     }
 
     public static void clear() {
         LAST_PROBE_TEXT.set("");
         LAST_REPORTED.clear();
-        nonce = java.util.UUID.randomUUID().toString();
+        nonce = java.util.UUID.randomUUID();
     }
 
     private static long nextScanAtMs = 0L;
@@ -103,6 +103,7 @@ public final class ScreenMediaProbeClient {
                         String message, String source, int line) {
                     if (browser == StageBrowserHub.peek() && message != null && (message.contains("//__MQ__|") || message.contains("//__MQV__|"))) {
                         acceptProbeText(message);
+                        return true;
                     }
                     return false;
                 }
@@ -116,12 +117,14 @@ public final class ScreenMediaProbeClient {
         if (text == null || text.isEmpty()) {
             return;
         }
-        String token = nonce;
+        String token = nonce.toString();
         if (text.length() > 32768 || !text.contains("__|" + token + "|")) return;
         String clean = text.replace("__|" + token + "|", "__|");
         for (String marker : java.util.List.of("//__MQ__|", "//__MQV__|", "//__MQC__|", "//__MQP__|")) {
             if (text.replace(marker + token + "|", "").contains(marker)) return;
         }
+        // The geometry-only console fallback often follows a complete title in the same frame.
+        if (!clean.isEmpty() && LAST_PROBE_TEXT.get().contains(clean)) return;
         LAST_PROBE_TEXT.set(clean);
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc != null) {

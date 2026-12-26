@@ -19,11 +19,11 @@ public class MusicPlatformPacketCodecTest {
     @Test
     public void worldLibrarySnapshotRoundTripKeepsArtworkFavoritesAndPlaylistOrder() {
         WorldMusicLibraryState state = new WorldMusicLibraryState();
-        WorldSong song = new WorldSong("1", "Song", "Artist", "Album", "https://a/1.mp3", 1000L,
-                "https://a/cover.jpg");
+        WorldSong song = new WorldSong("1", "Song", "Artist", "Album", "https://a.example/1.mp3", 1000L,
+                "https://a.example/cover.jpg");
         state.upsertCatalogSong(song);
         state.setFavorite("1", true);
-        state.putPlaylist(new WorldPlaylist("p", "Playlist", "netease", List.of("1"), "https://a/p.jpg"));
+        state.putPlaylist(new WorldPlaylist("p", "Playlist", "netease", List.of("1"), "https://a.example/p.jpg"));
         WorldLibrarySnapshotPacket original = WorldLibrarySnapshotPacket.fromState(BlockPos.ORIGIN, state);
 
         PacketByteBuf buffer = new PacketByteBuf(Unpooled.buffer());
@@ -31,7 +31,7 @@ public class MusicPlatformPacketCodecTest {
         WorldLibrarySnapshotPacket decoded = WorldLibrarySnapshotPacket.read(buffer);
 
         assertEquals(original.revision(), decoded.revision());
-        assertEquals("https://a/cover.jpg", decoded.songs().get(0).albumPic());
+        assertEquals("https://a.example/cover.jpg", decoded.songs().get(0).albumPic());
         assertEquals(List.of("1"), decoded.favoriteSongIds());
         assertEquals(List.of("1"), decoded.playlists().get(0).trackSongIds());
     }
@@ -59,8 +59,8 @@ public class MusicPlatformPacketCodecTest {
         ConsoleQueueCommandPacket original = ConsoleQueueCommandPacket.playContext(
                 BlockPos.ORIGIN,
                 List.of(
-                        new WorldSong("1", "One", "A", "", "https://a/1.mp3", 1L, "https://a/1.jpg"),
-                        new WorldSong("2", "Two", "B", "", "https://a/2.mp3", 2L, "https://a/2.jpg")),
+                        new WorldSong("1", "One", "A", "", "https://a.example/1.mp3", 1L, "https://a.example/1.jpg"),
+                        new WorldSong("2", "Two", "B", "", "https://a.example/2.mp3", 2L, "https://a.example/2.jpg")),
                 1);
 
         PacketByteBuf buffer = new PacketByteBuf(Unpooled.buffer());

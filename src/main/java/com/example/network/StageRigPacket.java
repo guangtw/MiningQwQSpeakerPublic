@@ -26,6 +26,10 @@ public record StageRigPacket(BlockPos pos, String name, int speakers, int screen
                              ScreenDisplayMode display, boolean lyrics, String url, String audio,
                              List<Lamp> lamps, boolean truncated, boolean playing, int progress, int duration,
                              int volume, List<BlockPos> boxes, List<BlockPos> displays, int looks) implements CustomPayload {
+    public StageRigPacket {
+        url = com.example.util.SafeUrlPolicy.screen(url,4096,true);
+        audio = com.example.util.SafeUrlPolicy.screen(audio,4096,false);
+    }
     public StageRigPacket(BlockPos pos, String name, int speakers, int screens, boolean conflict,
                           ScreenDisplayMode display, boolean lyrics, String url, String audio,
                           List<Lamp> lamps, boolean truncated, boolean playing, int progress, int duration,

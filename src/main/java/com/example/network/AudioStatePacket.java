@@ -26,6 +26,10 @@ public record AudioStatePacket(
         long serverTimestamp,
         State state) implements CustomPayload {
 
+    public AudioStatePacket {
+        if (!"local".equalsIgnoreCase(audioSource)) sourceUrl = com.example.data.CatalogFields.playback(sourceUrl);
+    }
+
     public enum State {
         PLAYING,
         PAUSED,

@@ -35,11 +35,7 @@ public record StagePlaybackReportPacket(
 
     public void write(PacketByteBuf buf) {
         buf.writeBlockPos(consolePos);
-        String safe = url != null ? url : "";
-        if (safe.length() > 2048) {
-            safe = safe.substring(0, 2048);
-        }
-        buf.writeString(safe);
+        buf.writeString(LiveWebUrlSync.canonicalWatchPageUrl(url));
         buf.writeBoolean(playing);
         buf.writeDouble(positionSec);
     }
@@ -83,7 +79,8 @@ public record StagePlaybackReportPacket(
         if (consolePos == null) {
             return;
         }
-        ClientPlayNetworking.send(new StagePlaybackReportPacket(
-                consolePos, url != null ? url : "", playing, positionSec));
+        String safe = LiveWebUrlSync.canonicalWatchPageUrl(url);
+        if (!safe.isEmpty() && Double.isFinite(positionSec))
+            ClientPlayNetworking.send(new StagePlaybackReportPacket(consolePos, safe, playing, positionSec));
     }
 }
