@@ -68,7 +68,13 @@ public final class ScreeningClient {
         var notice = notices.get(watching);
         return notice!=null && notice.sound();
     }
-    public void toggleSaving() { if (watching() && wanted>0) saving = !saving; }
+    public void toggleSaving() {
+        if (!watching() || wanted==0) return;
+        saving=!saving;
+        // An explicit click should stop sending video immediately. Only
+        // background distance and focus checks need the five-tick cadence.
+        if (viewer!=null && connected) applySaving();
+    }
     public int level() { return viewer == null ? 0 : viewer.audio.level; }
 
     public UUID find(BlockPos pos) {
@@ -418,8 +424,11 @@ public final class ScreeningClient {
 
     public static RinkuBrowser display(BlockPos origin) {
         var client = StageClient.screening();
-        return client == null || client.patch == null || !client.patch.screens().contains(origin) ?
-                null : client.display();
+        if (client==null || client.patch==null || !client.patch.screens().contains(origin)) return null;
+        // Rinku retains the last GPU texture when Chromium is hidden. The
+        // renderer must not project a previous lease while a new one connects.
+        // The transport, upload, audio and observation clocks keep running.
+        return client.viewer!=null && client.viewer.awaitingReplacement() ? null : client.display();
     }
 
     public int fps() { return wanted == 4 ? 60 : wanted == 1 ? 15 : 30; }
@@ -571,13 +580,19 @@ public final class ScreeningClient {
         boolean foreground = c.isWindowFocused() && patch.screens().stream()
                 .anyMatch(screen -> pos.getSquaredDistance(screen) <= distance*distance);
         inactive = foreground ? 0 : Math.min(12,inactive+1);
+        applySaving();
+    }
+
+    private void applySaving() {
         boolean pause = saving || inactive >= 12;
         if (paused != pause) {
             paused = pause;
             videoWait.reset();
             picture(!pause);
-            viewer.browser.setWindowlessFrameRate(pause ? 5 : wanted == 4 ? 60 : wanted == 1 ? 15 : 30);
-            viewer.browser.setWindowVisibility(!pause);
+            if (viewer.browser!=null) {
+                viewer.browser.setWindowlessFrameRate(pause ? 5 : fps());
+                viewer.browser.setWindowVisibility(!pause);
+            }
             if (pause) viewer.startup.stop();
             else viewer.startPresentation();
         }

@@ -140,7 +140,7 @@ final class ScreeningBridge implements AutoCloseable {
     // and Linux. macOS requires the main thread. No GPU or browser operations
     // are performed by this worker.
     void startPresentation() {
-        if (closed || probe || host || !(org.cef.OS.isWindows() || org.cef.OS.isLinux())
+        if (closed || probe || host || browser==null || !(org.cef.OS.isWindows() || org.cef.OS.isLinux())
                 || !Boolean.parseBoolean(System.getProperty("jcef.external_message_pump","true"))) return;
         var app=Rinku.getApp();
         if (app!=null) startup.start(WORK,app.getHandle()::N_DoMessageLoopWork);
@@ -181,6 +181,7 @@ final class ScreeningBridge implements AutoCloseable {
     URI page() { return URI.create("http://"+authority+base); }
 
     boolean currentVideo(String id) { return !id.isEmpty() && picture.equals(id); }
+    boolean awaitingReplacement() { return resubscribeNs!=0 && worldFrameNs==0; }
 
     // HTTP events from the previous MediaStream can be in flight when the
     // player resumes. Keep frame submission and the reset in the same order.

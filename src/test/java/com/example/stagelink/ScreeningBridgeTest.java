@@ -52,6 +52,7 @@ public class ScreeningBridgeTest {
             var patch=new Screening.Patch(net.minecraft.util.math.BlockPos.ORIGIN,80,java.util.Set.of(),java.util.Set.of());
             bridge.grant(patch,true,false);
             assertTrue(bridge.currentVideo("v"));
+            assertFalse(bridge.awaitingReplacement());
             phase(http,bridge,"frame");
             assertNotEquals(0,bridge.firstVideoFrameNs);
             for (int i=1;i<=3;i++) {
@@ -62,6 +63,7 @@ public class ScreeningBridgeTest {
                 bridge.post("video",Screening.ZERO,"1");
                 assertFalse(bridge.currentVideo("v"));
                 assertTrue(bridge.currentVideo(id));
+                assertTrue(bridge.awaitingReplacement());
                 phase(http,bridge,"video"+previous);
                 phase(http,bridge,"frame"+previous);
                 assertEquals(0,bridge.videoTrackNs);
@@ -70,7 +72,34 @@ public class ScreeningBridgeTest {
                 phase(http,bridge,"frame-"+id);
                 assertTrue(bridge.videoTrackNs>=bridge.resubscribeNs);
                 assertTrue(bridge.firstVideoFrameNs>=bridge.videoTrackNs);
+                assertTrue(bridge.awaitingReplacement());
+                bridge.worldFrameNs=System.nanoTime();
+                assertFalse(bridge.awaitingReplacement());
             }
+        }
+    }
+
+    @Test public void manualSavingDoesNotWaitForTheFocusPollOrDropTheSeat() throws Exception {
+        var messages=new ArrayList<StageSignal>();
+        var client=new ScreeningClient(messages::add);
+        var seat=java.util.UUID.randomUUID();
+        try (var viewer=ScreeningBridge.receiver(2,true,true)) {
+            var fields=java.util.Map.of("viewer",viewer,"seat",seat,"wanted",2,"connected",true,"relayed",true);
+            for (var entry:fields.entrySet()) {
+                var field=ScreeningClient.class.getDeclaredField(entry.getKey());
+                field.setAccessible(true);
+                field.set(client,entry.getValue());
+            }
+            client.toggleSaving();
+            assertTrue(client.saving());
+            assertEquals(List.of(new StageSignal(StageSignal.Kind.FILM_VIDEO,seat,"0")),messages);
+            client.toggleSaving();
+            assertFalse(client.saving());
+            assertEquals(2,messages.size());
+            assertEquals(new StageSignal(StageSignal.Kind.FILM_VIDEO,seat,"1"),messages.getLast());
+            assertTrue(viewer.currentVideo("v1"));
+            assertTrue(viewer.awaitingReplacement());
+            assertTrue(client.watching());
         }
     }
 
