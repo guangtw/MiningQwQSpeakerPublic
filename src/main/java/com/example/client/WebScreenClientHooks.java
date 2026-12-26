@@ -29,7 +29,9 @@ public final class WebScreenClientHooks {
                 targetPos = screen.getClusterOrigin();
                 clusterW = screen.getClusterW();
                 clusterH = screen.getClusterH();
-                seedUrl = screen.getUrl();
+                var origin = screen.resolveClientOriginEntity();
+                if (origin == null) return;
+                seedUrl = origin.getUrl();
             }
             Screen parent = client.currentScreen;
             client.setScreen(new WebDesktopScreen(parent, targetPos, seedUrl, clusterW, clusterH));

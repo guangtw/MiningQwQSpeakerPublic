@@ -1,5 +1,6 @@
 package com.example.client;
 
+import com.example.util.SafeUrlPolicy;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,12 +18,23 @@ public final class AlbumArtCachePolicy {
         if (value == null || value.isBlank() || value.length() > 2048) {
             return false;
         }
-        try {
-            URI uri = URI.create(value.trim());
-            String scheme = uri.getScheme();
-            return uri.getHost() != null && ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme));
-        } catch (IllegalArgumentException ignored) {
-            return false;
+        return SafeUrlPolicy.external(value) != null;
+    }
+
+    static void validateImage(byte[] data) throws java.io.IOException {
+        if (!isAllowedPayload(data.length)) throw new java.io.IOException("Artwork size");
+        try (var stream = new javax.imageio.stream.MemoryCacheImageInputStream(new java.io.ByteArrayInputStream(data))) {
+            var readers = javax.imageio.ImageIO.getImageReaders(stream);
+            if (!readers.hasNext()) throw new java.io.IOException("Unknown image");
+            var reader = readers.next();
+            try {
+                reader.setInput(stream, true, true);
+                int w = reader.getWidth(0), h = reader.getHeight(0);
+                if (w <= 0 || h <= 0 || w > MAX_DIMENSION || h > MAX_DIMENSION)
+                    throw new java.io.IOException("Artwork dimensions");
+            } finally {
+                reader.dispose();
+            }
         }
     }
 

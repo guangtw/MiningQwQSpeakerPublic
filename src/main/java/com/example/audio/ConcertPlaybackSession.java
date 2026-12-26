@@ -79,6 +79,7 @@ public final class ConcertPlaybackSession {
         }
     }
 
+    private final StageEnvelope meter;
     private final BlockPos consolePos;
     private final long syncEpoch;
     private final String audioSource;
@@ -94,6 +95,7 @@ public final class ConcertPlaybackSession {
     private final AtomicBoolean prepareStarted = new AtomicBoolean(false);
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean stopRequested = new AtomicBoolean(false);
+    private final AtomicBoolean recheckScheduled = new AtomicBoolean();
     private final AtomicBoolean cleanedUp = new AtomicBoolean(false);
     private final AtomicBoolean paused = new AtomicBoolean(false);
     /** 仅在音乐会音频线程执行 OpenAL flush（对齐 Channel 单线程 AL） */
@@ -158,6 +160,7 @@ public final class ConcertPlaybackSession {
             Consumer<ConcertPlaybackSession> onEnded,
             boolean liveCefMode) {
         this.consolePos = consolePos;
+        this.meter = new StageEnvelope(consolePos.asLong());
         this.syncEpoch = Math.max(1L, syncEpoch);
         this.audioSource = audioSource != null ? audioSource : "netease";
         this.sourceUrl = sourceUrl != null ? sourceUrl : "";
@@ -264,6 +267,7 @@ public final class ConcertPlaybackSession {
     }
 
     public void stop() {
+        meter.close();
         stopRequested.set(true);
         running.set(false);
         paused.set(false);
@@ -280,8 +284,11 @@ public final class ConcertPlaybackSession {
         voices.clear();
         SoundfieldEngine.endSessionIfPresent(mixHandle);
 
-        AudioInputStream stream = masterStream;
-        masterStream = null;
+        AudioInputStream stream;
+        synchronized (lifecycleLock) {
+            stream = masterStream;
+            masterStream = null;
+        }
         closeStreamAsync(stream);
 
         if (onEnded != null) {
@@ -434,6 +441,7 @@ public final class ConcertPlaybackSession {
                 continue;
             }
 
+            meter.feed(masterBuf, frames, sampleRate);
             SoundfieldEngine.get().processPcm(mixHandle, masterBuf, frames, copyVoicePositions());
             masterSampleIndex.addAndGet(frames);
             long playedMs = (long) ((masterSampleIndex.get() * 1000.0) / Math.max(1.0, sampleRate));
@@ -442,6 +450,7 @@ public final class ConcertPlaybackSession {
     }
 
     private void scheduleAssemblyRecheck(long delayMs) {
+        if (!recheckScheduled.compareAndSet(false, true)) return;
         Thread t = new Thread(() -> {
             try {
                 Thread.sleep(Math.max(10L, delayMs));
@@ -449,6 +458,7 @@ public final class ConcertPlaybackSession {
                 Thread.currentThread().interrupt();
                 return;
             }
+            recheckScheduled.set(false);
             if (!prepareStarted.get() && !stopRequested.get()) {
                 maybeStartPrepare();
             }
@@ -478,11 +488,15 @@ public final class ConcertPlaybackSession {
                 }
                 AudioInputStream openedStream = null;
                 try {
-                    localFile = AudioPlayer.materializeLocalAudioFile(audioSource, sourceUrl);
+                    localFile = "asset".equals(audioSource)
+                            ? com.example.stagelink.StageClient.await(sourceUrl,this::preparationCancelled)
+                            : AudioPlayer.materializeLocalAudioFile(audioSource, sourceUrl);
                     if (preparationCancelled()) {
                         return;
                     }
-                    openedStream = AudioPlayer.openPlayableAudioStream(localFile);
+                    openedStream = "asset".equals(audioSource)
+                            ? com.example.stagelink.AssetStore.open(localFile,new com.example.stagelink.Asset(sourceUrl).extension())
+                            : AudioPlayer.openPlayableAudioStream(localFile);
                     if (preparationCancelled()) {
                         closeStreamAsync(openedStream);
                         return;
@@ -512,7 +526,13 @@ public final class ConcertPlaybackSession {
                 }
             }
 
-            this.masterStream = stream;
+            synchronized (lifecycleLock) {
+                if (stopRequested.get()) {
+                    closeStreamAsync(stream);
+                    return;
+                }
+                this.masterStream = stream;
+            }
             this.format = stream.getFormat();
             this.sampleRate = format.getSampleRate() > 0 ? format.getSampleRate() : 44100.0f;
             this.channels = Math.max(1, format.getChannels());
@@ -574,6 +594,7 @@ public final class ConcertPlaybackSession {
 
             runMasterLoop(stream);
         } catch (Exception e) {
+            if (preparationCancelled() || e instanceof InterruptedException) return;
             LOGGER.error("[ConcertPlaybackSession] 会话失败 epoch=" + syncEpoch + ": " + e.getMessage());
             LOGGER.error("[ConcertPlaybackSession] 会话失败 epoch=" + syncEpoch + ": ", e);
         } finally {
@@ -612,6 +633,7 @@ public final class ConcertPlaybackSession {
             if (bytesRead < 0) {
                 break;
             }
+            if (bytesRead == 0) { java.util.concurrent.locks.LockSupport.parkNanos(1_000_000L); continue; }
             int frameAligned = bytesRead - (bytesRead % safeFrameSize);
             if (frameAligned <= 0) {
                 continue;
@@ -627,6 +649,7 @@ public final class ConcertPlaybackSession {
                 renderBuf = downmixToStereoPcm16(masterBuf, frames, channels, frameSize);
             }
 
+            meter.feed(renderBuf, renderFrames, sampleRate);
             SoundfieldEngine.get().processPcm(mixHandle, renderBuf, renderFrames, copyVoicePositions());
 
             masterSampleIndex.addAndGet(frames);
@@ -723,7 +746,7 @@ public final class ConcertPlaybackSession {
         }
 
         long skipped = 0;
-        while (skipped < bytesToSkip && !stopRequested.get()) {
+        while (skipped < bytesToSkip && !stopRequested.get() && !Thread.currentThread().isInterrupted()) {
             int toRead = (int) Math.min(buffer.length, bytesToSkip - skipped);
             toRead -= toRead % fs;
             if (toRead <= 0) {
@@ -733,6 +756,7 @@ public final class ConcertPlaybackSession {
             if (read < 0) {
                 break;
             }
+            if (read == 0) java.util.concurrent.locks.LockSupport.parkNanos(1_000_000L);
             skipped += read;
         }
 

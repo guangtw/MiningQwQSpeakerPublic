@@ -1,0 +1,52 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "miningqwq:stage_lamp",
+          "functions": [
+            {
+              "function": "minecraft:copy_custom_data",
+              "source": "block_entity",
+              "ops": [
+                {
+                  "source": "Program",
+                  "target": "Program",
+                  "op": "replace"
+                },
+                {
+                  "source": "Sequence",
+                  "target": "Sequence",
+                  "op": "replace"
+                },
+                {
+                  "source": "Show",
+                  "target": "Show",
+                  "op": "replace"
+                },
+                {
+                  "source": "SavedSteps",
+                  "target": "SavedSteps",
+                  "op": "replace"
+                },
+                {
+                  "source": "Pitch",
+                  "target": "Pitch",
+                  "op": "replace"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "minecraft:survives_explosion"
+        }
+      ]
+    }
+  ]
+}

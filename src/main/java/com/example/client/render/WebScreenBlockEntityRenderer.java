@@ -56,32 +56,18 @@ public class WebScreenBlockEntityRenderer implements BlockEntityRenderer<WebScre
             return;
         }
 
-        RinkuBrowser browser = null;
-        if (!origin.getUrl().isEmpty()) {
-            if (entity.isClusterOrigin() || entity == origin) {
-                browser = origin.getOrCreateBrowser();
-            } else {
-                browser = origin.getClientBrowser();
-                if (browser == null) {
-                    browser = origin.getOrCreateBrowser();
-                }
-            }
+        boolean screening = com.example.stagelink.ScreeningClient.assigned(origin.getPos());
+        RinkuBrowser browser = com.example.stagelink.ScreeningClient.display(origin.getPos());
+        if (!screening && !origin.getUrl().isEmpty()) {
+            browser = origin.getClientBrowser();
+            if (browser == null || entity == origin) browser = origin.getOrCreateBrowser();
+            var state = origin.getClientDisplayState();
+            if (state == WebScreenBlockEntity.ClientDisplayState.EMPTY
+                    || state == WebScreenBlockEntity.ClientDisplayState.CREATING
+                    || state == WebScreenBlockEntity.ClientDisplayState.FAILED) browser = null;
         }
-
-        WebScreenBlockEntity.ClientDisplayState state = origin.getClientDisplayState();
-        if (state == WebScreenBlockEntity.ClientDisplayState.EMPTY
-                || origin.getUrl().isEmpty()) {
-            renderPlaceholder(entity, matrices);
-            return;
-        }
-        if (state == WebScreenBlockEntity.ClientDisplayState.CREATING
-                || state == WebScreenBlockEntity.ClientDisplayState.FAILED) {
-            renderPlaceholder(entity, matrices);
-            return;
-        }
-
         if (browser == null || browser.getRenderer() == null) {
-            renderPlaceholder(entity, matrices);
+            renderPlaceholder(entity, matrices, vertexConsumers);
             return;
         }
 
@@ -90,12 +76,12 @@ public class WebScreenBlockEntityRenderer implements BlockEntityRenderer<WebScre
             liveTextureId = browser.getRenderer().getTextureID();
         } catch (Throwable t) {
             logRenderError("read browser texture", t);
-            renderPlaceholder(entity, matrices);
+            renderPlaceholder(entity, matrices, vertexConsumers);
             return;
         }
 
         if (liveTextureId <= 0) {
-            renderPlaceholder(entity, matrices);
+            renderPlaceholder(entity, matrices, vertexConsumers);
             return;
         }
 
@@ -110,9 +96,9 @@ public class WebScreenBlockEntityRenderer implements BlockEntityRenderer<WebScre
         int cellX = Math.max(0, Math.min(clusterW - 1, entity.getCellX()));
         int cellY = Math.max(0, Math.min(clusterH - 1, entity.getCellY()));
 
-        float browserAspect = origin.getBrowserPixelWidth() / (float) Math.max(1, origin.getBrowserPixelHeight());
+        float browserAspect = screening ? 16f/9f : origin.getBrowserPixelWidth() / (float) Math.max(1, origin.getBrowserPixelHeight());
         float[] uv = WebScreenProjection.coverCroppedCellUv(clusterW, clusterH, cellX, cellY,
-                browserAspect, origin.getClientVideoCrop());
+                browserAspect, screening ? com.example.audio.StageAudioResolver.VideoCrop.fullFrame() : origin.getClientVideoCrop());
         float u0 = uv[0];
         float u1 = uv[1];
         float v0 = uv[2];
@@ -186,7 +172,7 @@ public class WebScreenBlockEntityRenderer implements BlockEntityRenderer<WebScre
         }
     }
 
-    private void renderPlaceholder(WebScreenBlockEntity entity, MatrixStack matrices) {
+    private void renderPlaceholder(WebScreenBlockEntity entity, MatrixStack matrices, VertexConsumerProvider buffers) {
         Direction facing = entity.getCachedState().contains(WebScreenBlock.FACING)
                 ? entity.getCachedState().get(WebScreenBlock.FACING)
                 : Direction.NORTH;
@@ -200,24 +186,18 @@ public class WebScreenBlockEntityRenderer implements BlockEntityRenderer<WebScre
             float halfH = 0.5f;
             float z = FACE_Z;
 
-            RenderSystem.disableBlend();
-            RenderSystem.enableDepthTest();
-            RenderSystem.depthMask(true);
-            RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
-
             var matrix = matrices.peek().getPositionMatrix();
-            BufferBuilder buffer = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS,
-                    VertexFormats.POSITION_COLOR);
-            buffer.vertex(matrix, halfW, -halfH, z).color(16, 20, 30, 255);
-            buffer.vertex(matrix, -halfW, -halfH, z).color(16, 20, 30, 255);
-            buffer.vertex(matrix, -halfW, halfH, z).color(16, 20, 30, 255);
-            buffer.vertex(matrix, halfW, halfH, z).color(16, 20, 30, 255);
-            BufferRenderer.drawWithGlobalProgram(buffer.end());
-        } catch (Throwable t) {
-            logRenderError("render WebScreen placeholder", t);
+            var buffer = buffers.getBuffer(net.minecraft.client.render.RenderLayer.getEntitySolid(
+                    net.minecraft.util.Identifier.ofVanilla("textures/block/white_concrete.png")));
+            buffer.vertex(matrix, halfW, -halfH, z).color(16, 20, 30, 255).texture(0, 0)
+                    .overlay(net.minecraft.client.render.OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(matrices.peek(), 0, 0, -1);
+            buffer.vertex(matrix, -halfW, -halfH, z).color(16, 20, 30, 255).texture(0, 0)
+                    .overlay(net.minecraft.client.render.OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(matrices.peek(), 0, 0, -1);
+            buffer.vertex(matrix, -halfW, halfH, z).color(16, 20, 30, 255).texture(0, 0)
+                    .overlay(net.minecraft.client.render.OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(matrices.peek(), 0, 0, -1);
+            buffer.vertex(matrix, halfW, halfH, z).color(16, 20, 30, 255).texture(0, 0)
+                    .overlay(net.minecraft.client.render.OverlayTexture.DEFAULT_UV).light(0xF000F0).normal(matrices.peek(), 0, 0, -1);
         } finally {
-            RenderSystem.depthMask(true);
-            RenderSystem.disableBlend();
             if (pushed) {
                 matrices.pop();
             }

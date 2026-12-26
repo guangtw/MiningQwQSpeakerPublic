@@ -20,16 +20,32 @@ public class RemoteConsolePickerScreen extends Screen {
     private static final int GUI_WIDTH = 430;
     private static final int GUI_HEIGHT = 288;
     private static final int ROW_HEIGHT = 22;
-    private static final int VISIBLE_ROWS = 8;
+    private int visibleRows;
+    private long lastClick;
+    private static java.lang.ref.WeakReference<Object> session=new java.lang.ref.WeakReference<>(null);
+    private static net.minecraft.util.math.BlockPos pinned,last;
 
-    private static final int COLOR_BACKDROP = 0xFF101014;
-    private static final int COLOR_BG = 0xFF141418;
-    private static final int COLOR_PANEL = 0xFF2B2B33;
-    private static final int COLOR_SECTION = 0xFF23232A;
-    private static final int COLOR_BORDER = 0xFF585866;
+    private static void ensureSession() {
+        var world=net.minecraft.client.MinecraftClient.getInstance().world;
+        if (world!=session.get()) {last=pinned=null;session=new java.lang.ref.WeakReference<>(world);}
+    }
+    public static void pin(net.minecraft.util.math.BlockPos pos) { ensureSession();pinned=pos; }
+    public static void open(List<RemoteConsoleListPacket.ConsoleEntry> entries) {
+        ensureSession();
+        if(entries.size()==1) {
+            last=entries.getFirst().pos();
+            OpenRemoteConsolePacket.send(last);
+        } else net.minecraft.client.MinecraftClient.getInstance().setScreen(new RemoteConsolePickerScreen(entries));
+    }
+
+    private static final int COLOR_BACKDROP = 0xFF08111C;
+    private static final int COLOR_BG = 0xFF0D1B2B;
+    private static final int COLOR_PANEL = 0xFF142637;
+    private static final int COLOR_SECTION = 0xFF102131;
+    private static final int COLOR_BORDER = 0xFF304858;
     private static final int COLOR_TEXT = 0xFFE8E8EE;
     private static final int COLOR_TEXT_DIM = 0xFFACACBA;
-    private static final int COLOR_ACCENT = 0xFF4ADE80;
+    private static final int COLOR_ACCENT = 0xFF79F5CF;
     private static final int COLOR_WARN = 0xFFFBBF24;
 
     private final List<RemoteConsoleListPacket.ConsoleEntry> consoles;
@@ -51,12 +67,15 @@ public class RemoteConsolePickerScreen extends Screen {
     public RemoteConsolePickerScreen(List<RemoteConsoleListPacket.ConsoleEntry> consoles) {
         super(Text.literal("遥控器 - 选择控制台"));
         this.consoles = consoles != null ? new ArrayList<>(consoles) : new ArrayList<>();
+        this.consoles.sort(java.util.Comparator.comparing(c->!c.pos().equals(pinned)));
+        if (!this.consoles.isEmpty()) selectedIndex=0;
+        for(int i=0;i<this.consoles.size();i++) if(this.consoles.get(i).pos().equals(last)) selectedIndex=i;
     }
 
     @Override
     protected void init() {
-        panelW = Math.max(320, Math.min(GUI_WIDTH, width - 8));
-        panelH = Math.max(236, Math.min(GUI_HEIGHT, height - 8));
+        panelW = Math.max(230, Math.min(GUI_WIDTH, width - 8));
+        panelH = Math.max(125, Math.min(GUI_HEIGHT, height - 8));
         panelX = (width - panelW) / 2;
         panelY = Math.max(4, (height - panelH) / 2);
 
@@ -68,15 +87,17 @@ public class RemoteConsolePickerScreen extends Screen {
         listX = contentX + 6;
         listY = contentY + 6;
         listW = contentW - 12;
-        listH = ROW_HEIGHT * VISIBLE_ROWS;
+        visibleRows=Math.max(1,(panelH-85)/ROW_HEIGHT);
+        listH = ROW_HEIGHT * visibleRows;
+        reveal();
 
         chooseButton = addDrawableChild(ButtonWidget.builder(Text.literal("连接控制台"), b -> openSelectedConsole())
-                .position(contentX + 6, panelY + panelH - 28)
-                .size(contentW - 94, 20)
+                .position(contentX + 6, panelY + panelH - 34)
+                .size(contentW - 99, 20)
                 .build());
 
         addDrawableChild(ButtonWidget.builder(Text.literal("关闭"), b -> close())
-                .position(panelX + panelW - 94, panelY + panelH - 28)
+                .position(panelX + panelW - 96, panelY + panelH - 34)
                 .size(80, 20)
                 .build());
 
@@ -111,7 +132,7 @@ public class RemoteConsolePickerScreen extends Screen {
             return;
         }
 
-        int rows = Math.min(VISIBLE_ROWS, consoles.size() - scrollOffset);
+        int rows = Math.min(visibleRows, consoles.size() - scrollOffset);
         for (int i = 0; i < rows; i++) {
             int idx = scrollOffset + i;
             RemoteConsoleListPacket.ConsoleEntry entry = consoles.get(idx);
@@ -126,15 +147,15 @@ public class RemoteConsolePickerScreen extends Screen {
                         0, selected ? 0xFF2F5E50 : 0xFF2A473D);
             }
 
-            context.drawText(textRenderer, Text.literal(entry.name()), listX + 8, rowY + 6, COLOR_TEXT, false);
-            context.drawText(textRenderer, Text.literal(entry.pos().toShortString()), listX + listW - 94, rowY + 6,
+            context.drawText(textRenderer, Text.literal(textRenderer.trimToWidth((entry.pos().equals(pinned) ? "★ " : "")+entry.name(),listW-111)), listX + 8, rowY + 6, COLOR_TEXT, false);
+            context.drawText(textRenderer, Text.literal(textRenderer.trimToWidth(entry.pos().toShortString(),86)), listX + listW - 94, rowY + 6,
                     COLOR_TEXT_DIM, false);
         }
 
-        if (consoles.size() > VISIBLE_ROWS) {
+        if (consoles.size() > visibleRows) {
             int barH = listH - 4;
-            int thumbH = Math.max(10, barH * VISIBLE_ROWS / consoles.size());
-            int maxScroll = consoles.size() - VISIBLE_ROWS;
+            int thumbH = Math.max(10, barH * visibleRows / consoles.size());
+            int maxScroll = consoles.size() - visibleRows;
             int thumbY = listY + 2 + (barH - thumbH) * scrollOffset / maxScroll;
             int barX = listX + listW - 4;
             context.fill(barX, listY + 2, barX + 2, listY + 2 + barH, 0, 0x66585866);
@@ -142,10 +163,10 @@ public class RemoteConsolePickerScreen extends Screen {
         }
 
         if (selectedIndex >= 0 && selectedIndex < consoles.size()) {
-            context.drawText(textRenderer, Text.literal("状态: 已选择"), contentX + 8, panelY + panelH - 38, COLOR_ACCENT,
+            context.drawText(textRenderer, Text.literal("状态: 已选择"), contentX + 8, panelY + panelH - 48, COLOR_ACCENT,
                     false);
         } else {
-            context.drawText(textRenderer, Text.literal("状态: 未选择"), contentX + 8, panelY + panelH - 38, COLOR_TEXT_DIM,
+            context.drawText(textRenderer, Text.literal("状态: 未选择"), contentX + 8, panelY + panelH - 48, COLOR_TEXT_DIM,
                     false);
         }
     }
@@ -168,7 +189,10 @@ public class RemoteConsolePickerScreen extends Screen {
                 && !consoles.isEmpty()) {
             int row = (int) ((mouseY - listY) / ROW_HEIGHT);
             int index = scrollOffset + row;
-            if (row >= 0 && row < VISIBLE_ROWS && index >= 0 && index < consoles.size()) {
+            if (row >= 0 && row < visibleRows && index >= 0 && index < consoles.size()) {
+                long now=System.currentTimeMillis();
+                if(index==selectedIndex && now-lastClick<320) {openSelectedConsole();return true;}
+                lastClick=now;
                 selectedIndex = index;
                 refreshButtons();
                 return true;
@@ -180,7 +204,7 @@ public class RemoteConsolePickerScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
-        int maxScroll = Math.max(0, consoles.size() - VISIBLE_ROWS);
+        int maxScroll = Math.max(0, consoles.size() - visibleRows);
         if (maxScroll <= 0) {
             return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
         }
@@ -197,6 +221,22 @@ public class RemoteConsolePickerScreen extends Screen {
         return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
     }
 
+    private void reveal() {
+        if(selectedIndex>=0) scrollOffset=Math.clamp(scrollOffset,Math.max(0,selectedIndex-visibleRows+1),selectedIndex);
+        scrollOffset=Math.min(scrollOffset,Math.max(0,consoles.size()-visibleRows));
+    }
+
+    @Override public boolean keyPressed(int key,int scan,int modifiers) {
+        if(!consoles.isEmpty()) {
+            if(key==257 || key==335) {openSelectedConsole();return true;}
+            if(key==264 || key==265) {
+                selectedIndex=Math.clamp(selectedIndex+(key==264 ? 1 : -1),0,consoles.size()-1);
+                reveal();refreshButtons();return true;
+            }
+        }
+        return super.keyPressed(key,scan,modifiers);
+    }
+
     private void refreshButtons() {
         if (chooseButton != null) {
             chooseButton.active = selectedIndex >= 0 && selectedIndex < consoles.size();
@@ -208,7 +248,8 @@ public class RemoteConsolePickerScreen extends Screen {
             return;
         }
 
-        OpenRemoteConsolePacket.send(consoles.get(selectedIndex).pos());
+        last=consoles.get(selectedIndex).pos();
+        OpenRemoteConsolePacket.send(last);
         close();
     }
 

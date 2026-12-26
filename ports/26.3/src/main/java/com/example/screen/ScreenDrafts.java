@@ -1,9 +1,8 @@
 package com.example.screen;
 
-import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Component;
 
 /** Keep in-progress form edits when a GUI scale change rebuilds the screen's widgets. */
 final class ScreenDrafts {
@@ -12,17 +11,19 @@ final class ScreenDrafts {
     private ScreenDrafts() {}
 
     static void resize(Screen screen, Runnable rebuild) {
-        var drafts = new LinkedHashMap<Component, Draft>();
+        var drafts = new ArrayList<Draft>();
         for (var child : screen.children()) {
             if (child instanceof EditBox box) {
-                drafts.put(box.getMessage(), new Draft(box.getValue(), box.getCursorPosition(), box.isFocused()));
+                drafts.add(new Draft(box.getValue(), box.getCursorPosition(), box.isFocused()));
             }
         }
         rebuild.run();
+        // All five search fields have empty labels. Their construction order is stable across resize.
+        int index = 0;
         for (var child : screen.children()) {
             if (!(child instanceof EditBox box)) continue;
-            var draft = drafts.get(box.getMessage());
-            if (draft == null) continue;
+            if (index >= drafts.size()) break;
+            var draft = drafts.get(index++);
             if (!box.getValue().equals(draft.value())) box.setValue(draft.value());
             box.moveCursorTo(draft.cursor(), false);
             if (draft.focused() && box.active && box.visible) screen.setFocused(box);

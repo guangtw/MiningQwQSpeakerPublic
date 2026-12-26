@@ -1,5 +1,6 @@
 package com.example.client;
 
+import com.example.util.SafeUrlPolicy;
 import org.jetbrains.annotations.Nullable;
 
 import java.net.URI;
@@ -78,7 +79,8 @@ public final class LiveWebUrlSync {
             return "";
         }
         try {
-            URI uri = URI.create(trimmed);
+            URI uri = SafeUrlPolicy.external(raw);
+            if (uri == null) return "";
             String scheme = uri.getScheme();
             if (scheme == null) {
                 return "";

@@ -1,6 +1,7 @@
 package com.example.network;
 
 import com.example.MiningQwQMod;
+import com.example.data.CatalogFields;
 import com.example.audio.NeteaseMusicAPI;
 import com.example.block.MusicConsoleBlockEntity;
 import com.example.data.WorldMusicLibraryService;
@@ -71,33 +72,33 @@ public record SongListUpdatePacket(
 
         buf.writeInt(importedSongs.size());
         for (SongEntry song : importedSongs) {
-            buf.writeString(song.id);
-            buf.writeString(song.name);
-            buf.writeString(song.artist);
-            buf.writeString(song.album);
-            buf.writeString(song.playUrl);
+            buf.writeString(CatalogFields.id(song.id));
+            buf.writeString(CatalogFields.text(song.name, 256));
+            buf.writeString(CatalogFields.text(song.artist, 256));
+            buf.writeString(CatalogFields.text(song.album, 256));
+            buf.writeString(CatalogFields.url(song.playUrl, 4096));
             buf.writeLong(song.duration);
         }
 
         buf.writeInt(playQueue.size());
         for (String songId : playQueue) {
-            buf.writeString(songId);
+            buf.writeString(CatalogFields.id(songId));
         }
         buf.writeInt(currentQueueIndex);
 
         buf.writeInt(playlists.size());
         for (PlaylistEntry playlist : playlists) {
-            buf.writeString(playlist.playlistId);
-            buf.writeString(playlist.name);
-            buf.writeString(playlist.source);
+            buf.writeString(CatalogFields.id(playlist.playlistId));
+            buf.writeString(CatalogFields.text(playlist.name, 256));
+            buf.writeString(CatalogFields.text(playlist.source, 64));
             List<String> trackIds = playlist.trackSongIds() != null ? playlist.trackSongIds() : List.of();
             buf.writeInt(trackIds.size());
             for (String trackId : trackIds) {
-                buf.writeString(trackId != null ? trackId : "");
+                buf.writeString(CatalogFields.id(trackId));
             }
         }
-        buf.writeString(currentPlaylistId != null ? currentPlaylistId : "");
-        buf.writeString(currentPlaylistName != null ? currentPlaylistName : "");
+        buf.writeString(CatalogFields.id(currentPlaylistId));
+        buf.writeString(CatalogFields.text(currentPlaylistName, 256));
     }
 
     public static SongListUpdatePacket read(PacketByteBuf buf) {
@@ -129,6 +130,7 @@ public record SongListUpdatePacket(
             String name = buf.readString();
             String source = buf.readString();
             int trackCount = buf.readInt();
+            if (trackCount < 0 || trackCount > 4096) throw new IllegalArgumentException("Invalid playlist size");
             List<String> trackSongIds = new ArrayList<>(Math.max(0, trackCount));
             for (int t = 0; t < trackCount; t++) {
                 trackSongIds.add(buf.readString());

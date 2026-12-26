@@ -1,0 +1,40 @@
+--- a/main/com/example/network/AudioStatePacket.java
++++ b/main/com/example/network/AudioStatePacket.java
+@@ -126,5 +126,5 @@
+         for (ServerPlayer player : world.players()) {
+             if ("local".equalsIgnoreCase(packet.audioSource()) && (world.getServer().isDedicatedServer()
+-                    || !world.getServer().isSingleplayerOwner(player.getGameProfile()))) continue;
++                    || !world.getServer().isSingleplayerOwner(player.nameAndId()))) continue;
+             ServerPlayNetworking.send(player, packet);
+         }
+--- a/main/com/example/network/SpeakerPlayPacket.java
++++ b/main/com/example/network/SpeakerPlayPacket.java
+@@ -158,6 +158,6 @@
+             return;
+         }
+-        if ("local".equalsIgnoreCase(audioSource) && (player.serverLevel().getServer().isDedicatedServer()
+-                || !player.serverLevel().getServer().isSingleplayerOwner(player.getGameProfile()))) return;
++        if ("local".equalsIgnoreCase(audioSource) && (player.level().getServer().isDedicatedServer()
++                || !player.level().getServer().isSingleplayerOwner(player.nameAndId()))) return;
+         SpeakerPlayPacket packet = new SpeakerPlayPacket(
+                 consolePos, speakerPos, audioSource, sourceUrl, scheduledStartTime, timelineStartTime,
+--- a/main/com/example/network/SharedPlayUrlPacket.java
++++ b/main/com/example/network/SharedPlayUrlPacket.java
+@@ -68,5 +68,5 @@
+                 if (!packet.songId().matches("[0-9]{1,64}") || !SharedPlayUrlCache.isTrustedShareUrl(packet.playUrl())
+                         || !ConsoleAccessControl.allow(context.player(), "share", 250)) return;
+-                var consoles = ConcertAudioManager.getLoadedConsoles(context.player().serverLevel());
++                var consoles = ConcertAudioManager.getLoadedConsoles(context.player().level());
+                 if (consoles.stream().noneMatch(c -> !c.isRemoved() && c.getPlayQueue().contains(packet.songId()))) return;
+                 ConcertAudioManager.acceptSharedPlayUrl(
+--- a/main/com/example/block/MusicConsoleBlockEntity.java
++++ b/main/com/example/block/MusicConsoleBlockEntity.java
+@@ -1890,7 +1890,7 @@
+                 }
+                 });
+             } catch (java.util.concurrent.RejectedExecutionException busy) {
+-                serverPlayer.displayClientMessage(Component.literal("歌单任务繁忙，请稍后再试"), false);
++                serverPlayer.sendSystemMessage(Component.literal("歌单任务繁忙，请稍后再试"));
+             }
+         }
+     }

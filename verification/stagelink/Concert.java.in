@@ -1,0 +1,381 @@
+package qa.stagelink;
+
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.util.math.BlockPos;
+import com.example.block.MusicConsoleBlockEntity;
+import com.example.stagelink.*;
+import com.example.network.LampEditPacket;
+import com.example.block.LightCue;
+import com.example.block.LightCue.Edit;
+import com.example.block.StageLampEntity;
+import com.example.block.StageLampBlock;
+import com.example.data.WorldSong;
+import com.example.network.ConsoleQueueCommandPacket;
+
+import java.nio.file.*;
+import java.util.*;
+
+public final class Concert implements ClientModInitializer {
+    final Path dir = Path.of(System.getProperty("probe.dir"));
+    final boolean owner = System.getProperty("probe.role").equals("a");
+    final BlockPos desk = new BlockPos(2,64,0);
+    int age;
+    int both;
+    String last = "";
+    volatile List<WorldSong> songs;
+    boolean started;
+    boolean allowed;
+    boolean exit;
+
+    void record(String name) {
+        try { Files.writeString(dir.resolve(name),"ok"); }
+        catch (Exception e) { throw new IllegalStateException(e); }
+        System.out.println("[SL-QA] " + name);
+    }
+
+    public void onInitializeClient() { ClientTickEvents.END_CLIENT_TICK.register(this::tick); }
+
+    final BlockPos left=new BlockPos(0,68,4), right=new BlockPos(4,68,4);
+    final Set<BlockPos> pair=Set.of(left,right);
+    int tick;
+    final Set<String> done=new HashSet<>();
+
+    void check(String name,boolean ok) {
+        if (ok && done.add(name)) record(name);
+    }
+
+    void edit(Edit action,int value) {
+        new LampEditPacket(desk,LampEditPacket.scene(action)?Set.of():pair,action,value).send();
+    }
+
+    static java.lang.reflect.Field field(Object obj,String name) throws Exception {
+        var f=obj.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f;
+    }
+
+    void screen(MinecraftClient c,boolean deck) {
+        try {
+            var screen=c.currentScreen;
+            var page=field(screen,"page");
+            page.set(screen,Enum.valueOf((Class)page.getType(),"STAGE"));
+            field(screen,"lighting").setBoolean(screen,true);
+            var lights=field(screen,"lights").get(screen);
+            field(lights,"pro").setBoolean(lights,true);
+            field(lights,"scenes").setBoolean(lights,deck);
+            field(lights,"page").setInt(lights,3);
+            ((Set)field(lights,"picks").get(lights)).addAll(pair);
+        } catch(Exception e) { throw new RuntimeException(e); }
+    }
+
+    void shot(MinecraftClient c,String name) {
+        net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory,name+".png",c.getFramebuffer(),message->{});
+    }
+
+    void lighting(MinecraftClient c) {
+        if(!owner) {
+            if(!(c.world.getBlockEntity(left) instanceof StageLampEntity a) ||
+               !(c.world.getBlockEntity(right) instanceof StageLampEntity b)) return;
+            boolean l=c.world.getBlockState(left).get(StageLampBlock.LIT);
+            boolean r=c.world.getBlockState(right).get(StageLampBlock.LIT);
+            check("dark",a.cue().dark() && b.cue().dark() && !l && !r && a.cue().restoreLit() && !b.cue().restoreLit());
+            check("restored",done.contains("dark") && !a.cue().dark() && l && !r);
+            check("white",a.white() && b.white());
+            check("release",done.contains("white") && !b.white() && !r);
+            check("altered",l && r && a.cue().rgb()==0xff0044 && a.cue().aim()==0);
+            check("fade",done.contains("altered") && a.fading() && b.fading() && a.previous().rgb()==0xff0044);
+            check("remote",done.contains("fade") && !a.fading() && l && !r && a.cue().band()==2 &&
+                    a.cue().bpm()==122 && a.cue().palette()==1 && LightCue.tracking(a.cue().aim()));
+            float mid=com.example.audio.StageEnvelope.read(desk.asLong(),2);
+            float low=com.example.audio.StageEnvelope.read(desk.asLong(),1);
+            check("liveBand",mid>.3f && mid>low);
+            if(done.contains("remote") && mid>.3f && done.add("view")) {shot(c,"view");record("view");}
+            return;
+        }
+        var s=c.getServer();
+        if(both==30) s.execute(()->{
+            var world=s.getOverworld();
+            world.getPlayers().stream().filter(p->p.getName().getString().equals("StageQAa")).findFirst().orElseThrow()
+                    .openHandledScreen((MusicConsoleBlockEntity)world.getBlockEntity(desk));
+        });
+        if(!(c.currentScreen instanceof com.example.screen.MusicConsoleScreen)) return;
+        if(!(c.player.currentScreenHandler instanceof com.example.screen.MusicConsoleScreenHandler h)) return;
+        switch(++tick) {
+            case 5 -> screen(c,false);
+            case 10 -> edit(Edit.BAND,2);
+            case 16 -> edit(Edit.TEMPO,122);
+            case 22 -> edit(Edit.AIM,LightCue.focus(0,0,0,true));
+            case 28 -> edit(Edit.PALETTE,1);
+            case 36 -> shot(c,"follow");
+            case 40 -> edit(Edit.DARK,1);
+            case 54 -> edit(Edit.DARK,0);
+            case 65 -> edit(Edit.WHITE,1);
+            case 75 -> edit(Edit.WHITE,0);
+            case 76 -> s.execute(()->((MusicConsoleBlockEntity)s.getOverworld().getBlockEntity(desk)).activateStageLyricsMode());
+            case 80 -> edit(Edit.STORE,1);
+            case 90 -> screen(c,true);
+            case 95 -> shot(c,"scenes");
+            case 100 -> edit(Edit.ON,1);
+            case 106 -> edit(Edit.COLOR,0xff0044);
+            case 112 -> edit(Edit.AIM,0);
+            case 118 -> s.execute(()->{
+                var console=(MusicConsoleBlockEntity)s.getOverworld().getBlockEntity(desk);
+                console.setMasterVolume(25);
+                console.pushStage("","");
+            });
+            case 130 -> edit(Edit.RECALL,1);
+            case 170 -> edit(Edit.DELETE,1);
+        }
+        var rig=h.rig();
+        if(rig==null) return;
+        check("stored",rig.looks()==2 && rig.lamps().size()==2);
+        check("recall",tick>140 && rig.lyrics() && rig.volume()==100 && rig.lamps().stream().filter(l->l.lit()).count()==1 &&
+                rig.lamps().stream().allMatch(l->LightCue.tracking(l.cue().aim()) && l.cue().bpm()==122));
+        check("deleted",tick>170 && rig.looks()==0);
+    }
+
+    final boolean swarm=Files.exists(dir.resolve("swarm"));
+    final boolean gallery=Files.exists(dir.resolve("gallery"));
+
+    void tick(MinecraftClient c) {
+        if (exit) return;
+        if (Files.exists(dir.resolve("stop"))) {
+            exit=true;
+            c.scheduleStop();
+            return;
+        }
+        if (c.player==null || c.getNetworkHandler()==null) return;
+        if (Boolean.getBoolean("probe.turn")) {
+            var net=StageClient.network();
+            if (net==null || !net.offersRelay()) return;
+            if (done.add("ask-turn")) {
+                if (net.mode()!=0 || net.hasRelay()) throw new AssertionError("unexpected network opt-in");
+                net.choose(3);
+                net.test();
+            }
+            if (net.checking()) {
+                if(!last.equals(net.result())) {
+                    last=net.result();
+                    System.out.println("[TURN] "+last);
+                }
+                return;
+            }
+            if (!net.hasRelay() || !net.success()) throw new AssertionError(net.result());
+            if (done.add("turn-ready")) {
+                System.out.println("[TURN] "+net.result());
+                record("turn"+System.getProperty("probe.role"));
+            }
+        }
+        String band=System.getProperty("probe.inband","");
+        if (!band.isEmpty()) {
+            var net=StageClient.network();
+            if (net==null || net.songBudget()==0 || net.voiceBudget()==0) return;
+            if (done.add("inband")) {
+                if (net.route()!=0 || net.songMax()!=8) throw new AssertionError("missing opt-in");
+                net.setRoute("only".equals(band)?2:1);
+                record("inband"+System.getProperty("probe.role"));
+            }
+            if ("fallback".equals(band) && !owner) try {
+                var client=com.example.stagelink.StageClient.class.getDeclaredField("current");
+                client.setAccessible(true);
+                Object obj=Boolean.getBoolean("probe.mics")?StageClient.microphone():client.get(null);
+                for (var peer:((Map<?,?>)field(obj,"links").get(obj)).values()) {
+                    if (!field(peer,"game").getBoolean(peer)) field(peer,"error").set(peer,"test loss");
+                }
+            } catch (Exception error) {throw new RuntimeException(error);}
+        }
+        String storage=System.getProperty("probe.storage","");
+        if (owner && "wizard".equals(storage) && !done.contains("wizard")) {
+            try { configureStorage(c); } catch (Exception e) { throw new RuntimeException(e); }
+            return;
+        }
+        if (!storage.isEmpty()) {
+            var cloud=StageClient.storage();
+            if (cloud==null || !cloud.enabled()) return;
+            if (done.add("cloud-config")) {
+                if (cloud.mode()!=0 || owner!=cloud.canUpload()) throw new AssertionError("unexpected permissions");
+                if (owner!=StageClient.network().operator()) throw new AssertionError("Incorrect operator access");
+                StageClient.network().testStorage();
+                if (!owner && StageClient.network().testingStorage()) throw new AssertionError("Guest started probe");
+                if (owner) cloud.choose(2);
+            }
+            if (owner && !done.contains("probeStorage")) {
+                if (StageClient.network().testingStorage()) return;
+                String result=StageClient.network().storageResult();
+                if (!result.startsWith("通过")) throw new AssertionError(result);
+                check("probeStorage",true);
+            }
+            if (!owner && cloud.downloaded()==2) check("cloudOnly",true);
+            if ("revoke".equals(storage) && !owner && Files.exists(dir.resolve("in-flight"))) {
+                if (done.add("cloud-cancel")) {
+                    StageClient.consent(false);
+                    record("cancelled");
+                }
+                if (Files.exists(dir.resolve("restart")) && done.add("cloud-restart")) {
+                    cloud.choose(1);
+                    StageClient.consent(true);
+                }
+            }
+        }
+        boolean late=swarm && role.equals("c");
+        if (swarm && owner && Files.exists(dir.resolve("stepDown")) && done.add("ownerOff")) {
+            StageClient.consent(false);
+            record("ownerOff");
+        }
+        boolean mics=Boolean.getBoolean("probe.mics");
+        if (++age==3 && mics) {
+            StageClient.consent(true);
+            record("joined"+role);
+        } else if (age==3 && Boolean.getBoolean("probe.film")) {
+            if (show) StageClient.consent(owner);
+            record(owner ? "host" : "guest");
+        } else if (age==3) {
+            StageClient.consent(owner || Boolean.getBoolean("probe.lights"));
+            record(owner ? "host" : Boolean.getBoolean("probe.lights") ? "guest" : late ? "declinedC" : "declined");
+            if (owner && !Boolean.getBoolean("probe.lights")) Thread.startVirtualThread(() -> {
+                for (String ext : new String[]{"mp3","ogg","aac","m4a","flac"}) {
+                    Path file = dir.resolve("sample."+ext);
+                    if (!Files.exists(file)) continue;
+                    try {
+                        var track = AssetStore.importFile(file);
+                        System.out.println("[SL-QA] format " + ext + " " + track.duration());
+                    } catch (Throwable failure) {
+                        System.out.println("[SL-QA] format " + ext + " failed " + failure);
+                    }
+                }
+            });
+        }
+        if(Boolean.getBoolean("probe.film") && !owner) {
+            try { film(c); } catch(Exception e) {throw new RuntimeException(e);}
+            return;
+        }
+        if(mics) {
+            try {voice(c);} catch(Exception error) {throw new RuntimeException(error);}
+            if(!owner) return;
+        }
+        if(!owner && Boolean.getBoolean("probe.lights")) { lighting(c); return; }
+        String state = StageClient.status();
+        if (!last.equals(state)) {
+            System.out.println("[SL-QA] status " + state);
+            last = state;
+        }
+        if (age % 2 == 0) try {
+            var field = com.example.audio.ClientConcertAudioManager.class.getDeclaredField("consoleSessions");
+            field.setAccessible(true);
+            var session = (com.example.audio.ConcertPlaybackSession)((Map<?,?>)field.get(null)).get(desk);
+            if (session != null && session.isRunning())
+                System.out.println("[SL-QA] progress " + System.currentTimeMillis() + " " + session.getProgressMs());
+        } catch (ReflectiveOperationException error) { throw new IllegalStateException(error); }
+        if (!owner) {
+            if (!allowed && Files.exists(dir.resolve(late?"acceptC":"accept"))) {
+                allowed = true;
+                if (!storage.isEmpty()) StageClient.storage().choose(1);
+                StageClient.consent(true);
+                record(late?"opted-inC":"opted-in");
+            }
+            if (!late && allowed && Files.exists(dir.resolve("revoke")) && StageClient.enabled()) {
+                StageClient.consent(false);
+                record("revoked");
+            }
+            return;
+        }
+        var s = c.getServer();
+        if (s == null) return;
+        if (age == 20) s.execute(() -> {
+            try {
+                s.setOnlineMode(false);
+                s.getNetworkIo().bind(java.net.InetAddress.getByName("127.0.0.1"),Integer.getInteger("probe.port"));
+                record("ready");
+            } catch (Exception failure) { throw new IllegalStateException(failure); }
+        });
+        if (c.getNetworkHandler().getPlayerList().size()<(mics || swarm ? 3 : 2)) return;
+        both++;
+        if (gallery && both==15) c.options.hudHidden=true;
+        if (both==15) s.execute(() -> {
+            for (String command : new String[]{"gamemode creative @a","tp @a 2 65 2","fill -6 63 -5 10 63 8 stone",
+                    "fill -6 64 -5 10 72 8 air","setblock 2 64 0 miningqwq:music_console",
+                    "setblock 2 64 4 miningqwq:surround_speaker"}) {
+                s.getCommandManager().executeWithPrefix(s.getCommandSource(),command);
+            }
+            if(Boolean.getBoolean("probe.lights")) for(String command:new String[]{
+                    "fill -1 69 4 5 69 4 miningqwq:scaffold","setblock 0 68 4 miningqwq:stage_lamp[lit=true]",
+                    "setblock 4 68 4 miningqwq:stage_lamp","tp StageQAb 2 64 -3 0 -12","time set 12950"}) {
+                s.getCommandManager().executeWithPrefix(s.getCommandSource(),command);
+            }
+            if(mics) for(String command:new String[]{"fill -4 69 -3 7 69 6 minecraft:light[level=15]","setblock 6 69 4 miningqwq:scaffold","setblock 6 68 4 miningqwq:stage_lamp[lit=true]",
+                    "setblock 1 64 0 miningqwq:mic_receiver[facing=south]",
+                    "setblock 3 64 0 miningqwq:mic_mixer[facing=south]","setblock 3 64 2 miningqwq:mic_stand[facing=east]",
+                    "item replace entity StageQAa weapon.offhand with miningqwq:stage_microphone",
+                    "tp StageQAa 2.5 64 3.65 180 20","tp StageQAb 5 64 2.5 90 0","tp StageQAc 5 64 4 90 0","time set noon"}) {
+                s.getCommandManager().executeWithPrefix(s.getCommandSource(),command);
+            }
+            if(gallery) for (String command:new String[]{
+                    "setblock 2 64 0 miningqwq:music_console[facing=south]",
+                    "fill -4 69 -3 7 69 6 air replace minecraft:light",
+                    "setblock 0 64 0 miningqwq:surround_speaker[facing=south]",
+                    "setblock 4 64 0 miningqwq:tweeter[facing=south]",
+                    "tp StageQAb 7 64 2.5 90 0","tp StageQAc 7 64 4 90 0",
+                    "tp StageQAa 2.5 64 3.99 180 15"}) {
+                s.getCommandManager().executeWithPrefix(s.getCommandSource(),command);
+            }
+            record("stage");
+        });
+        if(Boolean.getBoolean("probe.film")) {
+            if(both>=20) try { film(c); } catch(Exception e) {throw new RuntimeException(e);}
+            return;
+        }
+        if(mics && both==32) shot(c,"hardware");
+        if(gallery && both==34) s.execute(()->{
+            for(String line:new String[]{"setblock 0 64 0 air","setblock 4 64 0 air","tp StageQAb 5 64 2.5 90 0"})
+                s.getCommandManager().executeWithPrefix(s.getCommandSource(),line);
+        });
+        if(mics && both==35) s.execute(()->s.getCommandManager().executeWithPrefix(s.getCommandSource(),
+                "tp StageQAa 1.9 64 1.91 165 39"));
+        if(mics && both==47) shot(c,"receiver");
+        if(mics && both==50) s.execute(()->s.getCommandManager().executeWithPrefix(s.getCommandSource(),
+                "tp StageQAa 3.15 64 1.57 -165 48"));
+        if(mics && both==62) shot(c,"faders");
+        if(mics && both==65) s.execute(()->s.getCommandManager().executeWithPrefix(s.getCommandSource(),
+                "tp StageQAa 3.05 64 3.55 -155 17"));
+        if(mics && both==77) shot(c,"capsule");
+        if(mics && both==80) s.execute(()->{
+            s.getCommandManager().executeWithPrefix(s.getCommandSource(),"tp StageQAc 1.74 64 1.67 170 45");
+            record("panelReady");
+        });
+        if(mics || Boolean.getBoolean("probe.lights")) {
+            if(!mics) lighting(c);
+            if (!mics && both==65) StageClient.importFiles(desk, List.of(dir.resolve("tone.wav"),dir.resolve("next.wav")));
+        } else {
+        if (both==65) StageClient.importFiles(desk,List.of(dir.resolve("tone.wav"),dir.resolve("next.wav")));
+        }
+        if (both > 70 && both % 10 == 0 && songs == null) s.execute(() -> {
+            var entity = s.getOverworld().getBlockEntity(desk);
+            if (entity instanceof MusicConsoleBlockEntity console) {
+                var first = console.getSongInfo(System.getProperty("probe.first"));
+                var second = console.getSongInfo(System.getProperty("probe.second"));
+                if (first == null || second == null) return;
+                songs = List.of(WorldSong.fromSongInfo(first),WorldSong.fromSongInfo(second));
+            }
+        });
+        if (songs != null && !started) {
+            if (owner && "wizard".equals(storage) && !done.contains("wizard")) {
+            try { configureStorage(c); } catch (Exception e) { throw new RuntimeException(e); }
+            return;
+        }
+        if (!storage.isEmpty()) {
+                if (StageClient.storage().uploaded()!=2) return;
+                if (!"corrupt".equals(storage)) StageClient.consent(false);
+                record("uploaded");
+            }
+            started = true;
+            ConsoleQueueCommandPacket.send(ConsoleQueueCommandPacket.playContext(desk,songs,0));
+            record("playing");
+        }
+        if (started && Files.exists(dir.resolve("replay")) && !Files.exists(dir.resolve("replayed"))) {
+            ConsoleQueueCommandPacket.send(ConsoleQueueCommandPacket.playContext(desk,songs,1));
+            record("replayed");
+        }
+    }
+}

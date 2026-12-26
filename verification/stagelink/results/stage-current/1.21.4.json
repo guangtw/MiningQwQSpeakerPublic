@@ -1,0 +1,232 @@
+{
+  "version": "1.21.4",
+  "tests": 448,
+  "relayTimeline": {
+    "version": "1.21.4",
+    "jar": "MiningQwQ-1.0.1-public.1.jar",
+    "rinku": "rinku-fabric-3.0.4-1.21.1.jar",
+    "jarSha256": "a606715d4b9ff4f6407ef51cf31b1a590055f6a34a0ac3f2212e8886605d2b1e",
+    "source": "show",
+    "relay": true,
+    "turn": false,
+    "live": true,
+    "consent": true,
+    "projected": true,
+    "soundOnly": true,
+    "resumed": true,
+    "audioSeat": true,
+    "program": true,
+    "scoreMusic": true,
+    "audiencePlaying": true,
+    "seekMix": true,
+    "audienceSeek": true,
+    "videoSeek": true,
+    "audienceRewind": true,
+    "videoRewind": true,
+    "videoContinue": true,
+    "showDone": true,
+    "pageDone": true,
+    "restored": true,
+    "cleanWorld": true,
+    "browserExit": 0,
+    "exit": [
+      0,
+      0
+    ],
+    "colourSamples": {
+      "wall": [
+        17,
+        18,
+        16,
+        18,
+        18,
+        18
+      ],
+      "motion": [
+        18,
+        18,
+        18,
+        18,
+        18,
+        18
+      ],
+      "pause": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "resume": [
+        18,
+        18,
+        18,
+        18,
+        18,
+        18
+      ]
+    }
+  },
+  "microphone": {
+    "version": "1.21.4",
+    "jar": "MiningQwQ-1.0.1-public.1.jar",
+    "rinku": "rinku-fabric-3.0.4-1.21.1.jar",
+    "jarSha256": "f07691aaaf27315a1590b54256ef3c6a06c06e5b0a5bb9c9f30b0e13fe14c9ba",
+    "gallery": true,
+    "shortcuta": true,
+    "shortcutb": true,
+    "granta": true,
+    "grantb": true,
+    "speech": true,
+    "noLoop": true,
+    "spotB": true,
+    "meterLive": true,
+    "duet": true,
+    "spotA": true,
+    "muted": true,
+    "unmuted": true,
+    "singing": true,
+    "noDuck": true,
+    "restoredDuck": true,
+    "sendingLamp": true,
+    "revokeda": true,
+    "revokedb": true,
+    "musicOnly": true,
+    "exit": [
+      0,
+      0,
+      0
+    ]
+  },
+  "transmitterPixels": {
+    "live": 162,
+    "off": 0
+  },
+  "iris": {
+    "version": "1.21.4",
+    "jar": "MiningQwQ-1.0.1-public.1.jar",
+    "rinku": "rinku-fabric-3.0.4-1.21.1.jar",
+    "jarSha256": "e2076d4f755bcecc5cc90a6147e695a3e26bfe3abcedb02ca3b153385f3a5aeb",
+    "shader": "ComplementaryReimagined_r5.7.1.zip",
+    "graphics": [
+      "iris-fabric-1.8.8+mc1.21.4.jar",
+      "[钠] sodium-fabric-0.6.13+mc1.21.4.jar"
+    ],
+    "granta": true,
+    "grantb": true,
+    "speech": true,
+    "noLoop": true,
+    "spotB": true,
+    "meterLive": true,
+    "duet": true,
+    "spotA": true,
+    "muted": true,
+    "unmuted": true,
+    "revokeda": true,
+    "revokedb": true,
+    "musicOnly": true,
+    "exit": [
+      0,
+      0,
+      0
+    ]
+  },
+  "restart": {
+    "version": "1.21.4",
+    "jar": "MiningQwQ-1.0.1-public.1.jar",
+    "rinku": "rinku-fabric-3.0.4-1.21.1.jar",
+    "jarSha256": "e2076d4f755bcecc5cc90a6147e695a3e26bfe3abcedb02ca3b153385f3a5aeb",
+    "source": "file",
+    "relay": false,
+    "turn": false,
+    "live": true,
+    "consent": true,
+    "offerLost": true,
+    "recovery": true,
+    "projected": true,
+    "renewed": true,
+    "restoredIce": true,
+    "soundOnly": true,
+    "resumed": true,
+    "audioSeat": true,
+    "pageDone": true,
+    "restored": true,
+    "cleanWorld": true,
+    "browserExit": 0,
+    "exit": [
+      0,
+      0
+    ],
+    "colourSamples": {
+      "wall": [
+        18,
+        18,
+        18,
+        17,
+        17,
+        17
+      ],
+      "motion": [
+        17,
+        18,
+        18,
+        18,
+        18,
+        18
+      ],
+      "pause": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "resume": [
+        18,
+        16,
+        17,
+        17,
+        16,
+        16
+      ]
+    }
+  },
+  "sharedFromCache": {
+    "version": "1.21.4",
+    "jar": "MiningQwQ-1.0.1-public.1.jar",
+    "rinku": "rinku-fabric-3.0.4-1.21.1.jar",
+    "jarSha256": "e2076d4f755bcecc5cc90a6147e695a3e26bfe3abcedb02ca3b153385f3a5aeb",
+    "declinedClean": true,
+    "exact": true,
+    "prefetchBeforeAdvance": true,
+    "route": "本地直连",
+    "formatMs": [
+      "mp3 1056",
+      "ogg 1000",
+      "aac 1003",
+      "m4a 1003",
+      "flac 1000"
+    ],
+    "estimatedSkewMs": 5.0,
+    "sharedFromCache": true,
+    "thirdStarts": [
+      "10539"
+    ],
+    "ownerStarts": [
+      "150",
+      "150"
+    ],
+    "guestStarts": [
+      "5205",
+      "150"
+    ],
+    "noPart": true,
+    "exit": [
+      0,
+      0,
+      0
+    ]
+  }
+}

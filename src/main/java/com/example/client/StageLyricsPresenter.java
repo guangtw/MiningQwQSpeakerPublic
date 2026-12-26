@@ -14,7 +14,6 @@ import org.jetbrains.annotations.Nullable;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -41,6 +40,21 @@ public final class StageLyricsPresenter {
     private static volatile String sessionArtist = "";
 
     private StageLyricsPresenter() {
+    }
+
+    private static volatile long worldSession;
+    private static Runnable pending;
+
+    public static void clear() {
+        worldSession++;
+        pending = null;
+        sessionActive = false;
+        sessionConsole = null;
+        sessionSongId = sessionArtist = sessionTitle = "";
+        sessionPlaying = false;
+        sessionPositionMs = sessionDurationMs = 0;
+        IN_FLIGHT.set(false);
+        APPLIED_TOKEN.set(-1);
     }
 
     public static boolean isBusy() {
@@ -185,26 +199,10 @@ public final class StageLyricsPresenter {
             }
             return;
         }
+        final long session = worldSession;
         if (!IN_FLIGHT.compareAndSet(false, true)) {
-            // 忙时合并：用新 token 排队一次
-            final String sid = songId;
-            final String t = title;
-            final String a = artist;
-            final long p = positionMs;
-            final long d = durationMs;
-            final boolean pl = playing;
-            final long tk = token;
-            CompletableFuture.runAsync(() -> {
-                try {
-                    Thread.sleep(120);
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                }
-                MinecraftClient c = MinecraftClient.getInstance();
-                if (c != null) {
-                    c.execute(() -> applyRender(sid, t, a, p, d, pl, tk, status, packetLrc, packetTlyric));
-                }
-            });
+            pending = () -> applyRender(songId, title, artist, positionMs, durationMs, playing, token,
+                    status, packetLrc, packetTlyric);
             return;
         }
 
@@ -231,12 +229,15 @@ public final class StageLyricsPresenter {
                 })
                 .whenComplete((data, err) -> {
                     MinecraftClient client = MinecraftClient.getInstance();
+                    if (session != worldSession) return;
                     if (client == null) {
                         IN_FLIGHT.set(false);
                         return;
                     }
                     client.execute(() -> {
+                        if (session != worldSession) return;
                         try {
+                            if (client.world == null || !sessionActive || !sid.equals(sessionSongId)) return;
                             if (err != null) {
                                 MiningQwQMod.LOGGER.warn("[StageLyrics] fetch failed: {}", err.toString());
                                 if (status != null) {
@@ -269,6 +270,9 @@ public final class StageLyricsPresenter {
                             }
                         } finally {
                             IN_FLIGHT.set(false);
+                            Runnable latest = pending;
+                            pending = null;
+                            if (latest != null && sessionActive && client.world != null) latest.run();
                         }
                     });
                 });
@@ -287,14 +291,7 @@ public final class StageLyricsPresenter {
             byte[] htmlBytes = html.getBytes(StandardCharsets.UTF_8);
             Files.write(htmlFile, htmlBytes);
 
-            String dataUrl = "data:text/html;charset=utf-8;base64,"
-                    + Base64.getEncoder().encodeToString(htmlBytes);
-            String fileUrl = htmlFile.toAbsolutePath().toUri().toString() + "?t=" + System.currentTimeMillis();
-            String navigateUrl = dataUrl.length() < 380_000 ? dataUrl : fileUrl;
-            StageBrowserHub.navigate(navigateUrl);
-            MiningQwQMod.LOGGER.info("[StageLyrics] navigated via {} title={} playing={}",
-                    navigateUrl.startsWith("data:") ? "data" : "file",
-                    trim(lyric != null ? lyric.title : "", 24), playing);
+            StageBrowserHub.showLyrics(htmlBytes, htmlFile);
             // 返回短协议标记（供 UI 显示），不是 file://
             return StageLyricsUrls.MARKER_URL;
         } catch (Throwable t) {

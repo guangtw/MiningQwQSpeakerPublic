@@ -1,0 +1,69 @@
+    int setupAge, setupTicks;
+    long setupFrame;
+
+    // Drive the ordinary hit targets in a spare local world. Values belong to the temporary S3 fixture.
+    void configureStorage(MinecraftClient c) throws Exception {
+        var server=c.getServer();
+        var network=StageClient.network();
+        if (server==null || network==null || !network.operator()) return;
+        if (++setupAge==12) server.execute(()->{
+            var s=server;
+            for (String command:new String[]{"gamemode creative StageQAa","tp StageQAa 2 65 2",
+                    "fill -4 63 -4 8 63 8 stone","fill -4 64 -4 8 70 8 air","setblock 2 64 0 miningqwq:music_console"})
+                s.getCommandManager().executeWithPrefix(s.getCommandSource(),command);
+        });
+        if (setupAge==30) server.execute(()->{
+            var w=server.getOverworld();
+            w.getPlayers().getFirst().openHandledScreen((MusicConsoleBlockEntity)w.getBlockEntity(desk));
+        });
+        if (!(c.currentScreen instanceof com.example.screen.MusicConsoleScreen screen)) return;
+        var page=field(screen,"page");
+        page.set(screen,Enum.valueOf((Class)page.getType(),"SETTINGS"));
+        var settings=field(screen,"networkDesk").get(screen);
+        var service=field(settings,"services").get(settings);
+        var boxes=(net.minecraft.client.gui.widget.TextFieldWidget[])field(service,"fields").get(service);
+        var click=screen.getClass().getSuperclass().getDeclaredMethod("pointer",int.class,int.class);
+        click.setAccessible(true);
+        var painted=screen.getClass().getSuperclass().getDeclaredField("now");
+        painted.setAccessible(true);
+        long stamp=painted.getLong(screen);
+        if (stamp==0 || stamp==setupFrame) return;
+        setupFrame=stamp;
+        int x=field(screen,"x0").getInt(screen), right=field(screen,"x1").getInt(screen);
+        int top=field(screen,"y0").getInt(screen);
+        int step=Math.clamp((field(screen,"bottom").getInt(screen)-top)/7,18,31);
+        if (right-x<200) return;
+        int stepPage=field(service,"page").getInt(service);
+        if (setupTicks>=6 && !field(screen,"networkPage").getBoolean(screen)) setupTicks=5;
+        else if (setupTicks>=14 && !field(settings,"operatorPage").getBoolean(settings)) setupTicks=13;
+        else if (setupTicks>=20 && setupTicks<33 && stepPage!=1) setupTicks=19;
+        else if (setupTicks>=33 && setupTicks<41 && stepPage==1) setupTicks=32;
+        else if (setupTicks>=41 && setupTicks<48 && stepPage==2) setupTicks=40;
+        if (setupAge>360) throw new AssertionError("Wizard stopped on step "+setupTicks);
+        switch (++setupTicks) {
+            case 6 -> click.invoke(screen,right-120,top+7);
+            case 12 -> shot(c,"settings");
+            case 14 -> click.invoke(screen,right-187,top+7);
+            case 19 -> shot(c,"services");
+            case 20 -> click.invoke(screen,x+34,top+step*5+7);
+            case 26 -> {
+                var lines=Files.readAllLines(dir.resolve("test-input"));
+                boxes[0].setText(lines.get(0));
+                boxes[1].setText("stage-bucket");
+                boxes[3].setText("8");
+                boxes[6].setText("STAGECHECK");
+                boxes[7].setText(lines.get(1));
+            }
+            case 31 -> shot(c,"service-address");
+            case 33 -> click.invoke(screen,right-50,top+step*6+7);
+            case 39 -> shot(c,"service-secret");
+            case 41 -> click.invoke(screen,right-50,top+step*6+7);
+            case 46 -> shot(c,"service-confirm");
+            case 48 -> click.invoke(screen,right-50,top+step*6+7);
+        }
+        if (setupTicks>55 && StageClient.storage().enabled() && done.add("wizard")) {
+            shot(c,"service-on");
+            for (var box:boxes) if (!box.getText().isEmpty()) throw new AssertionError("Input retained");
+            record("wizard");
+        } else if (setupTicks>130) throw new AssertionError("Setup incomplete");
+    }

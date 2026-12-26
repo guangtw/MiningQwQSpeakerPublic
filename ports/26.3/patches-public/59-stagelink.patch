@@ -1,0 +1,151 @@
+--- a/main/com/example/stagelink/StageClient.java
++++ b/main/com/example/stagelink/StageClient.java
+@@ -10,5 +10,6 @@
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.network.chat.Component;
+-import org.lwjgl.util.tinyfd.TinyFileDialogs;
++import org.lwjgl.sdl.*;
++import org.lwjgl.system.MemoryUtil;
+ 
+ import java.io.*;
+@@ -69,5 +70,5 @@
+         status = text;
+         var player = Minecraft.getInstance().player;
+-        if (player != null) player.displayClientMessage(Component.literal("StageLink · " + text), true);
++        if (player != null) player.sendSystemMessage(Component.literal("StageLink · " + text));
+     }
+ 
+@@ -100,11 +101,11 @@
+         if (phase == 0) clock.resample();
+         if (phase < 50 && phase % 10 == 1) send(PING,clock.ping(System.currentTimeMillis()),"");
+-        if ((manual || prompt) && !asked && c.screen == null && c.getOverlay() == null &&
++        if ((manual || prompt) && !asked && c.gui.screen() == null && c.gui.overlay() == null &&
+                 (manual || !c.isLocalServer() || c.getConnection().getOnlinePlayers().size() > 1)) {
+             asked = true;
+-            c.setScreen(new ConfirmScreen(allow -> {
++            c.gui.setScreen(new ConfirmScreen(allow -> {
+                 if (current == this) {
+                     consent(allow);
+-                    c.setScreen(null);
++                    c.gui.setScreen(null);
+                 }
+             },Component.literal("加入本次 StageLink 共听？"),
+@@ -205,8 +206,21 @@
+     }
+ 
++    private static StageClient picking;
++    private static BlockPos pickerPos;
++    private static final SDL_DialogFileCallback PICKER = SDL_DialogFileCallback.create((ignored, paths, index) -> {
++        long pointer = paths == 0 ? 0 : MemoryUtil.memGetAddress(paths);
++        String file = pointer == 0 ? null : MemoryUtil.memUTF8(pointer);
++        Minecraft.getInstance().execute(() -> {
++            StageClient s = picking;
++            picking = null;
++            if (file != null && current == s && s != null) importFiles(pickerPos,List.of(Path.of(file)));
++        });
++    });
++
+     public static void choose(BlockPos pos) {
+-        String file = TinyFileDialogs.tinyfd_openFileDialog("StageLink · 选择本地音乐", "", null,
+-                "MP3 / WAV / FLAC / OGG / AAC / M4A",false);
+-        if (file != null) importFiles(pos,List.of(Path.of(file)));
++        if (picking != null) return;
++        picking = current;
++        pickerPos = pos;
++        SDLDialog.SDL_ShowOpenFileDialog(PICKER,0,Minecraft.getInstance().getWindow().handle(),null,(String)null,false);
+     }
+ 
+--- a/main/com/example/stagelink/StageDirectory.java
++++ b/main/com/example/stagelink/StageDirectory.java
+@@ -65,5 +65,5 @@
+                 Member listener = members.get(t.listener);
+                 if (listener == null || !listener.allowed.containsKey(t.uri) ||
+-                        t.holder != null && t.listener.serverLevel() != t.holder.serverLevel() ||
++                        t.holder != null && t.listener.level() != t.holder.level() ||
+                         System.nanoTime() - t.start > (t.holder == null ? 5L : 180L)*1_000_000_000L) {
+                     t.end();
+@@ -78,10 +78,10 @@
+         if (console == null || !ServerPlayNetworking.canSend(player,StageSignal.ID)) return;
+         Member m = members.computeIfAbsent(player, ignored -> new Member());
+-        if (m.world != player.serverLevel()) resetWorld(player,m);
++        if (m.world != player.level()) resetWorld(player,m);
+         if (m.stages.size() < 32 || m.stages.containsKey(console)) m.stages.put(console,speaker);
+     }
+ 
+     private static void resetWorld(ServerPlayer p, Member m) {
+-        m.world = p.serverLevel();
++        m.world = p.level();
+         m.stages.clear();
+         m.allowed.clear();
+@@ -89,8 +89,8 @@
+ 
+     private static void refresh(ServerPlayer p, Member m) {
+-        if (p.serverLevel() != m.world) resetWorld(p,m);
++        if (p.level() != m.world) resetWorld(p,m);
+         Map<String,Boolean> next = new HashMap<>();
+         m.stages.entrySet().removeIf(entry -> {
+-            if (!(LoadedWorldAccess.getBlockEntity(p.serverLevel(),entry.getKey()) instanceof MusicConsoleBlockEntity c)
++            if (!(LoadedWorldAccess.getBlockEntity(p.level(),entry.getKey()) instanceof MusicConsoleBlockEntity c)
+                     || !c.isPlaying()) return true;
+             if (!SpeakerPlayPacket.isWithinDeliveryRadius(p,entry.getValue())) {
+@@ -164,5 +164,5 @@
+             transfers.put(t.id,t);
+             members.forEach((other, member) -> {
+-                if (other != p && member.joined && other.serverLevel() == p.serverLevel() && active(other) < 4)
++                if (other != p && member.joined && other.level() == p.level() && active(other) < 4)
+                     send(other,QUERY,t.id,t.uri);
+             });
+@@ -170,5 +170,5 @@
+         }
+         Transfer t = transfers.get(msg.session());
+-        if (t == null || p.serverLevel() != t.listener.serverLevel()) return;
++        if (t == null || p.level() != t.listener.level()) return;
+         switch (msg.kind()) {
+             case HAVE -> {
+--- a/main/com/example/stagelink/StageCommands.java
++++ b/main/com/example/stagelink/StageCommands.java
+@@ -2,3 +2,3 @@
+ 
+-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
++import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+@@ -10,3 +10,3 @@
+         ClientCommandRegistrationCallback.EVENT.register((dispatcher,registry) ->
+-                dispatcher.register(ClientCommandManager.literal("stagelink")
++                dispatcher.register(ClientCommands.literal("stagelink")
+                         .executes(ctx -> {
+@@ -15,3 +15,3 @@
+                         })
+-                        .then(ClientCommandManager.literal("watch").executes(ctx -> {
++                        .then(ClientCommands.literal("watch").executes(ctx -> {
+                             var projection = StageClient.screening();
+@@ -20,3 +20,3 @@
+                         }))
+-                        .then(ClientCommandManager.literal("unwatch").executes(ctx -> {
++                        .then(ClientCommands.literal("unwatch").executes(ctx -> {
+                             var projection = StageClient.screening();
+@@ -25,3 +25,3 @@
+                         }))
+-                        .then(ClientCommandManager.literal("join").executes(ctx -> {
++                        .then(ClientCommands.literal("join").executes(ctx -> {
+                             StageClient.invite();
+@@ -19,3 +19,3 @@
+                         }))
+-                        .then(ClientCommandManager.literal("listen").executes(ctx -> {
++                        .then(ClientCommands.literal("listen").executes(ctx -> {
+                             var mic=StageClient.microphone();
+@@ -24,3 +24,3 @@
+                         }))
+-                        .then(ClientCommandManager.literal("mute").executes(ctx -> {
++                        .then(ClientCommands.literal("mute").executes(ctx -> {
+                             var mic=StageClient.microphone();
+@@ -29,3 +29,3 @@
+                         }))
+-                        .then(ClientCommandManager.literal("off").executes(ctx -> {
++                        .then(ClientCommands.literal("off").executes(ctx -> {
+                             var mic=StageClient.microphone();
+@@ -34,3 +34,3 @@
+                         }))
+-                        .then(ClientCommandManager.literal("leave").executes(ctx -> {
++                        .then(ClientCommands.literal("leave").executes(ctx -> {
+                             StageClient.consent(false);

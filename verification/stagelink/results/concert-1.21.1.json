@@ -1,0 +1,31 @@
+{
+  "version": "1.21.1",
+  "jar": "MiningQwQ-1.0.1-alpha.1-mc1.21.1-public.jar",
+  "rinku": "rinku-fabric-3.0.4-1.21.1.jar",
+  "jarSha256": "e9ecb6c6af8c470392ea0f13d6018ee886acb2e0b9e935217e9f4cbaaf507387",
+  "declinedClean": true,
+  "exact": true,
+  "prefetchBeforeAdvance": true,
+  "route": "\u672c\u5730\u76f4\u8fde",
+  "formatMs": [
+    "mp3 1056",
+    "ogg 1000",
+    "aac 1003",
+    "m4a 1003",
+    "flac 1000"
+  ],
+  "estimatedSkewMs": 4.5,
+  "ownerStarts": [
+    "150",
+    "150"
+  ],
+  "guestStarts": [
+    "5207",
+    "150"
+  ],
+  "noPart": true,
+  "exit": [
+    0,
+    0
+  ]
+}

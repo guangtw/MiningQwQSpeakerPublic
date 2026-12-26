@@ -4,6 +4,6 @@
   "compatibilityLevel": "JAVA_25",
   "package": "com.example.mixin",
   "mixins": ["UtilTimeSafetyMixin", "MinecraftServerSaveMixin"],
-  "client": ["FieldBlockUpdateMixin", "RinkuCopySourceMixin"],
+  "client": ["FieldBlockUpdateMixin", "StageBeamMixin", "SoundContextFailureMixin", "RinkuCopySourceMixin"],
   "injectors": {"defaultRequire": 1}
 }

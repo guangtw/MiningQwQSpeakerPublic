@@ -109,7 +109,7 @@ public final class WorldMusicLibraryState extends PersistentState {
     }
 
     public boolean upsertCatalogSong(WorldSong song) {
-        if (song == null || !song.isValid()) {
+        if (song == null || !song.isValid() || (songs.size() >= CatalogFields.SONGS && !songs.containsKey(song.id()))) {
             return false;
         }
         WorldSong merged = mergeSong(songs.get(song.id()), song);
@@ -122,7 +122,7 @@ public final class WorldMusicLibraryState extends PersistentState {
     }
 
     public boolean addToLibrary(String songId) {
-        String id = clean(songId);
+        String id = CatalogFields.id(songId);
         if (!songs.containsKey(id) || !librarySongIds.add(id)) {
             return false;
         }
@@ -131,7 +131,7 @@ public final class WorldMusicLibraryState extends PersistentState {
     }
 
     public boolean setFavorite(String songId, boolean favorite) {
-        String id = clean(songId);
+        String id = CatalogFields.id(songId);
         if (!songs.containsKey(id)) {
             return false;
         }
@@ -147,7 +147,7 @@ public final class WorldMusicLibraryState extends PersistentState {
     }
 
     public boolean putPlaylist(WorldPlaylist playlist) {
-        if (playlist == null || !playlist.isValid()) {
+        if (playlist == null || !playlist.isValid() || (playlists.size() >= CatalogFields.PLAYLISTS && !playlists.containsKey(playlist.playlistId()))) {
             return false;
         }
         if (playlist.equals(playlists.get(playlist.playlistId()))) {
@@ -158,8 +158,16 @@ public final class WorldMusicLibraryState extends PersistentState {
         return true;
     }
 
+    /** Remove membership only. Songs can still be referenced by other lists, favourites and queues. */
+    public boolean removeFromPlaylist(String playlistId, java.util.Set<String> ids) {
+        var list=getPlaylist(playlistId);
+        if (list==null || ids.isEmpty()) return false;
+        var keep=list.trackSongIds().stream().filter(id->!ids.contains(id)).toList();
+        return putPlaylist(new WorldPlaylist(list.playlistId(),list.name(),list.source(),keep,list.coverUrl()));
+    }
+
     public boolean renameSong(String songId, String newName) {
-        String id = clean(songId);
+        String id = CatalogFields.id(songId);
         String name = clean(newName);
         WorldSong current = songs.get(id);
         if (current == null || name.isBlank() || name.equals(current.name())) {
@@ -172,7 +180,7 @@ public final class WorldMusicLibraryState extends PersistentState {
     }
 
     public boolean removeSong(String songId) {
-        String id = clean(songId);
+        String id = CatalogFields.id(songId);
         if (id.isBlank() || songs.remove(id) == null) {
             return false;
         }
@@ -340,7 +348,7 @@ public final class WorldMusicLibraryState extends PersistentState {
         for (int i = 0; i < list.size(); i++) {
             String value = clean(list.getString(i));
             if (!value.isBlank()) {
-                values.add(value);
+                values.add("MigratedConsoles".equals(key) ? value : CatalogFields.id(value));
             }
         }
         return values;

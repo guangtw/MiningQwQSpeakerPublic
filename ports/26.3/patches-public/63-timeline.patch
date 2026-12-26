@@ -1,0 +1,25 @@
+--- a/main/com/example/stagelink/ShowDirectory.java
++++ b/main/com/example/stagelink/ShowDirectory.java
+@@ -182,5 +182,5 @@
+         var position=menu.getConsolePos();
+         if (position.asLong()!=message.session().getLeastSignificantBits() ||
+-                !(LoadedWorldAccess.getBlockEntity(p.serverLevel(),position) instanceof MusicConsoleBlockEntity desk)
++                !(LoadedWorldAccess.getBlockEntity(p.level(),position) instanceof MusicConsoleBlockEntity desk)
+                 || !ConsoleAccessControl.canControlConsole(p,desk)) return;
+         if (message.body().equals("read")) {
+@@ -244,5 +244,5 @@
+             timeline.replace(next);
+             desk.setChanged();
+-            for (var other:p.serverLevel().players())
++            for (var other:p.level().players())
+                 if (other!=p && open(other,desk) && ConsoleAccessControl.canControlConsole(other,desk)) state(other,desk);
+         } catch (IllegalArgumentException | IndexOutOfBoundsException invalid) {
+--- a/main/com/example/block/MusicConsoleBlockEntity.java
++++ b/main/com/example/block/MusicConsoleBlockEntity.java
+@@ -3149,5 +3149,5 @@
+         // 仅在服务端读档时执行冷启动复位；客户端网络同步不能清掉播放态。
+         boolean shouldSanitizeStartupState = (level == null || !level.isClientSide());
+-        if (shouldSanitizeStartupState) timeline.load(key -> nbt.getString(key));
++        if (shouldSanitizeStartupState) timeline.load(key -> nbt.getStringOr(key,""));
+         if (shouldSanitizeStartupState && isPlaying) {
+             isPlaying = false;

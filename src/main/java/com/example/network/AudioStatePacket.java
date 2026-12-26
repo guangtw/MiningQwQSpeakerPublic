@@ -124,6 +124,8 @@ public record AudioStatePacket(
 
     private static void broadcast(ServerWorld world, AudioStatePacket packet) {
         for (ServerPlayerEntity player : world.getPlayers()) {
+            if ("local".equalsIgnoreCase(packet.audioSource()) && (world.getServer().isDedicated()
+                    || !world.getServer().isHost(player.getGameProfile()))) continue;
             ServerPlayNetworking.send(player, packet);
         }
     }

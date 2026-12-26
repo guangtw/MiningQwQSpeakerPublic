@@ -54,7 +54,7 @@ def prepare(edition, destination):
             overlay = port / "src" / group / "java"
             for source in (output / group).rglob("*.java"):
                 relative = source.relative_to(output / group)
-                if ((overlay / relative).is_file() or
+                if (source.stem == "IntegratedServerSaveFlushMixin" or (overlay / relative).is_file() or
                         (relative.as_posix().startswith("com/example/client/render/") and
                          source.stem in REPLACED_RENDERERS)):
                     source.unlink()

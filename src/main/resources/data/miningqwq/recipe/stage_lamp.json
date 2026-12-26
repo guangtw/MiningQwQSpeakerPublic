@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "III",
+    "IGI",
+    " R "
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "G": "minecraft:glowstone",
+    "R": "minecraft:redstone"
+  },
+  "result": {
+    "id": "miningqwq:stage_lamp",
+    "count": 1
+  }
+}

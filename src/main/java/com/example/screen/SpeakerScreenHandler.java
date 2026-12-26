@@ -115,45 +115,16 @@ public class SpeakerScreenHandler extends ScreenHandler {
     }
 
     // 检查是否自动连接到任意控制台（范围内）
-    public boolean isAutoConnected() {
-        SpeakerBlockEntity currentSpeaker = getSpeaker();
-        if (currentSpeaker == null || currentSpeaker.getWorld() == null) {
-            return false;
-        }
+    public boolean isAutoConnected() { return owner()!=null; }
 
-        if (!currentSpeaker.getWorld().isClient()) {
-            return ConcertAudioManager.getConsolesAround(currentSpeaker.getWorld(), currentSpeaker.getPos(), 64) > 0;
-        }
-
-        if (currentSpeaker.getConsolePos() != null) {
-            return true;
-        }
-
-        // 客户端回退：扫描附近已加载区块中的控制台方块实体
-        int chunkRange = 4;
-        int centerChunkX = currentSpeaker.getPos().getX() >> 4;
-        int centerChunkZ = currentSpeaker.getPos().getZ() >> 4;
-        long rangeSq = 64L * 64L;
-
-        var world = currentSpeaker.getWorld();
-        for (int chunkX = centerChunkX - chunkRange; chunkX <= centerChunkX + chunkRange; chunkX++) {
-            for (int chunkZ = centerChunkZ - chunkRange; chunkZ <= centerChunkZ + chunkRange; chunkZ++) {
-                if (!world.isChunkLoaded(chunkX, chunkZ)) {
-                    continue;
-                }
-                var chunk = LoadedWorldAccess.getChunk(world, chunkX, chunkZ);
-                if (chunk == null) {
-                    continue;
-                }
-                for (var be : chunk.getBlockEntities().values()) {
-                    if (be instanceof MusicConsoleBlockEntity
-                            && currentSpeaker.getPos().getSquaredDistance(be.getPos()) <= rangeSq) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
+    public BlockPos owner() {
+        var device=getSpeaker();
+        if (device==null || device.getWorld()==null) return null;
+        if (device.getWorld().isClient()) return device.getConsolePos();
+        return com.example.audio.SpeakerConsoleBinder.pickNearestSpeaker(device.getPos(),
+                ConcertAudioManager.getLoadedConsoles(device.getWorld()).stream()
+                        .filter(c->!c.isRemoved()).map(c->new com.example.audio.SpeakerConsoleBinder.Candidate(
+                                c.getPos(),c.binderPlacementOrder())).toList());
     }
 
     // 恢复默认配置

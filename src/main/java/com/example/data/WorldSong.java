@@ -13,13 +13,13 @@ public record WorldSong(
         String albumPic) {
 
     public WorldSong {
-        id = clean(id);
-        name = clean(name);
-        artist = clean(artist);
-        album = clean(album);
-        playUrl = clean(playUrl);
+        id = CatalogFields.id(id);
+        name = CatalogFields.text(name, 256);
+        artist = CatalogFields.text(artist, 256);
+        album = CatalogFields.text(album, 256);
+        playUrl = CatalogFields.url(playUrl, 4096);
         duration = Math.max(0L, duration);
-        albumPic = clean(albumPic);
+        albumPic = CatalogFields.url(albumPic, 2048);
     }
 
     public boolean isValid() {
@@ -44,9 +44,5 @@ public record WorldSong(
         song.duration = duration;
         song.albumPic = albumPic;
         return song;
-    }
-
-    private static String clean(String value) {
-        return value == null ? "" : value.trim();
     }
 }

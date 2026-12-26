@@ -257,6 +257,7 @@ public class ConcertAudioManager {
         if (world == null || sourceUrl == null || sourceUrl.isBlank()) {
             return;
         }
+        if (com.example.stagelink.Asset.valid(sourceUrl)) return;
         String songId = NeteaseMusicAPI.extractSongIdFromUrl(sourceUrl);
         if ((songId == null || songId.isBlank()) && sourceUrl.matches("^\\d{6,}$")) {
             songId = sourceUrl.trim();

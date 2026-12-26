@@ -16,6 +16,15 @@ import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup;
 import java.util.List;
 
 public class ModItems {
+        private static Item.Settings hardware(String name) {
+                return new Item.Settings().registryKey(keyOf(name)).maxCount(1);
+        }
+
+        public static final Item MICROPHONE = new Item(hardware("stage_microphone"));
+        public static final Item MIC_STAND = new BlockItem(ModBlocks.MIC_STAND,hardware("mic_stand"));
+        public static final Item MIC_RECEIVER = new BlockItem(ModBlocks.MIC_RECEIVER,hardware("mic_receiver"));
+        public static final Item MIC_MIXER = new BlockItem(ModBlocks.MIC_MIXER,hardware("mic_mixer"));
+
         private static RegistryKey<Item> keyOf(String name) {
                 return RegistryKey.of(Registries.ITEM.getKey(), Identifier.of("miningqwq", name));
         }
@@ -36,6 +45,11 @@ public class ModItems {
                                         .component(DataComponentTypes.LORE,
                                                         new LoreComponent(List.of(
                                                                         Text.literal("§7线阵音响 - 支持折弯吊挂")))));
+
+        public static final Item STAGE_LAMP_ITEM = new BlockItem(ModBlocks.STAGE_LAMP_BLOCK,
+                        new Item.Settings().registryKey(keyOf("stage_lamp"))
+                                        .component(DataComponentTypes.LORE, new LoreComponent(List.of(
+                                                        Text.translatable("tooltip.miningqwq.stage_lamp")))));
 
         public static final Item SCAFFOLD_ITEM = new BlockItem(ModBlocks.SCAFFOLD_BLOCK,
                         new Item.Settings()
@@ -87,16 +101,25 @@ public class ModItems {
                                 entries.add(ModBlocks.SURROUND_SPEAKER_BLOCK);
                                 entries.add(ModBlocks.LINE_ARRAY_SPEAKER_BLOCK);
                                 entries.add(ModBlocks.SCAFFOLD_BLOCK);
+                                entries.add(ModBlocks.STAGE_LAMP_BLOCK);
                                 entries.add(ModBlocks.SUBWOOFER_BLOCK);
                                 entries.add(ModBlocks.TWEETER_BLOCK);
                                 entries.add(ModBlocks.MUSIC_CONSOLE_BLOCK);
                                 entries.add(ModBlocks.WEB_SCREEN_BLOCK);
                                 entries.add(REMOTE_CONTROLLER);
+                                entries.add(MICROPHONE);
+                                entries.add(MIC_STAND);
+                                entries.add(MIC_RECEIVER);
+                                entries.add(MIC_MIXER);
                         })
                         .build();
 
         public static void register() {
                 Registry.register(Registries.ITEM_GROUP, SPEAKER_TAB_KEY, SPEAKER_TAB);
+                Registry.register(Registries.ITEM,Identifier.of("miningqwq","stage_microphone"),MICROPHONE);
+                Registry.register(Registries.ITEM,Identifier.of("miningqwq","mic_stand"),MIC_STAND);
+                Registry.register(Registries.ITEM,Identifier.of("miningqwq","mic_receiver"),MIC_RECEIVER);
+                Registry.register(Registries.ITEM,Identifier.of("miningqwq","mic_mixer"),MIC_MIXER);
 
                 Registry.register(Registries.ITEM, Identifier.of("miningqwq", "surround_speaker"),
                                 SURROUND_SPEAKER_ITEM);
@@ -104,6 +127,8 @@ public class ModItems {
                 Registry.register(Registries.ITEM, Identifier.of("miningqwq", "line_array_speaker"),
                                 LINE_ARRAY_SPEAKER_ITEM);
 
+                Registry.register(Registries.ITEM, Identifier.of("miningqwq", "stage_lamp"),
+                                STAGE_LAMP_ITEM);
                 Registry.register(Registries.ITEM, Identifier.of("miningqwq", "scaffold"),
                                 SCAFFOLD_ITEM);
 

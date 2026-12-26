@@ -78,13 +78,11 @@ public final class SaveSafety {
      * {@code world == null} 时仅看 suppress/save 窗口（单测与无世界上下文）。
      */
     public static boolean isDirtyWriteAllowed(World world) {
+        if (world != null && world.isClient()) return true;
         if (forceSuppressDirty || saveWindowDepth.get() > 0) {
             return false;
         }
         if (world == null) {
-            return true;
-        }
-        if (world.isClient()) {
             return true;
         }
         MinecraftServer server = world.getServer();

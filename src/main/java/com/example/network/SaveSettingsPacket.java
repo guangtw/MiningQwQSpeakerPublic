@@ -106,9 +106,12 @@ public record SaveSettingsPacket(BlockPos pos, SettingsType type, int volume, in
                             : SpeakerChannelMode.BOTH;
                     boolean lineArrayType = targetSpeaker.isLineArrayType();
 
-                    boolean volumeChanged = oldVolume != packet.volume();
-                    boolean rangeChanged = oldRange != packet.range();
-                    boolean delayChanged = oldDelay != packet.delay();
+                    int volume = Math.clamp(packet.volume(), 0, 100);
+                    int range = Math.clamp(packet.range(), 8, 64);
+                    int delay = Math.clamp(packet.delay(), 0, 500);
+                    boolean volumeChanged = oldVolume != volume;
+                    boolean rangeChanged = oldRange != range;
+                    boolean delayChanged = oldDelay != delay;
                     boolean profileChanged = oldProfile != appliedProfile;
                     boolean channelModeChanged = oldChannelMode != appliedChannelMode;
 
@@ -129,9 +132,9 @@ public record SaveSettingsPacket(BlockPos pos, SettingsType type, int volume, in
 
                     // 音箱设置：线阵时整列同步，保持“一个实体”的控制体验
                     for (SpeakerBlockEntity unit : synchronizedUnits) {
-                        unit.setVolume(packet.volume());
-                        unit.setRange(packet.range());
-                        unit.setDelay(packet.delay());
+                        unit.setVolume(volume);
+                        unit.setRange(range);
+                        unit.setDelay(delay);
                         unit.setSoundProfile(appliedProfile);
                         unit.setChannelMode(appliedChannelMode);
                         unit.markDirty();

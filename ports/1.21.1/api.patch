@@ -1,0 +1,676 @@
+--- a/main/java/com/example/block/LineArraySpeakerBlock.java
++++ b/main/java/com/example/block/LineArraySpeakerBlock.java
+@@ -179,7 +179,7 @@
+         // blockstate/render concern, so derive the complete column from blockstates only.
+         Direction facing = world.getBlockState(seedPos).get(FACING);
+         BlockPos top = seedPos;
+-        while (top.getY() < world.getTopYInclusive()) {
++        while (top.getY() < (world.getTopY() - 1)) {
+             BlockPos above = top.up();
+             if (!isColumnUnit(world.getBlockState(above), facing)) {
+                 break;
+--- a/main/java/com/example/block/ModBlocks.java
++++ b/main/java/com/example/block/ModBlocks.java
+@@ -17,7 +17,7 @@
+         private static Block register(String name, Function<Block.Settings, Block> blockFactory,
+                         Block.Settings settings) {
+                 RegistryKey<Block> blockKey = keyOf(name);
+-                Block block = blockFactory.apply(settings.registryKey(blockKey));
++                Block block = blockFactory.apply(settings);
+                 return Registry.register(Registries.BLOCK, blockKey, block);
+         }
+ 
+--- a/main/java/com/example/block/ModItems.java
++++ b/main/java/com/example/block/ModItems.java
+@@ -25,61 +25,53 @@
+ 
+         public static final Item SURROUND_SPEAKER_ITEM = new BlockItem(ModBlocks.SURROUND_SPEAKER_BLOCK,
+                         new Item.Settings()
+-                                        .registryKey(keyOf("surround_speaker"))
+                                         .component(DataComponentTypes.LORE,
+                                                         new LoreComponent(List.of(
+                                                                         Text.literal("§7环绕音响 - 演唱会空间覆盖")))));
+ 
+         public static final Item LINE_ARRAY_SPEAKER_ITEM = new BlockItem(ModBlocks.LINE_ARRAY_SPEAKER_BLOCK,
+                         new Item.Settings()
+-                                        .registryKey(keyOf("line_array_speaker"))
+                                         .component(DataComponentTypes.LORE,
+                                                         new LoreComponent(List.of(
+                                                                         Text.literal("§7线阵音响 - 支持折弯吊挂")))));
+ 
+         public static final Item STAGE_LAMP_ITEM = new BlockItem(ModBlocks.STAGE_LAMP_BLOCK,
+-                        new Item.Settings().registryKey(keyOf("stage_lamp"))
++                        new Item.Settings()
+                                         .component(DataComponentTypes.LORE, new LoreComponent(List.of(
+                                                         Text.translatable("tooltip.miningqwq.stage_lamp")))));
+ 
+         public static final Item SCAFFOLD_ITEM = new BlockItem(ModBlocks.SCAFFOLD_BLOCK,
+                         new Item.Settings()
+-                                        .registryKey(keyOf("scaffold"))
+                                         .component(DataComponentTypes.LORE,
+                                                         new LoreComponent(List.of(
+                                                                         Text.literal("§7演唱会脚手架 - 自动连接与定向")))));
+ 
+         public static final Item SUBWOOFER_ITEM = new BlockItem(ModBlocks.SUBWOOFER_BLOCK,
+                         new Item.Settings()
+-                                        .registryKey(keyOf("subwoofer"))
+                                         .component(DataComponentTypes.LORE,
+                                                         new LoreComponent(List.of(
+                                                                         Text.literal("§7低音炮 - 震撼重低音")))));
+ 
+         public static final Item TWEETER_ITEM = new BlockItem(ModBlocks.TWEETER_BLOCK,
+                         new Item.Settings()
+-                                        .registryKey(keyOf("tweeter"))
+                                         .component(DataComponentTypes.LORE,
+                                                         new LoreComponent(List.of(
+                                                                         Text.literal("§7高音单元 - 清晰高音")))));
+ 
+         public static final Item MUSIC_CONSOLE_ITEM = new BlockItem(ModBlocks.MUSIC_CONSOLE_BLOCK,
+                         new Item.Settings()
+-                                        .registryKey(keyOf("music_console"))
+                                         .component(DataComponentTypes.LORE,
+                                                         new LoreComponent(List.of(
+                                                                         Text.literal("§7音乐控制台 - 控制所有音响设备")))));
+ 
+         public static final Item WEB_SCREEN_ITEM = new BlockItem(ModBlocks.WEB_SCREEN_BLOCK,
+                         new Item.Settings()
+-                                        .registryKey(keyOf("web_screen"))
+                                         .component(DataComponentTypes.LORE,
+                                                         new LoreComponent(List.of(
+                                                                         Text.literal("§7网页屏幕 - 在方块上显示网页内容")))));
+ 
+         public static final Item REMOTE_CONTROLLER = new RemoteControllerItem(
+                         new Item.Settings()
+-                                        .registryKey(keyOf("remote_controller"))
+                                         .maxCount(1)
+                                         .component(DataComponentTypes.LORE,
+                                                         new LoreComponent(List.of(
+--- a/main/java/com/example/block/RemoteControllerItem.java
++++ b/main/java/com/example/block/RemoteControllerItem.java
+@@ -6,7 +6,8 @@
+ import net.minecraft.item.Item;
+ import net.minecraft.server.network.ServerPlayerEntity;
+ import net.minecraft.text.Text;
+-import net.minecraft.util.ActionResult;
++import net.minecraft.util.TypedActionResult;
++import net.minecraft.item.ItemStack;
+ import net.minecraft.util.Hand;
+ import net.minecraft.world.World;
+ 
+@@ -22,7 +23,7 @@
+     }
+ 
+     @Override
+-    public ActionResult use(World world, PlayerEntity user, Hand hand) {
++    public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
+         if (!world.isClient() && user instanceof ServerPlayerEntity serverPlayer) {
+             List<RemoteConsoleListPacket.ConsoleEntry> entries = ConcertAudioManager.getLoadedConsoles(world).stream()
+                     .filter(console -> !console.isRemoved())
+@@ -40,6 +41,6 @@
+             }
+         }
+ 
+-        return ActionResult.SUCCESS;
++        return TypedActionResult.success(user.getStackInHand(hand));
+     }
+ }
+--- a/main/java/com/example/block/ScaffoldBlock.java
++++ b/main/java/com/example/block/ScaffoldBlock.java
+@@ -142,15 +142,8 @@
+     }
+ 
+     @Override
+-    protected BlockState getStateForNeighborUpdate(
+-            BlockState state,
+-            WorldView world,
+-            net.minecraft.world.tick.ScheduledTickView tickView,
+-            BlockPos pos,
+-            Direction direction,
+-            BlockPos neighborPos,
+-            BlockState neighborState,
+-            net.minecraft.util.math.random.Random random) {
++    protected BlockState getStateForNeighborUpdate(BlockState state, Direction direction, BlockState neighborState,
++            net.minecraft.world.WorldAccess world, BlockPos pos, BlockPos neighborPos) {
+         return withConnections(state, world, pos);
+     }
+ 
+--- a/main/java/com/example/block/SpeakerBlockEntity.java
++++ b/main/java/com/example/block/SpeakerBlockEntity.java
+@@ -424,7 +424,7 @@
+         }
+         BlockPos root = getLineArrayRootPos();
+         int count = 0;
+-        for (int y = root.getY(); y <= world.getTopYInclusive(); y++) {
++        for (int y = root.getY(); y <= (world.getTopY() - 1); y++) {
+             BlockPos current = new BlockPos(root.getX(), y, root.getZ());
+             if (!isLineArrayColumnNeighbor(current)) {
+                 break;
+@@ -475,7 +475,7 @@
+             return units;
+         }
+         BlockPos root = getLineArrayRootPos();
+-        for (int y = root.getY(); y <= world.getTopYInclusive(); y++) {
++        for (int y = root.getY(); y <= (world.getTopY() - 1); y++) {
+             BlockPos current = new BlockPos(root.getX(), y, root.getZ());
+             if (!isLineArrayColumnNeighbor(current)) {
+                 break;
+--- a/main/java/com/example/block/StageLampBlock.java
++++ b/main/java/com/example/block/StageLampBlock.java
+@@ -21,7 +21,6 @@
+ import net.minecraft.world.BlockView;
+ import net.minecraft.world.World;
+ import net.minecraft.world.WorldView;
+-import net.minecraft.world.tick.ScheduledTickView;
+ 
+ public final class StageLampBlock extends Block implements net.minecraft.block.BlockEntityProvider {
+     @Override
+@@ -85,8 +84,8 @@
+     }
+ 
+     @Override
+-    protected BlockState getStateForNeighborUpdate(BlockState state, WorldView world, ScheduledTickView ticks,
+-            BlockPos pos, Direction side, BlockPos neighborPos, BlockState neighbor, Random random) {
++    protected BlockState getStateForNeighborUpdate(BlockState state, Direction side, BlockState neighbor,
++            net.minecraft.world.WorldAccess world, BlockPos pos, BlockPos neighborPos) {
+         return side == state.get(MOUNT) && !canPlaceAt(state, world, pos) ? Blocks.AIR.getDefaultState() : state;
+     }
+ 
+--- a/main/java/com/example/client/render/field/FieldInstallations.java
++++ b/main/java/com/example/client/render/field/FieldInstallations.java
+@@ -74,7 +74,6 @@
+             if (chunks != null) chunks.remove(chunk.getPos().toLong());
+         });
+         WorldRenderEvents.BEFORE_ENTITIES.register(FieldInstallations::render);
+-        WorldRenderEvents.AFTER_ENTITIES.register(FieldInstallations::drawBeams);
+     }
+ 
+     private static boolean supported(BlockState state) {
+@@ -130,7 +129,7 @@
+         if (chunks == null || chunks.isEmpty() || context.consumers() == null) return;
+         var eye = context.camera().getPos();
+         VIEW.set(context.positionMatrix());
+-        boolean pack = WireCoverage.SHADER_PACK.getAsBoolean();
++
+         MatrixStack matrices = new MatrixStack();
+         for (var positions : chunks.values()) for (var pos : positions) {
+             boolean body = context.frustum() == null || context.frustum().isVisible(new Box(pos));
+@@ -151,8 +150,7 @@
+                 matrices.multiplyPositionMatrix(StageBeam.bracket(mount));
+                 String bracket="mount/"+StageBeam.mesh(pos,eye);
+                 var shade=FieldRenderers.diffuse(world,Direction.NORTH);
+-                if(pack) LAMPS.add(new Lamp(bracket,new Matrix4f(matrices.peek().getPositionMatrix()),light,shade,Direction.NORTH.ordinal()));
+-                else FieldMesh.INSTANCE.draw(bracket,matrices,context.consumers(),light,shade,Direction.NORTH.ordinal());
++                LAMPS.add(new Lamp(bracket,new Matrix4f(matrices.peek().getPositionMatrix()),light,shade,Direction.NORTH.ordinal()));
+                 matrices.pop();
+             }
+             FieldRenderers.face(matrices,facing);
+@@ -160,39 +158,26 @@
+             pan(matrices, beam);
+             if (body && fixture!=null) matrices.multiplyPositionMatrix(StageBeam.head(beam!=null ? beam.tiltDegrees() : mount==Direction.DOWN ? -fixture.pitch() : fixture.pitch()));
+             float[] diffuse = FieldRenderers.diffuse(world,facing);
+-            if (body && lamp && pack) {
++            if (body && lamp) {
+                 LAMPS.add(new Lamp(StageBeam.mesh(pos,eye), new Matrix4f(matrices.peek().getPositionMatrix()),
+                         light, diffuse, facing.ordinal()));
+-            } else if (body) FieldMesh.INSTANCE.draw(screen ? "block/web_screen" : lamp ? StageBeam.mesh(pos, eye) : truss(state),
+-                    matrices,context.consumers(),light,diffuse,lamp ? facing.ordinal() : -1);
++            } else if (body) FieldMesh.INSTANCE.draw(screen ? "block/web_screen" : truss(state),
++                    matrices,context.consumers(),light,diffuse,-1);
+             if (!screen && !lamp && state.get(ScaffoldBlock.HANG)) {
+                 FieldMesh.INSTANCE.draw("block/scaffold_hang",matrices,context.consumers(),light,diffuse);
+             }
+             if (beam != null) LIGHTS.add(new Light(pos,facing,beam));
+             matrices.pop();
+         }
+-    }
+-
+-    private static void pan(MatrixStack matrices, StageBeam beam) {
+-        if (beam == null || beam.pan() == 0) return;
+-        matrices.translate(.5f,0,.5f);
+-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(beam.pan()));
+-        matrices.translate(-.5f,0,-.5f);
+-    }
+-
+-    private static void drawBeams(WorldRenderContext context) {
+-        if (LIGHTS.isEmpty() || context.consumers() == null || WireCoverage.SHADER_PACK.getAsBoolean()) return;
+-        emit(context.camera().getPos(), new MatrixStack(), context.consumers().getBuffer(BeamLayer.INSTANCE));
+-    }
+-
+-    // After shader composition, before the hand clears the scene depth. Shader packs can
+-    // replace the lightning shader and discard the interpolated alpha of the shaft.
+-    public static void finishBeams() {
+-        if (LIGHTS.isEmpty() && LAMPS.isEmpty()) return;
+-        var client = MinecraftClient.getInstance();
+-        client.getFramebuffer().beginWrite(false);
+-        var matrices = new MatrixStack();
+-        matrices.multiplyPositionMatrix(VIEW);
++        // 1.21.1 has not applied the camera transform to immediate VBOs yet.
++        // Submit opaque fixtures now with the captured view, before water and glass.
++        if (!WireCoverage.SHADER_PACK.getAsBoolean() && !LAMPS.isEmpty()) {
++            matrices.multiplyPositionMatrix(VIEW);
++            drawFixtures(matrices);
++        }
++    }
++
++    private static void drawFixtures(MatrixStack matrices) {
+         if (!LAMPS.isEmpty()) {
+             // Iris can leave writes disabled. Without self-occlusion the rear fan covers the lens.
+             RenderSystem.depthMask(true);
+@@ -209,6 +194,23 @@
+             buffers.draw();
+             LAMPS.clear();
+         }
++    }
++
++    private static void pan(MatrixStack matrices, StageBeam beam) {
++        if (beam == null || beam.pan() == 0) return;
++        matrices.translate(.5f,0,.5f);
++        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(beam.pan()));
++        matrices.translate(-.5f,0,-.5f);
++    }
++
++    // Only shader packs defer opaque fixtures to the composition pass.
++    public static void finishBeams() {
++        if (LIGHTS.isEmpty() && LAMPS.isEmpty()) return;
++        var client = MinecraftClient.getInstance();
++        client.getFramebuffer().beginWrite(false);
++        var matrices = new MatrixStack();
++        matrices.multiplyPositionMatrix(VIEW);
++        drawFixtures(matrices);
+         if (LIGHTS.isEmpty()) return;
+         var out = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
+         emit(client.gameRenderer.getCamera().getPos(), matrices, out);
+--- a/main/java/com/example/client/render/field/FieldMesh.java
++++ b/main/java/com/example/client/render/field/FieldMesh.java
+@@ -121,14 +121,23 @@
+                 lighting.brightness = brightness;
+                 if (changed) {
+                     final int[] colors = lighting.colors;
+-                    var replacement = VertexBuffer.createAndUpload(VertexFormat.DrawMode.QUADS,
+-                            VertexFormats.POSITION_COLOR, out -> {
+-                                for (int i = 0; i < faces.size(); i++) {
+-                                    float[] v = faces.get(i).vertices;
+-                                    for (int j = 0; j < 12; j += 3)
+-                                        out.vertex(v[j], v[j+1], v[j+2]).color(colors[facePaint[i]]);
+-                                }
+-                            });
++                    var replacement = new VertexBuffer(VertexBuffer.Usage.STATIC);
++                    try (var allocator = new net.minecraft.client.util.BufferAllocator(65536)) {
++                        var out = new net.minecraft.client.render.BufferBuilder(allocator,
++                                VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
++                        for (int i = 0; i < faces.size(); i++) {
++                            float[] v = faces.get(i).vertices;
++                            for (int j = 0; j < 12; j += 3)
++                                out.vertex(v[j], v[j+1], v[j+2]).color(colors[facePaint[i]]);
++                        }
++                        replacement.bind();
++                        replacement.upload(out.end());
++                    } catch (RuntimeException | Error failure) {
++                        replacement.close();
++                        throw failure;
++                    } finally {
++                        VertexBuffer.unbind();
++                    }
+                     if (lighting.buffer != null) lighting.buffer.close();
+                     lighting.buffer = replacement;
+                 }
+@@ -199,7 +208,7 @@
+         private Surface() {
+             super("mq_field", VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS,
+                     262144, false, false, () -> {
+-                        POSITION_COLOR_PROGRAM.startDrawing();
++                        COLOR_PROGRAM.startDrawing();
+                         LEQUAL_DEPTH_TEST.startDrawing();
+                         ENABLE_CULLING.startDrawing();
+                         NO_TRANSPARENCY.startDrawing();
+@@ -209,7 +218,7 @@
+                         NO_TRANSPARENCY.endDrawing();
+                         ENABLE_CULLING.endDrawing();
+                         LEQUAL_DEPTH_TEST.endDrawing();
+-                        POSITION_COLOR_PROGRAM.endDrawing();
++                        COLOR_PROGRAM.endDrawing();
+                     });
+         }
+     }
+@@ -392,8 +401,9 @@
+         int block = LightmapTextureManager.getBlockLightCoordinates(light);
+         int sky = LightmapTextureManager.getSkyLightCoordinates(light);
+         int level = Math.max(block, sky - (world == null ? 0 : world.getAmbientDarkness()));
+-        float ambient = world == null ? 0f : world.getDimension().ambientLight();
+-        float illumination = .06f + .94f * LightmapTextureManager.getBrightness(ambient,level);
++        float lightFraction = level / 15f;
++        float illumination = .06f + .94f * (world == null ? lightFraction / (4 - 3 * lightFraction)
++                : LightmapTextureManager.getBrightness(world.getDimension(), level));
+         float direct = diffuse.length>9 ? diffuse[9]*sky/15f : 1f;
+         boolean worldCabinet = mesh.cabinet != null && facing >= 0;
+         boolean packedPass = !afterPack && (worldCabinet || !mesh.wires.isEmpty()) && WireCoverage.SHADER_PACK.getAsBoolean();
+--- a/main/java/com/example/client/render/field/FieldRenderers.java
++++ b/main/java/com/example/client/render/field/FieldRenderers.java
+@@ -4,8 +4,6 @@
+ import com.example.util.LoadedWorldAccess;
+ import com.example.block.LineArrayPose;
+ import com.example.block.LineArraySpeakerBlock;
+-import com.mojang.serialization.Codec;
+-import com.mojang.serialization.MapCodec;
+ import net.fabricmc.fabric.api.client.rendering.v1.BlockEntityRendererRegistry;
+ import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
+ import net.minecraft.block.entity.BlockEntity;
+@@ -16,12 +14,8 @@
+ import net.minecraft.client.render.VertexConsumerProvider;
+ import net.minecraft.world.World;
+ import net.minecraft.client.render.block.entity.BlockEntityRenderer;
+-import net.minecraft.client.render.entity.model.LoadedEntityModels;
+-import net.minecraft.client.render.item.model.special.SpecialModelRenderer;
+-import net.minecraft.client.render.item.model.special.SpecialModelTypes;
+ import net.minecraft.client.util.math.MatrixStack;
+ import net.minecraft.item.ItemStack;
+-import net.minecraft.item.ModelTransformationMode;
+ import net.minecraft.registry.Registries;
+ import net.minecraft.resource.ResourceType;
+ import net.minecraft.state.property.Properties;
+@@ -51,8 +45,9 @@
+         });
+         WorldRenderEvents.BEFORE_ENTITIES.register(context -> frustum = context.frustum());
+         ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(FieldMesh.INSTANCE);
+-        SpecialModelTypes.ID_MAPPER.put(Identifier.of("miningqwq","field"), ItemDefinition.CODEC);
++        registerItems();
++        WireCoverage.register();
+         BlockEntityRendererRegistry.register(ModBlocks.SPEAKER_BLOCK_ENTITY, context -> new Equipment<>());
+         BlockEntityRendererRegistry.register(ModBlocks.MUSIC_CONSOLE_BLOCK_ENTITY, context -> new Equipment<>());
+         BlockEntityRendererRegistry.register(ModBlocks.MIC_UNIT_ENTITY, context -> new Equipment<>());
+     }
+@@ -109,7 +104,7 @@
+ 
+     static void face(MatrixStack matrices, Direction front) {
+         matrices.translate(.5f,0,.5f);
+-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180-front.getPositiveHorizontalDegrees()));
++        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180-front.asRotation()));
+         matrices.translate(-.5f,0,-.5f);
+     }
+ 
+@@ -125,19 +120,19 @@
+                 -left.getOffsetX()*east,up,-front.getOffsetX()*east,sun};
+     }
+ 
+-    private record ItemDefinition(String mesh) implements SpecialModelRenderer.Unbaked {
+-        static final MapCodec<ItemDefinition> CODEC = Codec.STRING.fieldOf("mesh")
+-                .xmap(ItemDefinition::new, ItemDefinition::mesh);
+-        @Override public MapCodec<ItemDefinition> getCodec() { return CODEC; }
+-        @Override public SpecialModelRenderer<?> bake(LoadedEntityModels models) { return new ItemSurface(mesh); }
+-    }
+-
+-    private record ItemSurface(String mesh) implements SpecialModelRenderer<Void> {
+-        private static final float[] ITEM_LIGHT = {.92f,.78f,.73f,.86f,.53f,1f,.37f,.76f,-.53f};
+-        @Override public Void getData(ItemStack stack) { return null; }
+-        @Override public void render(Void data, ModelTransformationMode mode, MatrixStack matrices,
+-                                     VertexConsumerProvider buffers, int light, int overlay, boolean glint) {
+-            FieldMesh.INSTANCE.drawItem(mesh,matrices,buffers,light,ITEM_LIGHT,mode.isFirstPerson());
++    private static final float[] ITEM_LIGHT = {.92f,.78f,.73f,.86f,.53f,1f,.37f,.76f,-.53f};
++    private static void registerItems() {
++        var registry = net.fabricmc.fabric.api.client.rendering.v1.BuiltinItemRendererRegistry.INSTANCE;
++        for (String name : new String[]{"surround_speaker", "line_array_speaker", "stage_lamp", "scaffold",
++                "subwoofer", "tweeter", "music_console", "web_screen", "remote_controller", "mic_stand", "mic_receiver", "mic_mixer", "stage_microphone"}) {
++            var id = Identifier.of("miningqwq", name);
++            String mesh = switch (name) {
++                case "remote_controller" -> "item/remote_controller";
++                case "scaffold" -> "block/scaffold_vertical";
++                default -> "block/" + name;
++            };
++            registry.register(Registries.ITEM.get(id), (stack, mode, matrices, buffers, light, overlay) ->
++                    FieldMesh.INSTANCE.drawItem(mesh, matrices, buffers, light, ITEM_LIGHT, mode.isFirstPerson()));
+         }
+     }
+ }
+--- a/main/java/com/example/client/render/field/WireCoverage.java
++++ b/main/java/com/example/client/render/field/WireCoverage.java
+@@ -5,8 +5,6 @@
+ import net.fabricmc.loader.api.FabricLoader;
+ import java.lang.reflect.Method;
+ import java.util.function.BooleanSupplier;
+-import net.minecraft.client.gl.Defines;
+-import net.minecraft.client.gl.ShaderProgramKey;
+ import net.minecraft.client.render.RenderLayer;
+ import net.minecraft.client.render.VertexConsumer;
+ import net.minecraft.client.render.VertexFormat;
+@@ -35,9 +33,14 @@
+         }
+     }
+ 
++    private static net.minecraft.client.gl.ShaderProgram wire;
++    static void register() {
++        net.fabricmc.fabric.api.client.rendering.v1.CoreShaderRegistrationCallback.EVENT.register(context ->
++                context.register(Identifier.of("miningqwq","wire_coverage"), VertexFormats.POSITION_COLOR,
++                        shader -> wire = shader));
++    }
+     private static final class Layer extends RenderLayer {
+-        private static final ShaderProgram PROGRAM = new ShaderProgram(new ShaderProgramKey(
+-                Identifier.of("miningqwq","core/wire_coverage"), VertexFormats.POSITION_COLOR, Defines.EMPTY));
++        private static final ShaderProgram PROGRAM = new ShaderProgram(() -> wire);
+         Layer() {
+             super("mq_field_wire", VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS, 65536,
+                     false, false, () -> {
+--- a/main/java/com/example/client/render/LineArrayBakedModel.java
++++ b/main/java/com/example/client/render/LineArrayBakedModel.java
+@@ -60,8 +60,18 @@
+     }
+ 
+     @Override
+-    public void emitBlockQuads(QuadEmitter emitter, BlockRenderView blockView, BlockState state, BlockPos pos,
+-            Supplier<Random> randomSupplier, Predicate<Direction> cullTest) {
++    public boolean isBuiltin() { return base.isBuiltin(); }
++
++    @Override
++    public net.minecraft.client.render.model.json.ModelOverrideList getOverrides() {
++        return base.getOverrides();
++    }
++
++    @Override
++    public void emitBlockQuads(BlockRenderView blockView, BlockState state, BlockPos pos,
++            Supplier<Random> randomSupplier, net.fabricmc.fabric.api.renderer.v1.render.RenderContext context) {
++        QuadEmitter emitter = context.getEmitter();
++        Predicate<Direction> cullTest = context::isFaceCulled;
+         Matrix4f pose = resolvePose(state);
+         if (pose == null) {
+             // Upright / pre-curve module — emit identically to vanilla.
+@@ -70,14 +80,14 @@
+         }
+ 
+         final Matrix4f matrix = pose;
+-        emitter.pushTransform(quad -> {
++        context.pushTransform(quad -> {
+             applyPose(matrix, quad);
+             return true;
+         });
+         try {
+             emitVanilla(emitter, state, cullTest, randomSupplier);
+         } finally {
+-            emitter.popTransform();
++            context.popTransform();
+         }
+     }
+ 
+@@ -203,7 +213,7 @@
+             synchronized (LineArrayBakedModel.class) {
+                 m = material;
+                 if (m == null) {
+-                    Renderer renderer = Renderer.get();
++                    Renderer renderer = net.fabricmc.fabric.api.renderer.v1.RendererAccess.INSTANCE.getRenderer();
+                     MaterialFinder finder = renderer.materialFinder();
+                     finder.shadeMode(ShadeMode.VANILLA);
+                     finder.ambientOcclusion(TriState.DEFAULT);
+--- a/main/java/com/example/client/render/LineArrayModelPlugin.java
++++ b/main/java/com/example/client/render/LineArrayModelPlugin.java
+@@ -17,12 +17,12 @@
+     private static final Identifier LINE_ARRAY_BLOCK = Identifier.of("miningqwq", "line_array_speaker");
+ 
+     @Override
+-    public void initialize(ModelLoadingPlugin.Context context) {
+-        context.modifyBlockModelAfterBake().register((model, ctx) -> {
+-            if (ctx.id() == null || !ctx.id().id().equals(LINE_ARRAY_BLOCK)) {
++    public void onInitializeModelLoader(ModelLoadingPlugin.Context context) {
++        context.modifyModelAfterBake().register((model, ctx) -> {
++            if (ctx.topLevelId() == null || !ctx.topLevelId().id().equals(LINE_ARRAY_BLOCK)) {
+                 return model;
+             }
+-            String variant = ctx.id().variant();
++            String variant = ctx.topLevelId().variant();
+             int layer = parseLayer(variant);
+             if (layer <= 0) {
+                 return model; // upright top module: vanilla path
+--- a/main/java/com/example/client/render/WebScreenBlockEntityRenderer.java
++++ b/main/java/com/example/client/render/WebScreenBlockEntityRenderer.java
+@@ -7,7 +7,6 @@
+ import com.example.client.ClientPerformanceConfig;
+ import com.example.block.WebScreenProjection;
+ import com.mojang.blaze3d.systems.RenderSystem;
+-import net.minecraft.client.gl.ShaderProgramKeys;
+ import net.minecraft.client.render.BufferBuilder;
+ import net.minecraft.client.render.BufferRenderer;
+ import net.minecraft.client.render.LightmapTextureManager;
+--- a/main/java/com/example/client/SoundfieldRayDebugRenderer.java
++++ b/main/java/com/example/client/SoundfieldRayDebugRenderer.java
+@@ -8,7 +8,6 @@
+ import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
+ import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+ import net.minecraft.client.MinecraftClient;
+-import net.minecraft.client.gl.ShaderProgramKeys;
+ import net.minecraft.client.render.BufferBuilder;
+ import net.minecraft.client.render.BufferRenderer;
+ import net.minecraft.client.render.RenderLayer;
+@@ -100,7 +99,7 @@
+     }
+ 
+     private static void drawWithTessellator(RayDebugSnapshot snap, Vec3d cam, Matrix4f mat, MatrixStack.Entry entry) {
+-        RenderSystem.setShader(ShaderProgramKeys.RENDERTYPE_LINES);
++        RenderSystem.setShader(net.minecraft.client.render.GameRenderer::getRenderTypeLinesProgram);
+         RenderSystem.lineWidth(1.5f);
+         Tessellator tess = Tessellator.getInstance();
+         BufferBuilder buf = tess.begin(VertexFormat.DrawMode.LINES, VertexFormats.LINES);
+--- a/main/java/com/example/mixin/StageBeamMixin.java
++++ b/main/java/com/example/mixin/StageBeamMixin.java
+@@ -10,7 +10,7 @@
+ @Mixin(GameRenderer.class)
+ abstract class StageBeamMixin {
+     @Inject(method = "renderWorld", at = @At(value = "INVOKE", shift = At.Shift.AFTER,
+-            target = "Lnet/minecraft/client/render/WorldRenderer;render(Lnet/minecraft/client/util/ObjectAllocator;Lnet/minecraft/client/render/RenderTickCounter;ZLnet/minecraft/client/render/Camera;Lnet/minecraft/client/render/GameRenderer;Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;)V"))
++            target = "Lnet/minecraft/client/render/WorldRenderer;render(Lnet/minecraft/client/render/RenderTickCounter;ZLnet/minecraft/client/render/Camera;Lnet/minecraft/client/render/GameRenderer;Lnet/minecraft/client/render/LightmapTextureManager;Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;)V"))
+     private void miningqwq$finishBeams(CallbackInfo ci) {
+         FieldInstallations.finishBeams();
+     }
+--- a/main/java/com/example/screen/MusicConsoleScreen.java
++++ b/main/java/com/example/screen/MusicConsoleScreen.java
+@@ -521,7 +521,8 @@
+         var image=art.texture().getImage();
+         int best=0, score=-1;
+         for(int x=0;x<16;x++) for(int y=0;y<16;y++) {
+-            int c=image.getColorArgb(x*image.getWidth()/16,y*image.getHeight()/16);
++            int abgr=image.getColor(x*image.getWidth()/16,y*image.getHeight()/16);
++            int c=(abgr&0xff00)|((abgr&255)<<16)|((abgr>>16)&255);
+             int r=c>>16&255,g=c>>8&255,b=c&255;
+             int value=Math.max(r,Math.max(g,b));
+             int weight=value-Math.min(r,Math.min(g,b))+value/3;
+@@ -1068,8 +1069,7 @@
+         ctx.fill(x, y, x + size, y + size, 0xFF2D2D33);
+         AlbumArtCache.CachedTexture artwork = AlbumArtCache.getInstance().getOrLoad(url);
+         if (artwork != null) {
+-            ctx.drawTexture(RenderLayer::getGuiTextured, artwork.id(), x, y, 0f, 0f,
+-                    size, size, artwork.width(), artwork.height(), artwork.width(), artwork.height());
++            ctx.drawTexture(artwork.id(), x, y, size, size, 0f, 0f, artwork.width(), artwork.height(), artwork.width(), artwork.height());
+             return;
+         }
+         ctx.fill(x,y,x+size,y+size,PANEL);
+--- a/main/java/com/example/screen/NeteaseQrLoginScreen.java
++++ b/main/java/com/example/screen/NeteaseQrLoginScreen.java
+@@ -312,7 +312,7 @@
+     }
+ 
+     @Override
+-    protected void applyBlur() {
++    protected void applyBlur(float delta) {
+         // no-op：二维码与说明文字必须保持锐利
+     }
+ 
+@@ -340,8 +340,8 @@
+             } catch (Throwable ignored) {
+             }
+             // textureWidth/Height = 贴图真实像素；width/height = 屏幕绘制区域
+-            context.drawTexture(RenderLayer::getGuiTextured, boundTextureId,
+-                    qr.x(), qr.y(), 0f, 0f, qr.width(), qr.height(), textureW, textureH, textureW, textureH);
++            context.drawTexture(boundTextureId,
++                    qr.x(), qr.y(), qr.width(), qr.height(), 0f, 0f, textureW, textureH, textureW, textureH);
+         } else {
+             context.drawCenteredTextWithShadow(textRenderer, Text.literal("…"),
+                     width / 2, qr.y() + qr.height() / 2 - 4, ConsoleTheme.TEXT_MUTED);
+--- a/main/java/com/example/screen/StagePreviewScreen.java
++++ b/main/java/com/example/screen/StagePreviewScreen.java
+@@ -13,7 +13,6 @@
+ import net.minecraft.client.gui.screen.Screen;
+ import net.minecraft.client.gui.widget.ButtonWidget;
+ import net.minecraft.client.gui.widget.TextFieldWidget;
+-import net.minecraft.client.gl.ShaderProgramKeys;
+ import net.minecraft.client.render.BufferBuilder;
+ import net.minecraft.client.render.BufferRenderer;
+ import net.minecraft.client.render.Tessellator;
+@@ -320,7 +319,7 @@
+     }
+ 
+     @Override
+-    protected void applyBlur() {
++    protected void applyBlur(float delta) {
+     }
+ 
+     @Override
+@@ -346,7 +345,7 @@
+                     RenderSystem.disableDepthTest();
+                     RenderSystem.enableBlend();
+                     RenderSystem.defaultBlendFunc();
+-                    RenderSystem.setShader(ShaderProgramKeys.POSITION_TEX_COLOR);
++                    RenderSystem.setShader(net.minecraft.client.render.GameRenderer::getPositionTexColorProgram);
+                     RenderSystem.setShaderTexture(0, tex);
+                     RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+                     var matrix = context.getMatrices().peek().getPositionMatrix();
+--- a/test/java/com/example/resource/RecipePackagingTest.java
++++ b/test/java/com/example/resource/RecipePackagingTest.java
+@@ -50,7 +50,9 @@
+                     assertEquals(path, "miningqwq:" + recipe.getValue(), result.get("id").getAsString());
+                     assertEquals(path, recipe.getKey().equals("scaffold") ? 8 : 1, result.get("count").getAsInt());
+                     for (var ingredient : json.getAsJsonObject("key").entrySet()) {
+-                        var value = ingredient.getValue();
++                        assertTrue(path, ingredient.getValue().isJsonObject());
++                        var value = ingredient.getValue().getAsJsonObject().get("item");
++                        assertNotNull(path, value);
+                         assertTrue(path + " ingredient " + ingredient.getKey(),
+                                 value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()
+                                         && (value.getAsString().startsWith("minecraft:") || value.getAsString().equals("miningqwq:surround_speaker")));
+--- a/main/java/com/example/screen/MusicConsoleScreen.java
++++ b/main/java/com/example/screen/MusicConsoleScreen.java
+@@ -47,5 +47,5 @@
+     private long clickTime, lastRig, rigSeen, volumeUntil;
+     private int localVolume;
+-    @Override public void onFilesDropped(java.util.List<java.nio.file.Path> files) {
++    @Override public void filesDragged(java.util.List<java.nio.file.Path> files) {
+         if (page == Page.DISCOVER && !files.isEmpty()) StageClient.importFiles(pos(),files);
+         else showStatus("在「发现」页面拖入本地歌曲");
+--- a/main/java/com/example/client/StageColors.java
++++ b/main/java/com/example/client/StageColors.java
+@@ -73,4 +73,6 @@
+     }
+ 
++    private static int argb(int c) { return (c&0xff00ff00)|((c&255)<<16)|((c>>16)&255); }
++
+     public static int tint(long source,int variant,int fallback) {
+         if(variant==0) return fallback;
+@@ -84,5 +86,5 @@
+             if (image!=null || state.url.isBlank()) {
+                 state.from=state.to;
+-                state.to=image==null ? null : extract(i->image.getColorArgb((i%16)*image.getWidth()/16,(i/16)*image.getHeight()/16));
++                state.to=image==null ? null : extract(i->argb(image.getColor((i%16)*image.getWidth()/16,(i/16)*image.getHeight()/16)));
+                 state.changed=now;
+                 state.retry=Long.MAX_VALUE;
+--- a/main/java/com/example/block/ModItems.java
++++ b/main/java/com/example/block/ModItems.java
+@@ -19,3 +19,3 @@
+         private static Item.Settings hardware(String name) {
+-                return new Item.Settings().registryKey(keyOf(name)).maxCount(1);
++                return new Item.Settings().maxCount(1);
+         }

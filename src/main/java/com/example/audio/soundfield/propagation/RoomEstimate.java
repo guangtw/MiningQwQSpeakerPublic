@@ -34,6 +34,8 @@ public final class RoomEstimate {
     public double earlyX, earlyY, earlyZ;
     public double lateX, lateY, lateZ;
     public long updatedAtMs;
+    /** The natural renderer uses measured reflection energies, without synthesized echo taps. */
+    public boolean tracedEnergy;
     public boolean valid;
 
     public void copyFrom(RoomEstimate o) {
@@ -64,6 +66,7 @@ public final class RoomEstimate {
         lateY = o.lateY;
         lateZ = o.lateZ;
         updatedAtMs = o.updatedAtMs;
+        tracedEnergy = o.tracedEnergy;
         valid = o.valid;
     }
 
@@ -86,6 +89,7 @@ public final class RoomEstimate {
             copyFrom(target);
             return;
         }
+        tracedEnergy = target.tracedEnergy;
         density = lerp(density, target.density, a);
         diffusion = lerp(diffusion, target.diffusion, a);
         hfGain = lerp(hfGain, target.hfGain, a);

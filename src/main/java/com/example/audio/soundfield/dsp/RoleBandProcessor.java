@@ -13,6 +13,8 @@ import com.example.audio.soundfield.RadiatorRole;
  * 关键：加超低/高音不应再靠总线压环绕，而应频带互补。
  */
 public final class RoleBandProcessor {
+    private boolean natural;
+    private final LinkwitzRileyCrossover.Biquad foundation = new LinkwitzRileyCrossover.Biquad();
     private final LinkwitzRileyCrossover xo = new LinkwitzRileyCrossover();
     private final LinkwitzRileyCrossover.Biquad subsonicHp = new LinkwitzRileyCrossover.Biquad();
     private final LinkwitzRileyCrossover.Biquad fullHp = new LinkwitzRileyCrossover.Biquad();
@@ -52,6 +54,12 @@ public final class RoleBandProcessor {
             float subXoHz,
             float tweeterHpHz,
             SoundProfile profile) {
+        configure(sampleRate, role, subXoHz, tweeterHpHz, profile, true);
+    }
+
+    public void configure(float sampleRate, RadiatorRole role, float subXoHz, float tweeterHpHz,
+                          SoundProfile profile, boolean natural) {
+        this.natural = natural;
         float sr = Math.max(8000f, sampleRate);
         this.role = role != null ? role : RadiatorRole.SURROUND;
         this.profile = profile != null ? profile : SoundProfile.FULL;
@@ -83,6 +91,10 @@ public final class RoleBandProcessor {
         airShelf.setHighshelf(sr, 7000f, 0.7f, 0f);
         presence.setPeaking(sr, 3500f, 1.0f, 0f);
 
+        if (natural) {
+            tune(sr);
+            return;
+        }
         switch (this.role) {
             case SUBWOOFER -> {
                 useAir = false;
@@ -98,6 +110,49 @@ public final class RoleBandProcessor {
                 trim = this.role == RadiatorRole.SURROUND ? 1.0f : 1.02f;
             }
         }
+    }
+
+    // Wide curves on complete programme audio. Leave the crossover and spatial delay paths independent.
+    private void tune(float sr) {
+        boolean sub = role == RadiatorRole.SUBWOOFER;
+        boolean high = role == RadiatorRole.TWEETER;
+        // Same excursion filter on either side of the LR4 pair so its two outputs sum in phase.
+        fullHp.setHighpass(sr, 26f, 0.707f);
+        subsonicHp.setHighpass(sr, 26f, 0.707f);
+        if (sub) {
+            boolean deep = profile == SoundProfile.DEVIALET_BASS;
+            foundation.setPeaking(sr, deep ? 38f : 68f, deep ? 0.93f : 1.08f, deep ? 2.6f : 1.35f);
+            vocalMudCut.setPeaking(sr, 91f, 0.85f, deep ? -1.35f : -0.35f);
+            parallelComp.configure(sr, 0.38f, 2.4f, deep ? 14f : 24f, deep ? 155f : 110f, 1.2f);
+            dryMix = 0.77f;
+            parallelMix = 0.23f;
+            trim = 1.19f;
+            return;
+        }
+
+        float limit = 0.42f * sr;
+        // A presence dip below the air shelf keeps cymbals distinct from consonants.
+        if (high) {
+            boolean diamond = profile == SoundProfile.DIAMOND_TWEETER_BW;
+            presence.setPeaking(sr, Math.min(limit, diamond ? 5800f : 4700f), 1.05f, diamond ? -1.85f : -0.7f);
+            airShelf.setHighshelf(sr, Math.min(limit, diamond ? 10500f : 8100f), 0.707f, diamond ? 2.35f : 1.05f);
+            usePresence = true;
+            trim = diamond ? 0.73f : 0.76f;
+            return;
+        }
+
+        boolean vocal = profile == SoundProfile.VOCAL;
+        boolean impact = profile == SoundProfile.BASS_HEAVY;
+        boolean ambient = profile == SoundProfile.AMBIENT;
+        boolean bright = profile == SoundProfile.TREBLE;
+        foundation.setPeaking(sr, impact ? 70f : 60f, 0.82f, impact ? 2.35f : ambient ? -0.8f : 0.65f);
+        vocalMudCut.setPeaking(sr, vocal ? 350f : 270f, 0.88f, vocal ? -1.6f : impact ? -0.8f : -0.32f);
+        presence.setPeaking(sr, Math.min(limit, vocal ? 2650f : 4700f), 0.95f,
+                vocal ? 0.99f : ambient ? -1.8f : bright ? -0.1f : -0.40f);
+        airShelf.setHighshelf(sr, Math.min(limit, 9400f), 0.707f,
+                vocal ? 0.15f : ambient ? -0.7f : bright ? 2.15f : impact ? 0.3f : 1.1f);
+        useVocalMudCut = usePresence = true;
+        trim = (role == RadiatorRole.LINE_ARRAY ? 1.02f : 1f) * (ambient ? 0.95f : 1f);
     }
 
     /**
@@ -168,21 +223,27 @@ public final class RoleBandProcessor {
 
     private float processSub(float x) {
         float y = subsonicHp.process(x);
+        if (natural) y = vocalMudCut.process(foundation.process(y));
         y = xo.low(y);
         float dry = y * dryMix;
         float wet = parallelComp.process(y) * parallelMix;
         y = (dry + wet) * trim;
-        y = subLimiter.process(y);
+        if (!natural) y = subLimiter.processLegacy(y);
         return Float.isFinite(y) ? y : 0f;
     }
 
     private float processFull(float x) {
         float y = fullHp.process(x);
+        if (natural) y = foundation.process(y);
 
         // 始终跑互补高通保持状态，再按 blend 混合 → 放置超低时无咔哒
         float yHp = companionHp2.process(companionHp1.process(y));
         float sb = companionSubBlend;
-        if (sb > 1e-4f) {
+        if (natural) {
+            // The high branch inverts phase around crossover. Fade its matched LR4 low branch,
+            // never the unfiltered input, or the bass vanishes halfway through a handoff.
+            y = yHp + (1f - sb) * xo.low(y);
+        } else if (sb > 1e-4f) {
             y = y * (1f - sb) + yHp * sb;
         }
 
@@ -218,6 +279,7 @@ public final class RoleBandProcessor {
     }
 
     public void reset() {
+        foundation.reset();
         xo.reset();
         subsonicHp.reset();
         fullHp.reset();

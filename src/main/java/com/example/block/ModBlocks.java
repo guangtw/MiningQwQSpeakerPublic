@@ -21,6 +21,14 @@ public class ModBlocks {
                 return Registry.register(Registries.BLOCK, blockKey, block);
         }
 
+        public static final Block MIC_STAND = hardware("mic_stand",0);
+        public static final Block MIC_RECEIVER = hardware("mic_receiver",1);
+        public static final Block MIC_MIXER = hardware("mic_mixer",2);
+
+        private static Block hardware(String id,int kind) {
+                return register(id,s -> new MicUnit(s,kind),Block.Settings.create().strength(.8f).nonOpaque());
+        }
+
         // 所有音箱方块都使用统一的SpeakerBlockEntity
         public static final Block SURROUND_SPEAKER_BLOCK = register(
                         "surround_speaker",
@@ -35,6 +43,12 @@ public class ModBlocks {
                         Block.Settings.create()
                                         .strength(0.6f)
                                         .nonOpaque());
+
+        public static final Block STAGE_LAMP_BLOCK = register(
+                        "stage_lamp",
+                        StageLampBlock::new,
+                        Block.Settings.create().strength(0.8f).nonOpaque()
+                                        .luminance(state -> state.get(StageLampBlock.LIT) ? state.get(StageLampBlock.LEVEL) : 0));
 
         public static final Block SCAFFOLD_BLOCK = register(
                         "scaffold",
@@ -76,7 +90,18 @@ public class ModBlocks {
         public static BlockEntityType<MusicConsoleBlockEntity> MUSIC_CONSOLE_BLOCK_ENTITY;
         public static BlockEntityType<WebScreenBlockEntity> WEB_SCREEN_BLOCK_ENTITY;
 
+        public static BlockEntityType<MicUnitEntity> MIC_UNIT_ENTITY;
+        public static BlockEntityType<StageLampEntity> STAGE_LAMP_ENTITY;
+
         public static void register() {
+                MIC_UNIT_ENTITY = Registry.register(Registries.BLOCK_ENTITY_TYPE,
+                                Identifier.of("miningqwq", "mic_unit"),
+                                FabricBlockEntityTypeBuilder.create(MicUnitEntity::new,
+                                                MIC_STAND, MIC_RECEIVER, MIC_MIXER).build());
+                STAGE_LAMP_ENTITY = Registry.register(
+                                Registries.BLOCK_ENTITY_TYPE, Identifier.of("miningqwq", "stage_lamp"),
+                                FabricBlockEntityTypeBuilder.create(StageLampEntity::new, STAGE_LAMP_BLOCK).build());
+
                 // 注册统一的音箱BlockEntity（所有音箱方块共享）
                 SPEAKER_BLOCK_ENTITY = Registry.register(
                                 Registries.BLOCK_ENTITY_TYPE,

@@ -1,0 +1,88 @@
+    final boolean show=Boolean.getBoolean("probe.show");
+    int showStep,showTicks,showWait;
+    final BlockPos testLamp=new BlockPos(6,68,4);
+    final String[] actions={"length|30000","put|0|LIGHT|0","put|0|MIX|","put|0|FILM|play",
+            "put|0|SONG|"+System.getProperty("probe.first"),"put|9000|LIGHT|1","put|9000|MIX|",
+            "put|14000|FILM|hold","put|16000|FILM|play","put|23500|FILM|out","put|25000|SONG|",
+            "move|9|25500","delete|9","loop","loop"};
+
+    void show(MinecraftClient c) throws Exception {
+        var stage=StageClient.show();
+        if(stage==null) return;
+        var mode=stage.mode(desk).name();
+        int at=stage.position(desk);
+        if(!owner) {
+            if(c.world.getBlockEntity(testLamp) instanceof StageLampEntity) {
+                boolean lit=c.world.getBlockState(testLamp).get(StageLampBlock.LIT);
+                check("audiencePlaying",mode.equals("PLAYING") && lit && at>1000 && at<9000);
+                check("audienceSeek",mode.equals("PAUSED") && !lit && at==10000);
+                check("audienceRewind",mode.equals("PAUSED") && lit && at==2000);
+            }
+            return;
+        }
+        var server=c.getServer();
+        var film=StageClient.screening();
+        if(server==null || !(c.currentScreen instanceof com.example.screen.MusicConsoleScreen)) return;
+        int t=++showTicks;
+        if(t==1) {
+            StageClient.importFiles(desk,List.of(dir.resolve("tone.wav")));
+            var screen=c.currentScreen;
+            var pointer=screen.getClass().getSuperclass().getDeclaredMethod("pointer",int.class,int.class);
+            pointer.setAccessible(true);
+            int x=field(screen,"x0").getInt(screen),y=field(screen,"y0").getInt(screen);
+            pointer.invoke(screen,x+145,y+8);
+            if(!field(screen,"timeline").getBoolean(screen)) throw new AssertionError("timeline tab");
+        }
+        if(t==6) edit(Edit.STORE,0);
+        if(t==10) new LampEditPacket(desk,Set.of(testLamp),Edit.OFF,0).send();
+        if(t==14) edit(Edit.STORE,1);
+        if(t==18) StageClient.microphone().fader(0,65);
+        if(t==20) shot(c,"show-empty");
+        var data=stage.score(desk);
+        if(t%30==0) System.out.println("[SHOW-QA] "+mode+" at="+at+" step="+showStep+" revision="+
+                (data==null ? "-" : data.revision())+" error="+stage.error()+" status="+film.status());
+        if(data==null || t<22) return;
+        if(showStep<actions.length) {
+            if(t%4==0 && data.revision()==showStep) {
+                if(showStep==4) StageClient.microphone().fader(0,87);
+                stage.send(desk,actions[showStep++]);
+            }
+            return;
+        }
+        if(data.revision()!=actions.length || data.program().loop() || data.program().cues().size()!=9) return;
+        if(done.add("program")) {
+            shot(c,"show-editor");
+            record("program");
+        }
+        if (!done.contains("start") && Files.exists(dir.resolve("consent")) && film.watching() &&
+                film.status().contains("等待演出") && done.add("start")) stage.send(desk,"play|0");
+        if(at>1600 && mode.equals("PLAYING") && done.add("playingShot")) shot(c,"show-playing");
+        if(at>1000 && t%4==0 && !Files.exists(dir.resolve("scoreMusic"))) server.execute(()->{
+            var d=(MusicConsoleBlockEntity)server.getOverworld().getBlockEntity(desk);
+            if(d.isPlaying() && d.micGain(0)==65 && Math.abs(d.getDisplayPlayProgress()-at)<300
+                    && d.getSourceUrl().startsWith("asset://") && d.timeline().program().cues().size()==9)
+                record("scoreMusic");
+        });
+        if(Files.exists(dir.resolve("audioSeat")) && done.add("pauseScore")) stage.send(desk,"pause");
+        if(!mode.equals("PAUSED")) {
+            if (done.contains("continueScore") && at>2900 && Files.exists(dir.resolve("videoContinue"))
+                    && done.add("stopScore")) stage.send(desk,"stop");
+            if (done.contains("stopScore") && mode.equals("STOPPED") && done.add("scoreStopped"))
+                server.execute(()->{
+                    var d=(MusicConsoleBlockEntity)server.getOverworld().getBlockEntity(desk);
+                    if(!d.isPlaying() && d.micGain(0)==87 && d.timeline().program().cues().size()==9) record("showDone");
+                });
+            return;
+        }
+        showWait++;
+        if(showWait==9) { shot(c,"show-pause");stage.send(desk,"seek|10000"); }
+        if(at==10000 && t%4==0 && !Files.exists(dir.resolve("seekMix"))) server.execute(()->{
+            var d=(MusicConsoleBlockEntity)server.getOverworld().getBlockEntity(desk);
+            if(!d.isPlaying() && d.micGain(0)==87 && d.getDisplayPlayProgress()==10000) record("seekMix");
+        });
+        if(at==10000 && Files.exists(dir.resolve("seekMix")) && Files.exists(dir.resolve("audienceSeek"))
+                && Files.exists(dir.resolve("videoSeek")) && done.add("seekBack"))
+            stage.send(desk,"seek|2000");
+        if(at==2000 && Files.exists(dir.resolve("audienceRewind")) && Files.exists(dir.resolve("videoRewind"))
+                && done.add("continueScore")) { shot(c,"show-rewind");stage.send(desk,"play|2000"); }
+    }

@@ -1,12 +1,13 @@
 --- a/main/com/example/audio/queue/ConsolePlaybackQueue.java
 +++ b/main/com/example/audio/queue/ConsolePlaybackQueue.java
-@@ -246,10 +246,10 @@
+@@ -249,12 +249,12 @@
+
      public static ConsolePlaybackQueue fromNbt(CompoundTag nbt, long randomSeed) {
          ConsolePlaybackQueue queue = new ConsolePlaybackQueue(randomSeed);
 -        ListTag entryList = nbt.getList("Entries", Tag.TAG_COMPOUND);
 +        ListTag entryList = nbt.getListOrEmpty("Entries");
          long maxId = 0L;
-         for (int i = 0; i < entryList.size(); i++) {
+         for (int i = 0; i < Math.min(4096, entryList.size()); i++) {
 -            CompoundTag encoded = entryList.getCompound(i);
 -            long id = encoded.getLong("EntryId");
 -            String songId = encoded.getString("SongId");
@@ -15,7 +16,9 @@
 +            String songId = encoded.getStringOr("SongId", "");
              if (id > 0L && !songId.isBlank()) {
                  queue.entries.add(new QueueEntry(id, songId));
-@@ -259,12 +259,12 @@
+                 maxId = Math.max(maxId, id);
+@@ -262,14 +262,14 @@
+         }
          queue.currentIndex = queue.entries.isEmpty()
                  ? -1
 -                : Math.max(0, Math.min(nbt.getInt("CurrentIndex"), queue.entries.size() - 1));
@@ -28,16 +31,17 @@
 +        queue.revision = Math.max(0L, nbt.getLongOr("Revision", 0L));
 +        queue.mode = PlaybackMode.fromString(nbt.getStringOr("Mode", ""), PlaybackMode.REPEAT_ALL);
 +        ListTag historyList = nbt.getListOrEmpty("History");
-         for (int i = 0; i < historyList.size(); i++) {
+         for (int i = Math.max(0, historyList.size() - 256); i < historyList.size(); i++) {
              try {
 -                long id = Long.parseLong(historyList.getString(i));
 +                long id = Long.parseLong(historyList.getStringOr(i, ""));
                  if (queue.indexOf(id) >= 0) {
                      queue.history.add(id);
+                 }
 --- a/main/com/example/block/LineArraySpeakerBlock.java
 +++ b/main/com/example/block/LineArraySpeakerBlock.java
 @@ -108,15 +108,11 @@
- 
+
      @Override
 -    public void onRemove(BlockState state, Level world, BlockPos pos, BlockState newState, boolean moved) {
 -        // 真拆除：先清音箱运行时（须在 super 移除 BE 前）
@@ -61,89 +65,112 @@
      }
 --- a/main/com/example/block/ModBlocks.java
 +++ b/main/com/example/block/ModBlocks.java
-@@ -7,4 +7,5 @@
+@@ -6,6 +6,7 @@
+ import net.minecraft.resources.ResourceKey;
  import net.minecraft.resources.ResourceLocation;
  import net.minecraft.world.level.block.Block;
 +import net.minecraft.world.level.block.state.BlockBehaviour;
  import net.minecraft.world.level.block.entity.BlockEntityType;
  import java.util.function.Function;
-@@ -15,6 +16,6 @@
+
+@@ -14,8 +15,8 @@
+                 return ResourceKey.create(BuiltInRegistries.BLOCK.key(), ResourceLocation.fromNamespaceAndPath("miningqwq", name));
          }
- 
+
 -        private static Block register(String name, Function<Block.Settings, Block> blockFactory,
 -                        Block.Settings settings) {
 +        private static Block register(String name, Function<BlockBehaviour.Properties, Block> blockFactory,
 +                        BlockBehaviour.Properties settings) {
                  ResourceKey<Block> blockKey = keyOf(name);
                  Block block = blockFactory.apply(settings.setId(blockKey));
-@@ -26,5 +27,5 @@
+                 return Registry.register(BuiltInRegistries.BLOCK, blockKey, block);
+@@ -25,55 +26,55 @@
+         public static final Block SURROUND_SPEAKER_BLOCK = register(
                          "surround_speaker",
                          SurroundSpeakerBlock::new,
 -                        Block.Settings.of()
 +                        BlockBehaviour.Properties.of()
                                          .strength(0.6f)
                                          .noOcclusion());
-@@ -33,5 +34,5 @@
+
+         public static final Block LINE_ARRAY_SPEAKER_BLOCK = register(
                          "line_array_speaker",
                          LineArraySpeakerBlock::new,
 -                        Block.Settings.of()
 +                        BlockBehaviour.Properties.of()
                                          .strength(0.6f)
                                          .noOcclusion());
-@@ -40,5 +41,5 @@
+
+         public static final Block STAGE_LAMP_BLOCK = register(
+                         "stage_lamp",
+                         StageLampBlock::new,
+-                        Block.Settings.of().strength(0.8f).noOcclusion()
++                        BlockBehaviour.Properties.of().strength(0.8f).noOcclusion()
+                                         .lightLevel(state -> state.getValue(StageLampBlock.LIT) ? state.getValue(StageLampBlock.LEVEL) : 0));
+
+         public static final Block SCAFFOLD_BLOCK = register(
                          "scaffold",
                          ScaffoldBlock::new,
 -                        Block.Settings.of()
 +                        BlockBehaviour.Properties.of()
                                          .strength(1.5f)
                                          .noOcclusion());
-@@ -47,5 +48,5 @@
+
+         public static final Block SUBWOOFER_BLOCK = register(
                          "subwoofer",
                          SubwooferBlock::new,
 -                        Block.Settings.of()
 +                        BlockBehaviour.Properties.of()
                                          .strength(1.0f)
                                          .noOcclusion());
-@@ -54,5 +55,5 @@
+
+         public static final Block TWEETER_BLOCK = register(
                          "tweeter",
                          TweeterBlock::new,
 -                        Block.Settings.of()
 +                        BlockBehaviour.Properties.of()
                                          .strength(0.4f)
                                          .noOcclusion());
-@@ -61,5 +62,5 @@
+
+         public static final Block MUSIC_CONSOLE_BLOCK = register(
                          "music_console",
                          MusicConsoleBlock::new,
 -                        Block.Settings.of()
 +                        BlockBehaviour.Properties.of()
                                          .strength(0.8f)
                                          .noOcclusion());
-@@ -68,5 +69,5 @@
+
+         public static final Block WEB_SCREEN_BLOCK = register(
                          "web_screen",
                          WebScreenBlock::new,
 -                        Block.Settings.of()
 +                        BlockBehaviour.Properties.of()
                                          .strength(1.2f)
                                          .noOcclusion());
+
 --- a/main/com/example/block/ModItems.java
 +++ b/main/com/example/block/ModItems.java
-@@ -1,5 +1,5 @@
+@@ -1,6 +1,6 @@
  package com.example.block;
- 
+
 -import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup;
 +import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab;
  import net.minecraft.core.Registry;
  import net.minecraft.core.component.DataComponents;
-@@ -80,5 +80,5 @@
+ import net.minecraft.core.registries.BuiltInRegistries;
+@@ -84,7 +84,7 @@
+                                                         new ItemLore(List.of(
                                                                          Component.literal("§7遥控器 - 远程控制控制台")))));
- 
+
 -        public static final CreativeModeTab SPEAKER_TAB = FabricItemGroup.builder()
 +        public static final CreativeModeTab SPEAKER_TAB = FabricCreativeModeTab.builder()
                          .icon(() -> new ItemStack(ModBlocks.SURROUND_SPEAKER_BLOCK))
                          .title(Component.translatable("itemGroup.miningqwq.speakers"))
+                         .displayItems((displayContext, entries) -> {
 --- a/main/com/example/block/MusicConsoleBlock.java
 +++ b/main/com/example/block/MusicConsoleBlock.java
-@@ -85,17 +85,3 @@
+@@ -85,18 +85,4 @@
+         return InteractionResult.SUCCESS;
      }
  
 -    @Override
@@ -163,7 +190,8 @@
  }
 --- a/main/com/example/block/MusicConsoleBlockEntity.java
 +++ b/main/com/example/block/MusicConsoleBlockEntity.java
-@@ -28,9 +28,10 @@
+@@ -28,18 +28,18 @@
+ import com.example.util.LoadedWorldAccess;
  import com.example.util.SaveSafety;
  import com.example.util.StageLyricsUrls;
 -import net.fabricmc.fabric.api.screenhandler.v1.ExtendedScreenHandlerFactory;
@@ -177,13 +205,16 @@
 +import net.minecraft.world.level.storage.ValueOutput;
  import net.minecraft.network.chat.Component;
  import net.minecraft.network.protocol.Packet;
-@@ -39,5 +40,4 @@
+ import net.minecraft.network.protocol.game.ClientGamePacketListener;
+ import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
  import net.minecraft.server.level.ServerLevel;
  import net.minecraft.server.level.ServerPlayer;
 -import net.minecraft.world.MenuProvider;
  import net.minecraft.world.entity.player.Inventory;
  import net.minecraft.world.entity.player.Player;
-@@ -64,5 +64,6 @@
+ import net.minecraft.world.inventory.AbstractContainerMenu;
+@@ -64,7 +64,8 @@
+  * 4. 服务器权威：所有播放控制由服务器处理
   */
  public class MusicConsoleBlockEntity extends BlockEntity
 -        implements MenuProvider, ExtendedScreenHandlerFactory<BlockPos> {
@@ -191,28 +222,36 @@
 +
      private static final Logger LOGGER = LoggerFactory.getLogger(MusicConsoleBlockEntity.class);
  
-@@ -194,5 +195,5 @@
+     private static final AtomicLong PLACEMENT_SEQUENCE = new AtomicLong(System.currentTimeMillis());
+@@ -194,7 +195,7 @@
+ 
      /**
       * 退档/区块卸载也会走这里：只注销索引，禁止 stopPlayback（会发包+markDirty 写盘）。
 -     * 真正拆方块的停播在 {@link MusicConsoleBlock#onRemove}。
 +     * 真正拆方块的停播在 {@link #preRemoveSideEffects}。
       */
      @Override
-@@ -1898,5 +1899,5 @@
+     public void setRemoved() {
+@@ -1839,7 +1840,7 @@
              final long worldSessionToken = worldSessionGeneration.capture();
+             if (!com.example.network.ConsoleAccessControl.allow(serverPlayer, "playlist", 3000)) return;
              final long importRequestToken = playlistImportGeneration.advance();
 -            serverPlayer.displayClientMessage(Component.literal("§7[MiningQwQ] 正在解析网易云歌单..."), false);
 +            serverPlayer.sendSystemMessage(Component.literal("§7[MiningQwQ] 正在解析网易云歌单..."));
-             CompletableFuture.runAsync(() -> {
+             try {
+                 MEDIA_WORKERS.execute(() -> {
                  try {
-@@ -1908,5 +1909,5 @@
+@@ -1850,7 +1851,7 @@
+                                 return;
                              }
                              if (data == null || data.meta() == null || data.tracks() == null || data.tracks().isEmpty()) {
 -                                serverPlayer.displayClientMessage(Component.literal("§c[MiningQwQ] 歌单解析失败或为空"), false);
 +                                serverPlayer.sendSystemMessage(Component.literal("§c[MiningQwQ] 歌单解析失败或为空"));
                                  return;
                              }
-@@ -1933,6 +1934,6 @@
+                             String playlistId = "netease:" + data.meta().sourcePlaylistId();
+@@ -1875,15 +1876,15 @@
+                             setChanged();
                              syncToClients();
                              SongListUpdatePacket.broadcast(this);
 -                            serverPlayer.displayClientMessage(Component.literal("§a[MiningQwQ] 歌单导入完成: " + name
@@ -221,7 +260,7 @@
 +                                    + " (" + trackIds.size() + " 首)"));
                          });
                  } catch (Exception e) {
-@@ -1940,6 +1941,6 @@
+                     requestWorld.getServer().execute(() -> {
                          if (canApplyAsyncResult(requestWorld, worldSessionToken,
                                  playlistImportGeneration, importRequestToken)) {
 -                            serverPlayer.displayClientMessage(
@@ -230,7 +269,9 @@
 +                                    Component.literal("§c[MiningQwQ] 歌单导入失败: " + e.getMessage()));
                          }
                      });
-@@ -2970,6 +2971,16 @@
+                 }
+@@ -2945,8 +2946,18 @@
+     // ==================== NBT 数据持久化 ====================
  
      @Override
 -    protected void saveAdditional(CompoundTag nbt, net.minecraft.core.HolderLookup.Provider registryLookup) {
@@ -249,21 +290,26 @@
 +        super.saveAdditional(nbt);
  
          nbt.putString("CurrentAudioSource", currentAudioSource);
-@@ -3005,5 +3016,5 @@
+         nbt.putString("SourceUrl", sourceUrl);
+@@ -2980,7 +2991,7 @@
+ 
          saveStringList(nbt, "ImportedSongs", importedSongs);
          saveStringList(nbt, "PlayQueue", playQueue);
 -        nbt.put("PlaybackQueueState", playbackQueue.writeNbt(new CompoundTag()));
 +        nbt.store("PlaybackQueueState", CompoundTag.CODEC, playbackQueue.writeNbt(new CompoundTag()));
          saveStringList(nbt, "PlaylistSongIds", new ArrayList<>(playlistSongIds));
          savePlaylists(nbt);
-@@ -3013,5 +3024,5 @@
+         nbt.putString("CurrentPlaylistId", currentPlaylistId != null ? currentPlaylistId : "");
+@@ -2988,65 +2999,60 @@
+         // 每次切歌/ESC autosave 都把整表写进 region。曲目详情已进入世界级音乐资料库，
          // 盘上只保留 ID 列表；读档后由 restoreSongsFromPersistentLibrary 填回。
          // 仍写出空列表，避免旧读档逻辑对缺失键行为不一致。
 -        nbt.put("SongInfoCache", new ListTag());
 +        nbt.childrenList("SongInfoCache");
          nbt.putBoolean("LoopPlaybackEnabled", loopPlaybackEnabled);
          nbt.putInt("MasterVolume", masterVolume);
-@@ -3020,42 +3031,37 @@
+         nbt.putInt("ScanRadius", CONTROL_HALF_SPAN_BLOCKS);
+     }
  
      @Override
 -    public void loadAdditional(CompoundTag nbt, net.minecraft.core.HolderLookup.Provider registryLookup) {
@@ -330,7 +376,8 @@
 +                    savedQueue.orElseThrow(), queueSeed(worldPosition));
          } else {
              playbackQueue = new ConsolePlaybackQueue(queueSeed(worldPosition));
-@@ -3064,12 +3070,12 @@
+             playbackQueue.replaceContext(playQueue, currentQueueIndex);
+         }
          playlistSongIds = new LinkedHashSet<>(loadStringList(nbt, "PlaylistSongIds"));
          loadPlaylists(nbt);
 -        currentPlaylistId = nbt.contains("CurrentPlaylistId") ? nbt.getString("CurrentPlaylistId") : "";
@@ -347,7 +394,9 @@
 +        masterVolume = nbt.getIntOr("MasterVolume", 100);
          scanRadius = CONTROL_HALF_SPAN_BLOCKS;
  
-@@ -3108,53 +3114,38 @@
+         if (totalDuration > 0) {
+@@ -3083,77 +3089,58 @@
+ 
      // ==================== NBT 辅助方法 ====================
  
 -    private void saveStringList(CompoundTag nbt, String key, List<String> list) {
@@ -423,7 +472,7 @@
 +            String source = pNbt.getStringOr("source", "local");
              Set<String> trackIds = new LinkedHashSet<>(loadStringList(pNbt, "trackSongIds"));
              playlists.put(playlistId, new Playlist(playlistId, name, source, trackIds));
-@@ -3162,21 +3153,17 @@
+         }
      }
  
 -    private void loadSongInfoCache(CompoundTag nbt) {
@@ -457,13 +506,16 @@
 +                songInfoCache.put(song.id, song);
              }
          }
-@@ -3191,5 +3178,5 @@
+ 
+@@ -3166,7 +3153,7 @@
+         }
  
          WorldMusicLibraryState worldState = WorldMusicLibraryService.get(serverWorld);
 -        String migrationKey = serverWorld.dimension().location() + ":" + worldPosition.toShortString();
 +        String migrationKey = serverWorld.dimension().identifier() + ":" + worldPosition.toShortString();
          if (!worldState.hasMigratedConsole(migrationKey)) {
              List<WorldSong> legacySongs = new ArrayList<>();
+             for (NeteaseMusicAPI.SongInfo song : songInfoCache.values()) {
 --- a/main/com/example/block/RemoteControllerItem.java
 +++ b/main/com/example/block/RemoteControllerItem.java
 @@ -36,5 +36,5 @@
@@ -475,23 +527,28 @@
          }
 --- a/main/com/example/block/ScaffoldBlock.java
 +++ b/main/com/example/block/ScaffoldBlock.java
-@@ -164,5 +164,5 @@
+@@ -157,7 +157,7 @@
+     @Override
      public void onPlace(BlockState state, Level world, BlockPos pos, BlockState oldState, boolean notify) {
          super.onPlace(state, world, pos, oldState, notify);
 -        if (!world.isClientSide && !oldState.is(this)) {
 +        if (!world.isClientSide() && !oldState.is(this)) {
              BlockState updated = withConnections(state, world, pos);
              if (updated != state) {
+                 world.setBlock(pos, updated, Block.UPDATE_CLIENTS);
 --- a/main/com/example/block/ScreenClusterRegistry.java
 +++ b/main/com/example/block/ScreenClusterRegistry.java
-@@ -81,5 +81,5 @@
+@@ -110,7 +110,7 @@
+         List<BlockPos> orderedSeeds = seedPositions.stream()
                  .filter(pos -> pos != null)
                  .map(BlockPos::immutable)
 -                .sorted(Comparator.comparingInt(BlockPos::getY)
 +                .sorted(Comparator.<BlockPos>comparingInt(BlockPos::getY)
                          .thenComparingInt(BlockPos::getX)
                          .thenComparingInt(BlockPos::getZ))
-@@ -164,8 +164,7 @@
+                 .toList();
+@@ -193,10 +193,9 @@
+         MiningQwQMod.LOGGER.info("[WebScreen] auto-cluster bbox {}x{} members={} at {} facing={}",
                  width, height, formed, origin, facing);
          if (notifyPlayer != null) {
 -            notifyPlayer.displayClientMessage(
@@ -502,16 +559,20 @@
 +                            .withStyle(ChatFormatting.GREEN));
          } else {
              notifyNearby(world, origin, width, height, formed);
-@@ -292,5 +291,5 @@
+         }
+@@ -321,7 +320,7 @@
+                 continue;
              }
              if (player.distanceToSqr(origin.getX() + 0.5, origin.getY() + 0.5, origin.getZ() + 0.5) <= 48 * 48) {
 -                player.displayClientMessage(msg, true);
 +                player.sendOverlayMessage(msg);
              }
          }
+     }
 --- a/main/com/example/block/SpeakerBlockEntity.java
 +++ b/main/com/example/block/SpeakerBlockEntity.java
-@@ -9,7 +9,9 @@
+@@ -8,15 +8,16 @@
+ import com.example.network.StopSpeakerPacket;
  import com.example.screen.SpeakerScreenHandler;
  import com.example.util.SaveSafety;
 -import net.fabricmc.fabric.api.screenhandler.v1.ExtendedScreenHandlerFactory;
@@ -522,20 +583,24 @@
 +import net.minecraft.world.level.storage.ValueOutput;
  import net.minecraft.network.chat.Component;
  import net.minecraft.network.protocol.Packet;
-@@ -17,5 +19,4 @@
+ import net.minecraft.network.protocol.game.ClientGamePacketListener;
  import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
  import net.minecraft.server.level.ServerLevel;
 -import net.minecraft.world.MenuProvider;
  import net.minecraft.world.entity.player.Inventory;
  import net.minecraft.world.entity.player.Player;
-@@ -46,5 +47,5 @@
+ import net.minecraft.world.inventory.AbstractContainerMenu;
+@@ -45,7 +46,7 @@
+  * 每种类型有默认配置，但玩家可以完全自定义。
   */
  public class SpeakerBlockEntity extends BlockEntity
 -        implements MenuProvider, ExtendedScreenHandlerFactory<BlockPos> {
 +        implements ExtendedMenuProvider<BlockPos> {
      private static final Logger LOGGER = LoggerFactory.getLogger(SpeakerBlockEntity.class);
  
-@@ -131,13 +132,10 @@
+     // 音响类型（三种音色角色）
+@@ -130,15 +131,12 @@
+     }
  
      /**
 -     * 各音箱方块 {@code onStateReplaced} 共用：仅在真拆除时清理（须在 super 之前调用）。
@@ -555,7 +620,9 @@
 +        super.preRemoveSideEffects(pos, state);
      }
  
-@@ -556,6 +554,6 @@
+     /**
+@@ -556,8 +554,8 @@
+     // ==================== NBT 数据持久化 ====================
  
      @Override
 -    protected void saveAdditional(CompoundTag nbt, net.minecraft.core.HolderLookup.Provider registryLookup) {
@@ -564,7 +631,9 @@
 +        super.saveAdditional(nbt);
  
          // 保存音响类型
-@@ -589,16 +587,16 @@
+         nbt.putString("SpeakerType", speakerType != null ? speakerType.name() : SpeakerType.TWEETER.name());
+@@ -590,18 +588,18 @@
+     }
  
      @Override
 -    public void loadAdditional(CompoundTag nbt, net.minecraft.core.HolderLookup.Provider registryLookup) {
@@ -589,7 +658,9 @@
 +        String profileName = nbt.getStringOr("SoundProfile", "");
          try {
              soundProfile = SoundProfile.valueOf(profileName);
-@@ -608,18 +606,18 @@
+         } catch (IllegalArgumentException e) {
+@@ -609,21 +607,21 @@
+         }
          soundProfile = speakerType.sanitizeProfile(soundProfile);
  
 -        channelMode = SpeakerChannelMode.fromString(nbt.getString("ChannelMode"));
@@ -613,18 +684,21 @@
 -        playbackStartTime = nbt.getLong("PlaybackStartTime");
 -
 -        long posLong = nbt.getLong("ConsolePos");
+-        if (posLong != 0 || nbt.getBoolean("HasConsolePos")) {
 +        isScheduled = nbt.getBooleanOr("IsScheduled", false);
 +        scheduledStartTime = nbt.getLongOr("ScheduledStartTime", 0L);
 +        playbackStartTime = nbt.getLongOr("PlaybackStartTime", 0L);
 +
 +        long posLong = nbt.getLongOr("ConsolePos", 0L);
-         if (posLong != 0) {
++        if (posLong != 0 || nbt.getBooleanOr("HasConsolePos", false)) {
              consolePos = BlockPos.of(posLong);
+         } else {
+             consolePos = null;
 --- a/main/com/example/block/SubwooferBlock.java
 +++ b/main/com/example/block/SubwooferBlock.java
 @@ -92,8 +92,3 @@
      }
- 
+
 -    @Override
 -    protected void onRemove(BlockState state, Level world, BlockPos pos, BlockState newState, boolean moved) {
 -        SpeakerBlockEntity.handleStateReplaced(world, pos, state, newState);
@@ -635,7 +709,7 @@
 +++ b/main/com/example/block/SurroundSpeakerBlock.java
 @@ -91,8 +91,3 @@
      }
- 
+
 -    @Override
 -    protected void onRemove(BlockState state, Level world, BlockPos pos, BlockState newState, boolean moved) {
 -        SpeakerBlockEntity.handleStateReplaced(world, pos, state, newState);
@@ -646,7 +720,7 @@
 +++ b/main/com/example/block/TweeterBlock.java
 @@ -82,8 +82,3 @@
      }
- 
+
 -    @Override
 -    protected void onRemove(BlockState state, Level world, BlockPos pos, BlockState newState, boolean moved) {
 -        SpeakerBlockEntity.handleStateReplaced(world, pos, state, newState);
@@ -655,9 +729,10 @@
  }
 --- a/main/com/example/block/WebScreenBlock.java
 +++ b/main/com/example/block/WebScreenBlock.java
-@@ -103,15 +103,4 @@
+@@ -103,17 +103,6 @@
+         }
      }
- 
+
 -    @Override
 -    protected void onRemove(BlockState state, Level world, BlockPos pos, BlockState newState, boolean moved) {
 -        // 必须在 super 移除 BE 之前处理：仅「真拆除」解散集群，退档卸载不会进这里。
@@ -669,25 +744,31 @@
 -        }
 -        super.onRemove(state, world, pos, newState, moved);
 -    }
- 
+
      private boolean isHoldingWebScreenBlock(Player player) {
+         return isWebScreenBlockItem(player.getMainHandItem()) || isWebScreenBlockItem(player.getOffhandItem());
 --- a/main/com/example/block/WebScreenBlockEntity.java
 +++ b/main/com/example/block/WebScreenBlockEntity.java
-@@ -16,4 +16,6 @@
+@@ -16,6 +16,8 @@
+ import net.minecraft.core.BlockPos;
  import net.minecraft.core.Direction;
  import net.minecraft.nbt.CompoundTag;
 +import net.minecraft.world.level.storage.ValueInput;
 +import net.minecraft.world.level.storage.ValueOutput;
  import net.minecraft.network.protocol.Packet;
  import net.minecraft.network.protocol.game.ClientGamePacketListener;
-@@ -432,5 +434,5 @@
+ import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+@@ -419,7 +421,7 @@
+             injectTimebaseAlignIfNeeded();
  
              try {
 -                if (browser.getRenderer() != null && browser.getRenderer().getTextureID() > 0) {
 +                if (browser.getRenderer() != null && browser.getRenderer().isTextureReady()) {
                      clientDisplayState = ClientDisplayState.READY;
                  } else if (clientDisplayState != ClientDisplayState.FAILED) {
-@@ -892,6 +894,12 @@
+                     clientDisplayState = ClientDisplayState.LOADING;
+@@ -879,8 +881,14 @@
+     // ================== NBT ==================
  
      @Override
 -    protected void saveAdditional(CompoundTag nbt, net.minecraft.core.HolderLookup.Provider registryLookup) {
@@ -702,7 +783,9 @@
 +        super.saveAdditional(nbt);
          nbt.putString("WebUrl", url);
  
-@@ -913,27 +921,27 @@
+         if (clusterOrigin != null) {
+@@ -901,29 +909,29 @@
+     }
  
      @Override
 -    public void loadAdditional(CompoundTag nbt, net.minecraft.core.HolderLookup.Provider registryLookup) {
@@ -744,23 +827,35 @@
 +            int idx = nbt.getIntOr("ClusterFacingIdx", 0);
              Direction[] all = Direction.values();
              if (idx >= 0 && idx < all.length) {
-@@ -944,5 +952,5 @@
+                 clusterFacing = all[idx];
+@@ -932,11 +940,11 @@
+             clusterFacing = null;
          }
  
 -        displayMode = ScreenDisplayMode.fromString(nbt.contains("DisplayMode") ? nbt.getString("DisplayMode") : "");
-+        displayMode = ScreenDisplayMode.fromString(nbt.getStringOr("DisplayMode", ""));
-         // 始终允许网页出声。旧档 MuteWebAudio=true 会配合 MutationObserver 把音量锁死，
-         // 用户在 B 站 UI 无法取消静音——因此忽略存档中的强制静音位。
-@@ -989,5 +997,5 @@
++        displayMode = ScreenDisplayMode.fromString(nbt.getStringOr("DisplayMode",""));
+         BlockPos previousOwner=stageOwner;
+         boolean wasMuted=muteWebAudio;
+-        stageOwner=nbt.contains("StageOwner") ? BlockPos.of(nbt.getLong("StageOwner")) : null;
+-        muteWebAudio=stageOwner!=null && nbt.getBoolean("MuteWebAudio");
++        stageOwner=nbt.getLong("StageOwner").map(BlockPos::of).orElse(null);
++        muteWebAudio=stageOwner!=null && nbt.getBooleanOr("MuteWebAudio",false);
+         if (level!=null && level.isClientSide() && isClusterOrigin()
+                 && (!Objects.equals(previousOwner,stageOwner) || wasMuted!=muteWebAudio || !Objects.equals(previousUrl,url))) {
+             if (!url.isEmpty()) routeAudio();
+@@ -984,7 +992,7 @@
+     /**
       * 退档/卸载也会调用：客户端只关浏览器；服务端禁止 dissolve 集群。
       * 否则一次退出会对所有屏幕 rewrite 布局并 markDirty → 极易半截档/空世界。
 -     * 真正拆除走 {@link WebScreenBlock#onRemove} → {@link #onBlockBroken()}。
 +     * 真正拆除走 {@link #preRemoveSideEffects} → {@link #onBlockBroken()}。
       */
      @Override
+     public void setRemoved() {
 --- a/main/com/example/data/WorldMusicLibraryState.java
 +++ b/main/com/example/data/WorldMusicLibraryState.java
-@@ -16,4 +16,13 @@
+@@ -15,14 +15,24 @@
+ import net.minecraft.nbt.Tag;
  import net.minecraft.server.level.ServerLevel;
  import net.minecraft.world.level.saveddata.SavedData;
 +import net.minecraft.world.level.saveddata.SavedDataType;
@@ -774,7 +869,7 @@
 +import java.nio.file.Path;
  
  /** Server-authoritative music catalog and library shared by every dimension in one save. */
-@@ -21,7 +30,8 @@
+ public final class WorldMusicLibraryState extends SavedData {
      public static final String STORAGE_KEY = "miningqwq_music_library";
      public static final int CURRENT_SCHEMA_VERSION = 1;
 -    public static final Factory<WorldMusicLibraryState> TYPE = new Factory<>(
@@ -785,7 +880,9 @@
 +            CompoundTag.CODEC.xmap(tag -> fromNbt(tag, null), state -> state.save(new CompoundTag(), null)),
              null);
  
-@@ -39,17 +49,41 @@
+     private int schemaVersion = CURRENT_SCHEMA_VERSION;
+@@ -38,19 +48,43 @@
+         if (world == null || world.getServer() == null) {
              throw new IllegalArgumentException("Server world is required");
          }
 -        ServerLevel overworld = world.getServer().overworld();
@@ -835,7 +932,9 @@
 +            WorldSong song = readSong(songList.getCompoundOrEmpty(i));
              if (song.isValid()) {
                  state.songs.put(song.id(), song);
-@@ -61,13 +95,13 @@
+             }
+@@ -60,15 +94,15 @@
+         state.favoriteSongIds.retainAll(state.songs.keySet());
          state.librarySongIds.retainAll(state.songs.keySet());
  
 -        ListTag playlistList = nbt.getList("Playlists", Tag.TAG_COMPOUND);
@@ -855,13 +954,17 @@
 +                    entry.getStringOr("CoverUrl", ""));
              if (playlist.isValid()) {
                  state.playlists.put(playlist.playlistId(), playlist);
-@@ -79,5 +113,4 @@
+             }
+@@ -78,7 +112,6 @@
+         return state;
      }
  
 -    @Override
      public CompoundTag save(CompoundTag nbt, HolderLookup.Provider lookup) {
          nbt.putInt("SchemaVersion", schemaVersion);
-@@ -312,11 +345,11 @@
+         nbt.putLong("Revision", revision);
+@@ -319,13 +352,13 @@
+ 
      private static WorldSong readSong(CompoundTag entry) {
          return new WorldSong(
 -                entry.getString("Id"),
@@ -880,7 +983,9 @@
 +                entry.getStringOr("AlbumPic", ""));
      }
  
-@@ -335,8 +368,8 @@
+     private static ListTag writeStrings(Collection<String> values) {
+@@ -342,10 +375,10 @@
+     }
  
      private static List<String> readStrings(CompoundTag nbt, String key) {
 -        ListTag list = nbt.getList(key, Tag.TAG_STRING);
@@ -890,28 +995,21 @@
 -            String value = clean(list.getString(i));
 +            String value = clean(list.getStringOr(i, ""));
              if (!value.isBlank()) {
-                 values.add(value);
+                 values.add("MigratedConsoles".equals(key) ? value : CatalogFields.id(value));
+             }
 --- a/main/com/example/mixin/MinecraftServerSaveMixin.java
 +++ b/main/com/example/mixin/MinecraftServerSaveMixin.java
-@@ -5,5 +5,4 @@
- import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
- import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
--import net.minecraft.client.server.IntegratedServer;
- import net.minecraft.server.MinecraftServer;
- import org.slf4j.Logger;
-@@ -29,9 +28,9 @@
+@@ -27,7 +27,7 @@
+
      private static final Logger LOGGER = LoggerFactory.getLogger(MinecraftServerSaveMixin.class);
- 
+
 -    @WrapMethod(method = "saveAll")
 +    @WrapMethod(method = "saveEverything(ZZZ)Z")
      private boolean miningqwq$wrapSaveAll(
              boolean suppressLogs, boolean flush, boolean force, Operation<Boolean> original) {
          final boolean effectiveFlush = flush
--                || ((Object) this) instanceof IntegratedServer;
-+                || !((MinecraftServer) (Object) this).isDedicatedServer();
-         return WorldSaveMutex.callExclusive("saveAll", () -> {
-             SaveSafety.enterWorldSave("saveAll");
-@@ -57,9 +56,9 @@
+@@ -55,7 +55,7 @@
+     /**
       * shutdown 与部分路径直接调 {@code save}；与 saveAll 共用可重入锁。
       */
 -    @WrapMethod(method = "save")
@@ -919,24 +1017,24 @@
      private boolean miningqwq$wrapSave(
              boolean suppressLogs, boolean flush, boolean force, Operation<Boolean> original) {
          final boolean effectiveFlush = flush
--                || ((Object) this) instanceof IntegratedServer;
-+                || !((MinecraftServer) (Object) this).isDedicatedServer();
-         return WorldSaveMutex.callExclusive("save", () -> {
-             SaveSafety.enterWorldSave("save");
-@@ -84,5 +83,5 @@
- 
+@@ -82,7 +82,7 @@
+     }
+
      /** 真正执行「Saving players / Saving worlds」的方法（不是 stop）。 */
 -    @WrapMethod(method = "shutdown")
 +    @WrapMethod(method = "stopServer()V")
      private void miningqwq$wrapShutdown(Operation<Void> original) {
          SaveSafety.suppressDirtyWrites(true);
-@@ -101,5 +100,5 @@
+         SaveSafety.enterWorldSave("shutdown");
+@@ -99,7 +99,7 @@
+     /**
       * stop() 只置 running=false，仍尽早 suppress，缩短断开到 shutdown 之间的脏写窗口。
       */
 -    @Inject(method = "stop", at = @At("HEAD"))
 +    @Inject(method = "halt(Z)V", at = @At("HEAD"))
      private void miningqwq$onStopHead(boolean joinThreads, CallbackInfo ci) {
          SaveSafety.suppressDirtyWrites(true);
+     }
 --- a/main/com/example/mixin/UtilTimeSafetyMixin.java
 +++ b/main/com/example/mixin/UtilTimeSafetyMixin.java
 @@ -4,9 +4,10 @@
@@ -945,7 +1043,7 @@
 -import net.minecraft.Util;
 +import net.minecraft.util.Util;
  import org.spongepowered.asm.mixin.Mixin;
- 
+
  /**
 - * 防止集成服在客户端已销毁 GLFW 后，{@code Util.getMeasuringTimeNano()} 再调
 + * 26.3 的客户端通过 SDL 设置计时源。保留退场保护，以应对渲染后端已关闭的情况。
@@ -954,13 +1052,13 @@
   * <p>
 @@ -23,10 +24,10 @@
  public class UtilTimeSafetyMixin {
- 
+
 -    @WrapMethod(method = "getMeasuringTimeNano")
 +    @WrapMethod(method = "getNanos()J")
      private static long miningqwq$safeMeasuringTimeNano(Operation<Long> original) {
          return SafeTimeSource.measureNano(() -> original.call());
      }
- 
+
 -    @WrapMethod(method = "getMeasuringTimeMs")
 +    @WrapMethod(method = "getMillis()J")
      private static long miningqwq$safeMeasuringTimeMs(Operation<Long> original) {

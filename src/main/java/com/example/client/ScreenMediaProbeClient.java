@@ -33,6 +33,18 @@ public final class ScreenMediaProbeClient {
     private static final AtomicBoolean HANDLER_REGISTERED = new AtomicBoolean();
     private static final AtomicReference<String> LAST_PROBE_TEXT = new AtomicReference<>("");
 
+    private static volatile String nonce = java.util.UUID.randomUUID().toString();
+
+    public static String probe(BlockPos pos) {
+        return StageAudioResolver.buildProbeScript(pos).replace("__|", "__|" + nonce + "|");
+    }
+
+    public static void clear() {
+        LAST_PROBE_TEXT.set("");
+        LAST_REPORTED.clear();
+        nonce = java.util.UUID.randomUUID().toString();
+    }
+
     private static long nextScanAtMs = 0L;
 
     private ScreenMediaProbeClient() {
@@ -71,12 +83,12 @@ public final class ScreenMediaProbeClient {
             client.addDisplayHandler(new CefDisplayHandlerAdapter() {
                 @Override
                 public void onTitleChange(CefBrowser browser, String title) {
-                    acceptProbeText(title);
+                    if (browser == StageBrowserHub.peek()) acceptProbeText(title);
                 }
 
                 @Override
                 public void onAddressChange(CefBrowser browser, CefFrame frame, String url) {
-                    if (frame != null && !frame.isMain()) {
+                    if (browser != StageBrowserHub.peek() || (frame != null && !frame.isMain())) {
                         return;
                     }
                     LAST_PROBE_TEXT.set("");
@@ -89,7 +101,7 @@ public final class ScreenMediaProbeClient {
                 @Override
                 public boolean onConsoleMessage(CefBrowser browser, org.cef.CefSettings.LogSeverity level,
                         String message, String source, int line) {
-                    if (message != null && (message.contains("//__MQ__|") || message.contains("//__MQV__|"))) {
+                    if (browser == StageBrowserHub.peek() && message != null && (message.contains("//__MQ__|") || message.contains("//__MQV__|"))) {
                         acceptProbeText(message);
                     }
                     return false;
@@ -104,7 +116,13 @@ public final class ScreenMediaProbeClient {
         if (text == null || text.isEmpty()) {
             return;
         }
-        LAST_PROBE_TEXT.set(text);
+        String token = nonce;
+        if (text.length() > 32768 || !text.contains("__|" + token + "|")) return;
+        String clean = text.replace("__|" + token + "|", "__|");
+        for (String marker : java.util.List.of("//__MQ__|", "//__MQV__|", "//__MQC__|", "//__MQP__|")) {
+            if (text.replace(marker + token + "|", "").contains(marker)) return;
+        }
+        LAST_PROBE_TEXT.set(clean);
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc != null) {
             mc.execute(() -> applyLatestProbe(false));
@@ -177,25 +195,6 @@ public final class ScreenMediaProbeClient {
                 }
             }
         }
-        reportDirectorClock(probed);
-    }
-
-    private static void reportDirectorClock(String probed) {
-        net.minecraft.util.math.BlockPos consolePos = StagePlaybackDirector.consolePos();
-        if (consolePos == null) {
-            return;
-        }
-        String live = StageBrowserHub.currentUrlOr("");
-        String probedPage = StageAudioResolver.parsePageUrlFromTitle(probed);
-        String syncUrl = LiveWebUrlSync.canonicalWatchPageUrl(!probedPage.isEmpty() ? probedPage : live);
-        if (syncUrl.isEmpty() && live.isEmpty() && (probed == null || probed.isEmpty())) {
-            return;
-        }
-        StageAudioResolver.MediaClock clock = StageAudioResolver.parseMediaClockFromTitle(probed);
-        com.example.network.StagePlaybackReportPacket.send(
-                consolePos,
-                !syncUrl.isEmpty() ? syncUrl : live,
-                !clock.detected() || clock.playing(),
-                clock.positionSec());
+        // The active preview owns clock reporting, including its one-second heartbeat.
     }
 }

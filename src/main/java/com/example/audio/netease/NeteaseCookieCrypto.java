@@ -14,13 +14,13 @@ import java.util.Base64;
 import java.util.Locale;
 
 /**
- * Cookie 本地加密：AES-GCM，密钥由本机用户环境派生（非网络密钥分发）。
+ * Cookie 本地加密：AES-GCM，新密钥在本机随机生成，仅迁移历史配置时读取旧格式。
  * <p>
  * 目标是避免 {@code netease_source.json} 明文泄露 {@code MUSIC_U}；
- * 不能防御「同一用户账户下的恶意程序」——该程序可读同环境派生密钥。
+ * 不能防御「同一用户账户下的恶意程序」——该程序可读本地密钥文件。
  */
 public final class NeteaseCookieCrypto {
-    private static final String PREFIX = "v1:";
+    private static final String PREFIX = "v2:";
     private static final int GCM_TAG_BITS = 128;
     private static final int IV_LEN = 12;
     private static final String APP_SALT = "miningqwq-netease-cookie-v1";
@@ -29,7 +29,7 @@ public final class NeteaseCookieCrypto {
     }
 
     public static boolean isEncryptedBlob(String raw) {
-        return raw != null && raw.startsWith(PREFIX) && raw.length() > PREFIX.length() + 16;
+        return raw != null && (raw.startsWith(PREFIX) || raw.startsWith("v1:")) && raw.length() > PREFIX.length() + 16;
     }
 
     public static String encrypt(String plaintext) {
@@ -40,7 +40,7 @@ public final class NeteaseCookieCrypto {
             byte[] iv = new byte[IV_LEN];
             new SecureRandom().nextBytes(iv);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, deriveKey(), new GCMParameterSpec(GCM_TAG_BITS, iv));
+            cipher.init(Cipher.ENCRYPT_MODE, localKey(true), new GCMParameterSpec(GCM_TAG_BITS, iv));
             byte[] cipherBytes = cipher.doFinal(plaintext.getBytes(StandardCharsets.UTF_8));
             ByteBuffer buf = ByteBuffer.allocate(iv.length + cipherBytes.length);
             buf.put(iv);
@@ -71,13 +71,36 @@ public final class NeteaseCookieCrypto {
             byte[] cipherBytes = new byte[all.length - IV_LEN];
             System.arraycopy(all, IV_LEN, cipherBytes, 0, cipherBytes.length);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, deriveKey(), new GCMParameterSpec(GCM_TAG_BITS, iv));
+            cipher.init(Cipher.DECRYPT_MODE, blob.startsWith(PREFIX) ? localKey(false) : deriveKey(), new GCMParameterSpec(GCM_TAG_BITS, iv));
             byte[] plain = cipher.doFinal(cipherBytes);
             return new String(plain, StandardCharsets.UTF_8).trim();
         } catch (Exception e) {
             MiningQwQMod.LOGGER.warn("[NeteaseCookieCrypto] decrypt failed (wrong machine/user?): {}", e.getMessage());
             return "";
         }
+    }
+
+    private static synchronized SecretKey localKey(boolean create) throws java.io.IOException {
+        var dir = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("miningqwq");
+        var path = dir.resolve("netease_public.key");
+        if (create && !java.nio.file.Files.exists(path)) {
+            java.nio.file.Files.createDirectories(dir);
+            var temp = java.nio.file.Files.createTempFile(dir, "netease-key-", ".tmp");
+            try {
+                com.example.audio.NeteaseAudioSourceConfig.hardenFilePermissions(temp);
+                if (com.example.audio.NeteaseAudioSourceConfig.isLastPermissionHardenFailed())
+                    throw new java.io.IOException("Cannot protect key file");
+                byte[] key = new byte[32];
+                new SecureRandom().nextBytes(key);
+                java.nio.file.Files.write(temp, key);
+                java.nio.file.Files.move(temp, path);
+            } finally {
+                java.nio.file.Files.deleteIfExists(temp);
+            }
+        }
+        if (java.nio.file.Files.isSymbolicLink(path) || java.nio.file.Files.size(path) != 32)
+            throw new java.io.IOException("Invalid key file");
+        return new SecretKeySpec(java.nio.file.Files.readAllBytes(path), "AES");
     }
 
     private static SecretKey deriveKey() {

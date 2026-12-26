@@ -32,7 +32,8 @@ public record WorldLibraryRequestPacket(BlockPos consolePos) implements CustomPa
         PayloadTypeRegistry.playC2S().register(PACKET_ID, CODEC);
         ServerPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) ->
                 context.server().execute(() -> {
-                    var world = context.player().getServerWorld();
+                    if (!ConsoleAccessControl.allow(context.player(), "WorldLibraryRequestPacket", 500)) return;
+                var world = context.player().getServerWorld();
                     var blockEntity = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
                     if (!(blockEntity instanceof MusicConsoleBlockEntity console)
                             || !ConsoleAccessControl.canControlConsole(context.player(), console)) {

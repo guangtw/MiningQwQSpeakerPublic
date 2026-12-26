@@ -1,0 +1,22 @@
+{
+  "version": "1.21.4",
+  "jar": "MiningQwQ-1.0.1-public.1.jar",
+  "rinku": "rinku-fabric-3.0.4-1.21.1.jar",
+  "jarSha256": "b402e6ab7b4679138b9e3c969975056d3b23706a5b11b36d499920ea2b011d80",
+  "dark": true,
+  "restored": true,
+  "white": true,
+  "release": true,
+  "stored": true,
+  "altered": true,
+  "fade": true,
+  "recall": true,
+  "remote": true,
+  "liveBand": true,
+  "view": true,
+  "deleted": true,
+  "exit": [
+    0,
+    0
+  ]
+}

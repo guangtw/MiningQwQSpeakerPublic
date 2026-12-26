@@ -48,7 +48,7 @@ public final class WallReturnSolver {
         return ear.lerp(image, earHeight / (earHeight + srcHeight));
     }
 
-    public static List<Return> solve(WorldProbe world, List<Plane> planes, Vec3d ear, Vec3d source,
+    public static List<Return> solve(RayEnvironment world, List<Plane> planes, Vec3d ear, Vec3d source,
                                      float support, boolean submerged) {
         if (planes.isEmpty() || support <= 0f || world == null) return List.of();
         List<Return> returns = new ArrayList<>(6);

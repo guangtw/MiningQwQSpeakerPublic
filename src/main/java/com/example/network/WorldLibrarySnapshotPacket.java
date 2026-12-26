@@ -144,6 +144,6 @@ public record WorldLibrarySnapshotPacket(
         if (ids == null || ids.isEmpty()) {
             return List.of();
         }
-        return List.copyOf(ids.subList(0, Math.min(maximum, ids.size())));
+        return ids.stream().limit(maximum).map(com.example.data.CatalogFields::id).toList();
     }
 }

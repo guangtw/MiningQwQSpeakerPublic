@@ -1,0 +1,106 @@
+--- a/main/com/example/stagelink/ScreeningClient.java
++++ b/main/com/example/stagelink/ScreeningClient.java
+@@ -7,5 +7,5 @@
+ import java.util.*;
+ import java.util.function.Consumer;
+-import net.minecraft.Util;
++import org.lwjgl.sdl.SDLMisc;
+ import net.minecraft.client.Minecraft;
+ import net.minecraft.core.BlockPos;
+@@ -40,5 +40,5 @@
+         status = message;
+         var player = Minecraft.getInstance().player;
+-        if (player != null) player.displayClientMessage(Component.literal("StageLink · "+message),true);
++        if (player != null) player.sendSystemMessage(Component.literal("StageLink · "+message));
+     }
+ 
+@@ -67,5 +67,5 @@
+ 
+     public void host(BlockPos pos, int capacity) {
+-        requestHost(pos, capacity, uri -> Util.getPlatform().openUri(uri));
++        requestHost(pos, capacity, uri -> SDLMisc.SDL_OpenURL(uri.toString()));
+     }
+ 
+@@ -116,5 +116,5 @@
+         if (n == null) return;
+         var client = Minecraft.getInstance();
+-        client.setScreen(new ScreeningInvite(n, Math.min(n.quality(),quality), key.equals(recovery), (choice,remember) -> {
++        client.gui.setScreen(new ScreeningInvite(n, Math.min(n.quality(),quality), key.equals(recovery), (choice,remember) -> {
+             if (StageClient.screening() != this) return;
+             if (choice < 0) { declined.add(key); remembered.remove(n.trustKey()); return; }
+@@ -350,5 +350,5 @@
+         long now = System.nanoTime();
+         if (pending != null && ticks-requestAt>160) { endSource(); note("放映申请超时"); }
+-        if (ticks>170 && prompt != null && c.screen == null && c.getOverlay() == null) {
++        if (ticks>170 && prompt != null && c.gui.screen() == null && c.gui.overlay() == null) {
+             var key = prompt;
+             prompt = null;
+--- a/main/com/example/stagelink/ScreeningDirectory.java
++++ b/main/com/example/stagelink/ScreeningDirectory.java
+@@ -54,6 +54,6 @@
+         boolean valid() {
+             return seconds - heartbeat <= 12 && !desk.isRemoved() && host.isAlive() && !host.isSpectator()
+-                    && desk.getLevel() == host.serverLevel()
+-                    && LoadedWorldAccess.getBlockEntity(host.serverLevel(), desk.getBlockPos()) == desk
++                    && desk.getLevel() == host.level()
++                    && LoadedWorldAccess.getBlockEntity(host.level(), desk.getBlockPos()) == desk
+                     && ConsoleAccessControl.canControlConsole(host,desk);
+         }
+@@ -63,5 +63,5 @@
+         boolean nearby(ServerPlayer player) {
+             if (player == host) return true;
+-            if (player.serverLevel() != desk.getLevel() || patch == null || !player.isAlive()) return false;
++            if (player.level() != desk.getLevel() || patch == null || !player.isAlive()) return false;
+             var pos = player.blockPosition();
+             return pos.distSqr(desk.getBlockPos()) <= 64 * 64 ||
+@@ -100,5 +100,5 @@
+                 return true;
+             });
+-            for (var player : host.serverLevel().players()) {
++            for (var player : host.level().players()) {
+                 if (nearby(player) && (invited.add(player) || !notice.equals(info)))
+                     send(player,FILM_INVITE,id,info);
+@@ -123,5 +123,5 @@
+         if (!ConsoleAccessControl.allow(p,"film-host",700) || p.isSpectator() ||
+                 !(p.containerMenu instanceof MusicConsoleScreenHandler h)
+-                || !(LoadedWorldAccess.getBlockEntity(p.serverLevel(),h.getConsolePos()) instanceof MusicConsoleBlockEntity desk)
++                || !(LoadedWorldAccess.getBlockEntity(p.level(),h.getConsolePos()) instanceof MusicConsoleBlockEntity desk)
+                 || !ConsoleAccessControl.canControlConsole(p,desk)) {
+             send(p,FILM_DENY,msg.session(),"请在有操作权限的控制台开播放映");
+--- a/main/com/example/stagelink/ScreeningInvite.java
++++ b/main/com/example/stagelink/ScreeningInvite.java
+@@ -2,5 +2,5 @@
+ 
+ import java.util.function.BiConsumer;
+-import net.minecraft.client.gui.GuiGraphics;
++import net.minecraft.client.gui.GuiGraphicsExtractor;
+ import net.minecraft.client.gui.components.Button;
+ import net.minecraft.client.gui.screens.Screen;
+@@ -59,15 +59,15 @@
+     @Override public boolean isPauseScreen() { return false; }
+ 
+-    @Override public void render(GuiGraphics c,int mouseX,int mouseY,float delta) {
++    @Override public void extractRenderState(GuiGraphicsExtractor c,int mouseX,int mouseY,float delta) {
+         c.fill(0,0,width,height,0x90070b12);
+         c.fill(x,y,x+w,y+157,0xff121925);
+         c.fill(x,y,x+w,y+2,0xff79f5cf);
+-        c.drawString(font,title,x+12,y+14,0xfff0f4fb,false);
++        c.text(font,title,x+12,y+14,0xfff0f4fb,false);
+         int count = options.length;
+         c.fill(x+11+(w-22)*indexOfChoice()/count,y+56,x+9+(w-22)*(indexOfChoice()+1)/count,y+58,0xff79f5cf);
+-        c.drawString(font,Component.literal(Screening.QUALITY[choice]+"  ·  约 "+
++        c.text(font,Component.literal(Screening.QUALITY[choice]+"  ·  约 "+
+                 new String[]{"0.02","0.23","0.7","1.2","1.9"}[choice]+" GB / 小时"),x+12,y+64,0xff79f5cf,false);
+-        c.drawString(font,Component.literal(hint()),x+12,y+77,0xffa2afc5,false);
+-        c.drawString(font,Component.literal(detail()),x+12,y+88,0xffa2afc5,false);
++        c.text(font,Component.literal(hint()),x+12,y+77,0xffa2afc5,false);
++        c.text(font,Component.literal(detail()),x+12,y+88,0xffa2afc5,false);
+         int index=0;
+         for (var child:children()) if (child instanceof Button button) {
+@@ -81,5 +81,5 @@
+             if (button.isFocused()) c.fill(bx+4,by+bh-2,bx+bw-4,by+bh-1,primary ? 0xff121925 : 0xff79f5cf);
+             var label=button.getMessage();
+-            c.drawString(font,label,bx+(bw-font.width(label))/2,by+(bh-8)/2,
++            c.text(font,label,bx+(bw-font.width(label))/2,by+(bh-8)/2,
+                     primary ? 0xff0a1920 : selected ? 0xff79f5cf : 0xfff0f4fb,false);
+             index++;

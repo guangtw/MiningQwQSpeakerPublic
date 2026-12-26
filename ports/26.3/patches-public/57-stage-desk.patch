@@ -1,0 +1,188 @@
+--- a/main/com/example/screen/ConsoleSurface.java
++++ b/main/com/example/screen/ConsoleSurface.java
+@@ -5,7 +5,10 @@
+ import java.util.ArrayList;
+ import java.util.List;
+ import java.util.function.IntConsumer;
+-import net.minecraft.client.gui.GuiGraphics;
++import net.minecraft.client.gui.GuiGraphicsExtractor;
++import com.mojang.blaze3d.platform.InputConstants;
++import net.minecraft.client.input.MouseButtonEvent;
++import net.minecraft.client.input.KeyEvent;
+ import net.minecraft.client.gui.components.EditBox;
+ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+ import net.minecraft.network.chat.Component;
+@@ -21,7 +24,7 @@
+     private record Target(Rect box, Runnable press) {}
+     private final List<Target> targets = new ArrayList<>();
+     private final List<EditBox> fields = new ArrayList<>();
+-    GuiGraphics canvas;
++    GuiGraphicsExtractor canvas;
+     int mx, my;
+     long now;
+     float tick;
+@@ -68,9 +71,7 @@
+         cancelDrag();
+     }
+ 
+-    @Override protected void renderBg(GuiGraphics ctx, float delta, int mouseX, int mouseY) {}
+-
+-    @Override public void render(GuiGraphics ctx, int mouseX, int mouseY, float delta) {
++    @Override public void extractRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
+         canvas = ctx;
+         mx = mouseX;
+         my = mouseY;
+@@ -141,7 +142,7 @@
+     void label(String text,int x,int y,int w,int c) {
+         if (w < 5 || text == null || text.isBlank()) return;
+         if (tw(text)>w) text = font.plainSubstrByWidth(text,Math.max(0,w-tw("…")))+"…";
+-        canvas.drawString(font, Component.literal(text), x,y,c,false);
++        canvas.text(font, Component.literal(text), x,y,c,false);
+     }
+ 
+     void center(String text,int x,int y,int w,int c) {
+@@ -193,7 +194,7 @@
+         f.setPosition(x+6,y+(h-8)/2);
+         f.setWidth(w-12);
+         if (f.getValue().isEmpty() && !active) label(placeholder,x+6,y+(h-8)/2,w-12,MUTE);
+-        f.render(canvas,mx,my,tick);
++        f.extractRenderState(canvas,mx,my,tick);
+         hit(x,y,w,h,()-> {
+             focus(f);
+             clickedField=f;
+@@ -221,34 +222,37 @@
+         return true;
+     }
+ 
+-    @Override public boolean mouseClicked(double x,double y,int button) {
+-        if (button!=0) return true;
+-        additive=hasShiftDown();
++    @Override public boolean mouseClicked(MouseButtonEvent event,boolean doubleClick) {
++        double x=event.x(), y=event.y();
++        if (com.example.client.CefMouseBridge.logicalButton(event.button())!=0) return true;
++        additive=event.hasShiftDown();
+         pointer((int)x,(int)y);
+         if (clickedField!=null) {
+-            clickedField.mouseClicked(x,y,button);
++            clickedField.mouseClicked(event,doubleClick);
+             textAnchor=clickedField.getCursorPosition();
+         }
+         return true;
+     }
+ 
+-    @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy) {
++    @Override public boolean mouseDragged(MouseButtonEvent event,double dx,double dy) {
++        double x=event.x(), y=event.y();
+         mx=(int)x;
+         my=(int)y;
+         if (drag!=null) drag.run();
+         else if (clickedField!=null && clickedField.visible) {
+-            clickedField.mouseDragged(x,y,button,dx,dy);
+-            clickedField.onClick(Math.clamp(x,clickedField.getX(),clickedField.getX()+clickedField.getWidth()),y);
++            clickedField.mouseDragged(event,dx,dy);
++            clickedField.onClick(new MouseButtonEvent(Math.clamp(x,clickedField.getX(),clickedField.getX()+clickedField.getWidth()),y,event.buttonInfo()),false);
+             clickedField.setHighlightPos(textAnchor);
+         }
+         return true;
+     }
+ 
+-    @Override public boolean mouseReleased(double x,double y,int button) {
++    @Override public boolean mouseReleased(MouseButtonEvent event) {
++        double x=event.x(), y=event.y();
+         mx=(int)x;
+         my=(int)y;
+         if (release!=null) release.run();
+-        else if (clickedField!=null) clickedField.mouseReleased(x,y,button);
++        else if (clickedField!=null) clickedField.mouseReleased(event);
+         clickedField=null;
+         drag=release=null;
+         return true;
+@@ -261,14 +265,15 @@
+         return true;
+     }
+ 
+-    @Override public boolean charTyped(char ch,int mods) {
+-        return input.consume(ch) || super.charTyped(ch,mods);
+-    }
+-    @Override public boolean keyReleased(int code,int scan,int mods) {
+-        input.shortcut(false);
+-        return super.keyReleased(code,scan,mods);
+-    }
+-    @Override public boolean keyPressed(int code,int scan,int mods) {
++    @Override public boolean charTyped(net.minecraft.client.input.CharacterEvent event) {
++        return input.consume(event.codepoint()) || super.charTyped(event);
++    }
++    @Override public boolean keyReleased(KeyEvent event) {
++        input.shortcut(false);
++        return super.keyReleased(event);
++    }
++    @Override public boolean keyPressed(KeyEvent event) {
++        int code=event.key(),mods=event.modifiers();
+         input.shortcut(false);
+         if (code==258) {
+             var visible=fields.stream().filter(f->f.visible).toList();
+@@ -279,15 +284,15 @@
+             }
+             return true;
+         }
+-        if (getFocused()==null && minecraft.options.keyInventory.matches(code,scan)) {
++        if (getFocused()==null && minecraft.options.keyInventory.matches(event)) {
+             if (blocked) dismiss(); else onClose();
+             return true;
+         }
+         if (key(code,(mods&1)!=0,(mods&2)!=0)) return true;
+         if (getFocused() instanceof EditBox field) {
+-            field.keyPressed(code,scan,mods);
++            field.keyPressed(event);
+             return true;
+         }
+-        return super.keyPressed(code,scan,mods);
++        return super.keyPressed(event);
+     }
+ }
+--- a/main/com/example/screen/MusicConsoleScreen.java
++++ b/main/com/example/screen/MusicConsoleScreen.java
+@@ -12,9 +12,9 @@
+ import com.example.screen.console.*;
+ import com.example.screen.console.MusicPlayerControlsLayout.Rect;
+ import java.util.*;
+-import net.minecraft.client.gui.GuiGraphics;
++import net.minecraft.client.gui.GuiGraphicsExtractor;
+ import net.minecraft.client.gui.components.EditBox;
+-import net.minecraft.client.renderer.RenderType;
++import net.minecraft.client.renderer.RenderPipelines;
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.network.chat.Component;
+ import net.minecraft.world.entity.player.Inventory;
+@@ -468,7 +468,7 @@
+         cfg.setMode(NeteaseSourceMode.ACCOUNT_BRIDGE);
+         sourceMode=cfg.getMode();
+         NeteaseAudioSourceConfig.save(cfg);
+-        minecraft.setScreen(new NeteaseQrLoginScreen(this));
++        minecraft.gui.setScreen(new NeteaseQrLoginScreen(this));
+     }
+ 
+     private void discover() {
+@@ -1037,7 +1037,7 @@
+         url=ConsoleInput.web(url);
+         if (url.isBlank()) {showStatus("网页地址无效");return;}
+         if (minecraft != null) {
+-            minecraft.setScreen(new StagePreviewScreen(this, url, adopted -> {
++            minecraft.gui.setScreen(new StagePreviewScreen(this, url, adopted -> {
+                 if (stageUrlField != null && adopted != null && !adopted.isBlank()) {
+                     stageUrlField.setValue(adopted);
+                     recentUrl=adopted;
+@@ -1063,11 +1063,11 @@
+         return null;
+     }
+ 
+-    private void drawAlbumArt(GuiGraphics ctx, String url, int x, int y, int size) {
++    private void drawAlbumArt(GuiGraphicsExtractor ctx, String url, int x, int y, int size) {
+         ctx.fill(x, y, x + size, y + size, 0xFF2D2D33);
+         AlbumArtCache.CachedTexture artwork = AlbumArtCache.getInstance().getOrLoad(url);
+         if (artwork != null) {
+-            ctx.blit(RenderType::guiTextured, artwork.id(), x, y, 0f, 0f,
++            ctx.blit(RenderPipelines.GUI_TEXTURED, artwork.id(), x, y, 0f, 0f,
+                     size, size, artwork.width(), artwork.height(), artwork.width(), artwork.height());
+             return;
+         }

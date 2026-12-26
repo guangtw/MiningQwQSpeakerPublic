@@ -1,0 +1,10 @@
+{
+  "model": {
+    "type": "minecraft:special",
+    "base": "miningqwq:block/mic_mixer",
+    "model": {
+      "type": "miningqwq:field",
+      "mesh": "block/mic_mixer"
+    }
+  }
+}

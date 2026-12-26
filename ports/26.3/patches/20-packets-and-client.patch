@@ -1,37 +1,45 @@
 --- a/main/com/example/network/AddSongPacket.java
 +++ b/main/com/example/network/AddSongPacket.java
-@@ -85,5 +85,5 @@
+@@ -97,7 +97,7 @@
              context.server().execute(() -> {
                  LOGGER.info("[AddSongPacket] 服务器收到歌曲添加请求，位置: " + packet.consolePos());
+                 if (packet.songId().isEmpty()) return;
 -                var world = context.player().serverLevel();
 +                var world = context.player().level();
                  var blockEntity = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
                  if (blockEntity instanceof MusicConsoleBlockEntity console) {
-@@ -141,5 +141,5 @@
-         }
-         var client = net.minecraft.client.Minecraft.getInstance();
--        if (client.screen instanceof com.example.screen.MusicConsoleScreen screen) {
-+        if (client.gui.screen() instanceof com.example.screen.MusicConsoleScreen screen) {
-             BlockPos pos = screen.getMenu().getConsolePos();
-             send(pos, song);
+                     if (!ConsoleAccessControl.canControlConsole(context.player(), console)) {
+@@ -158,7 +158,7 @@
+     private static final class ClientHandler {
+         static void sendCurrent(NeteaseMusicAPI.SongInfo song) {
+             var client = net.minecraft.client.Minecraft.getInstance();
+-            if (client.screen instanceof com.example.screen.MusicConsoleScreen screen) {
++            if (client.gui.screen() instanceof com.example.screen.MusicConsoleScreen screen) {
+                 BlockPos pos = screen.getMenu().getConsolePos();
+                 send(pos, song);
+             } else {
 --- a/main/com/example/network/ConsoleControlPacket.java
 +++ b/main/com/example/network/ConsoleControlPacket.java
-@@ -82,5 +82,5 @@
+@@ -81,7 +81,7 @@
+ 
          ServerPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) -> {
              context.server().execute(() -> {
 -                var world = context.player().serverLevel();
 +                var world = context.player().level();
                  var be = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
                  if (!(be instanceof MusicConsoleBlockEntity console)) {
+                     LOGGER.error("[ConsoleControlPacket] 无效控制台位置: " + packet.consolePos());
 --- a/main/com/example/network/ConsoleQueueCommandPacket.java
 +++ b/main/com/example/network/ConsoleQueueCommandPacket.java
-@@ -98,5 +98,5 @@
+@@ -119,7 +119,7 @@
+         PayloadTypeRegistry.playC2S().register(PACKET_ID, CODEC);
          ServerPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) ->
                  context.server().execute(() -> {
 -                    var world = context.player().serverLevel();
 +                    var world = context.player().level();
                      var blockEntity = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
                      if (!(blockEntity instanceof MusicConsoleBlockEntity console)
+                             || !ConsoleAccessControl.canControlConsole(context.player(), console)) {
 --- a/main/com/example/network/ConsoleQueueStatePacket.java
 +++ b/main/com/example/network/ConsoleQueueStatePacket.java
 @@ -84,5 +84,5 @@
@@ -52,99 +60,122 @@
                  if (!(be instanceof MusicConsoleBlockEntity console)) {
 --- a/main/com/example/network/OpenRemoteConsolePacket.java
 +++ b/main/com/example/network/OpenRemoteConsolePacket.java
-@@ -8,5 +8,5 @@
+@@ -7,7 +7,7 @@
+ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
  import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
  import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 -import net.fabricmc.fabric.api.screenhandler.v1.ExtendedScreenHandlerFactory;
 +import net.fabricmc.fabric.api.menu.v1.ExtendedMenuProvider;
  import net.minecraft.core.BlockPos;
  import net.minecraft.network.FriendlyByteBuf;
-@@ -52,12 +52,12 @@
+ import net.minecraft.network.chat.Component;
+@@ -55,7 +55,7 @@
                  ServerPlayer player = context.player();
-                 if (!ConsoleAccessControl.hasRemoteControllerInHand(player)) {
--                    player.displayClientMessage(Component.literal("请手持遥控器后再操作"), true);
-+                    player.sendOverlayMessage(Component.literal("请手持遥控器后再操作"));
-                     return;
-                 }
+                 if (!player.getAbilities().mayBuild) return;
  
 -                var world = player.serverLevel();
 +                var world = player.level();
                  var be = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
-                 if (!(be instanceof MusicConsoleBlockEntity console)) {
+                 if (be instanceof com.example.block.StageLampEntity && ConsoleAccessControl.hasRemoteControllerInHand(player)) {
+                     be=com.example.audio.ConcertAudioManager.getLoadedConsoles(world).stream()
+@@ -65,7 +65,7 @@
+                 if (!(be instanceof MusicConsoleBlockEntity console) ||
+                         !(console.canPlayerUse(player) || ConsoleAccessControl.hasRemoteControllerInHand(player)
+                         || ConsoleAccessControl.linked(player,console,packet.device()))) {
 -                    player.displayClientMessage(Component.literal("目标控制台不可用"), true);
 +                    player.sendOverlayMessage(Component.literal("目标控制台不可用"));
                      return;
                  }
-@@ -76,5 +76,5 @@
  
-     private record RemoteConsoleFactory(MusicConsoleBlockEntity console)
+@@ -86,7 +86,7 @@
+     }
+ 
+     private record RemoteConsoleFactory(MusicConsoleBlockEntity console,BlockPos device)
 -            implements ExtendedScreenHandlerFactory<BlockPos> {
 +            implements ExtendedMenuProvider<BlockPos> {
  
          @Override
+         public BlockPos getScreenOpeningData(ServerPlayer player) {
 --- a/main/com/example/network/RequestSongListPacket.java
 +++ b/main/com/example/network/RequestSongListPacket.java
-@@ -45,5 +45,5 @@
+@@ -45,7 +45,7 @@
          ServerPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) -> {
              context.server().execute(() -> {
+                 if (!ConsoleAccessControl.allow(context.player(), "RequestSongListPacket", 500)) return;
 -                var world = context.player().serverLevel();
 +                var world = context.player().level();
                  var be = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
                  if (!(be instanceof MusicConsoleBlockEntity console)) {
+                     return;
 --- a/main/com/example/network/SaveSettingsPacket.java
 +++ b/main/com/example/network/SaveSettingsPacket.java
-@@ -22,5 +22,5 @@
+@@ -21,7 +21,7 @@
+  * 保存设置的网络包 - 支持控制台和音箱设置
   * 客户端 -> 服务器
   */
 -public record SaveSettingsPacket(BlockPos pos, SettingsType type, int volume, int range,
 +public record SaveSettingsPacket(BlockPos pos, SettingsType settingsType, int volume, int range,
          int delay, SoundProfile profile, SpeakerChannelMode channelMode,
          boolean autoSave, boolean loopPlayback) implements CustomPacketPayload {
-@@ -41,5 +41,5 @@
+
+@@ -40,7 +40,7 @@
+
      public void write(FriendlyByteBuf buf) {
          buf.writeBlockPos(pos);
 -        buf.writeEnum(type);
 +        buf.writeEnum(settingsType);
          buf.writeInt(volume);
          buf.writeInt(range);
-@@ -78,5 +78,5 @@
+         buf.writeInt(delay);
+@@ -77,7 +77,7 @@
+
          ServerPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) -> {
              context.server().execute(() -> {
 -                var world = context.player().serverLevel();
 +                var world = context.player().level();
                  var blockEntity = LoadedWorldAccess.getBlockEntity(world, packet.pos());
                  if (blockEntity == null) {
-@@ -85,5 +85,5 @@
+                     LOGGER.error("[SaveSettingsPacket] 错误: 指定位置没有BlockEntity: " + packet.pos());
+@@ -92,7 +92,7 @@
+                     return;
                  }
- 
+
 -                if (packet.type() == SettingsType.SPEAKER && blockEntity instanceof SpeakerBlockEntity speaker) {
 +                if (packet.settingsType() == SettingsType.SPEAKER && blockEntity instanceof SpeakerBlockEntity speaker) {
                      SpeakerBlockEntity targetSpeaker = speaker.resolveLineArrayRootEntityOrSelf();
                      int oldVolume = targetSpeaker.getVolume();
-@@ -193,5 +193,5 @@
+                     int oldRange = targetSpeaker.getRange();
+@@ -203,7 +203,7 @@
+                             + ", profile=" + appliedProfile
                              + ", channelMode=" + appliedChannelMode
                              + (requestedProfile != appliedProfile ? " (requested=" + requestedProfile + ")" : ""));
 -                } else if (packet.type() == SettingsType.CONSOLE
 +                } else if (packet.settingsType() == SettingsType.CONSOLE
                          && blockEntity instanceof MusicConsoleBlockEntity console) {
                      // 控制台设置
-@@ -202,5 +202,5 @@
+                     console.setAutoSaveEnabled(packet.autoSave());
+@@ -212,7 +212,7 @@
+                     LOGGER.info("[SaveSettingsPacket] 控制台设置已保存: autoSave=" + packet.autoSave()
                              + ", loopPlayback=" + packet.loopPlayback());
                  } else {
 -                    LOGGER.error("[SaveSettingsPacket] 错误: 类型不匹配 - 期望 " + packet.type()
 +                    LOGGER.error("[SaveSettingsPacket] 错误: 类型不匹配 - 期望 " + packet.settingsType()
                              + " 但找到 " + blockEntity.getClass().getName());
                  }
+             });
 --- a/main/com/example/network/ScreenInputPacket.java
 +++ b/main/com/example/network/ScreenInputPacket.java
-@@ -90,5 +90,5 @@
+@@ -95,7 +95,7 @@
+                 }
                  LAST_SENT_AT.put(sender.getUUID(), now);
  
 -                Level world = sender.serverLevel();
 +                Level world = sender.level();
                  if (world == null) {
                      return;
-@@ -112,6 +112,6 @@
+                 }
+@@ -117,8 +117,8 @@
+                 }
  
                  // 广播给同维度所有玩家：他们各自客户端如果碰巧加载了 origin 方块就会执行 JS。
 -                for (ServerPlayer p : sender.getServer().getPlayerList().getPlayers()) {
@@ -153,15 +184,18 @@
 +                    if (p.level() != world) {
                          continue;
                      }
+                     if (p.distanceToSqr(originPos.getX() + 0.5, originPos.getY() + 0.5,
 --- a/main/com/example/network/ScreenMediaDiscoveredPacket.java
 +++ b/main/com/example/network/ScreenMediaDiscoveredPacket.java
-@@ -83,5 +83,5 @@
-                 THROTTLE.put(originPos, new ThrottleEntry(url, now));
- 
+@@ -78,7 +78,7 @@
+             }
+
+             context.server().execute(() -> {
 -                Level world = context.player().serverLevel();
 +                Level world = context.player().level();
                  if (world == null) {
                      return;
+                 }
 --- a/main/com/example/network/SetMasterVolumePacket.java
 +++ b/main/com/example/network/SetMasterVolumePacket.java
 @@ -54,5 +54,5 @@
@@ -173,29 +207,35 @@
                  if (blockEntity == null) {
 --- a/main/com/example/network/SetWebScreenUrlPacket.java
 +++ b/main/com/example/network/SetWebScreenUrlPacket.java
-@@ -43,5 +43,5 @@
+@@ -45,7 +45,7 @@
+         ServerPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) -> {
              context.server().execute(() -> {
                  var player = context.player();
 -                var world = player.serverLevel();
 +                var world = player.level();
  
-                 if (player.distanceToSqr(
+                 var pos=packet.screenPos();
+                 java.util.function.Consumer<String> error=msg->player.displayClientMessage(net.minecraft.network.chat.Component.literal(msg),false);
 --- a/main/com/example/network/SongListUpdatePacket.java
 +++ b/main/com/example/network/SongListUpdatePacket.java
-@@ -163,5 +163,5 @@
+@@ -164,7 +164,7 @@
+         }
          SongListUpdatePacket packet = buildFromConsole(console);
          ConsoleQueueStatePacket queuePacket = ConsoleQueueStatePacket.fromConsole(console);
 -        for (var player : net.fabricmc.fabric.api.networking.v1.PlayerLookup.world(
 +        for (var player : net.fabricmc.fabric.api.networking.v1.PlayerLookup.level(
                  (net.minecraft.server.level.ServerLevel) console.getLevel())) {
              ServerPlayNetworking.send(player, packet);
-@@ -173,5 +173,5 @@
+             ServerPlayNetworking.send(player, queuePacket);
+@@ -174,7 +174,7 @@
+                 if (player.containerMenu instanceof MusicConsoleScreenHandler handler
                          && handler.getConsolePos() != null) {
                      ServerPlayNetworking.send(player, WorldLibrarySnapshotPacket.fromState(
 -                            handler.getConsolePos(), WorldMusicLibraryService.get(player.serverLevel())));
 +                            handler.getConsolePos(), WorldMusicLibraryService.get(player.level())));
                  }
              }
+         }
 --- a/main/com/example/network/StageLyricsSyncPacket.java
 +++ b/main/com/example/network/StageLyricsSyncPacket.java
 @@ -83,5 +83,5 @@
@@ -207,13 +247,15 @@
          }
 --- a/main/com/example/network/StagePlaybackReportPacket.java
 +++ b/main/com/example/network/StagePlaybackReportPacket.java
-@@ -58,5 +58,5 @@
+@@ -57,7 +57,7 @@
+         ServerPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) -> {
              context.server().execute(() -> {
                  var player = context.player();
 -                var world = player.serverLevel();
 +                var world = player.level();
                  if (packet.consolePos() == null) {
                      return;
+                 }
 --- a/main/com/example/network/StagePlaybackSyncPacket.java
 +++ b/main/com/example/network/StagePlaybackSyncPacket.java
 @@ -64,5 +64,5 @@
@@ -225,26 +267,30 @@
          }
 --- a/main/com/example/network/WorldLibraryCommandPacket.java
 +++ b/main/com/example/network/WorldLibraryCommandPacket.java
-@@ -69,5 +69,5 @@
- 
+@@ -68,7 +68,7 @@
+     }
+
      private static void handle(WorldLibraryCommandPacket packet, ServerPlayer player) {
 -        var world = player.serverLevel();
 +        var world = player.level();
          var blockEntity = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
          if (!(blockEntity instanceof MusicConsoleBlockEntity console)
+                 || !ConsoleAccessControl.canControlConsole(player, console)) {
 --- a/main/com/example/network/WorldLibraryRequestPacket.java
 +++ b/main/com/example/network/WorldLibraryRequestPacket.java
-@@ -33,5 +33,5 @@
+@@ -33,7 +33,7 @@
          ServerPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) ->
                  context.server().execute(() -> {
--                    var world = context.player().serverLevel();
-+                    var world = context.player().level();
+                     if (!ConsoleAccessControl.allow(context.player(), "WorldLibraryRequestPacket", 500)) return;
+-                var world = context.player().serverLevel();
++                var world = context.player().level();
                      var blockEntity = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
                      if (!(blockEntity instanceof MusicConsoleBlockEntity console)
+                             || !ConsoleAccessControl.canControlConsole(context.player(), console)) {
 --- a/main/com/example/audio/ConcertAudioManager.java
 +++ b/main/com/example/audio/ConcertAudioManager.java
 @@ -159,9 +159,9 @@
- 
+
      public static void onPlayerJoined(ServerPlayer player) {
 -        if (player == null || player.serverLevel() == null) {
 -            return;
@@ -260,81 +306,103 @@
          Set<BlockPos> consoles = activeConsoles.get(world.dimension());
 --- a/main/com/example/client/ClientModInitializer.java
 +++ b/main/com/example/client/ClientModInitializer.java
-@@ -9,5 +9,4 @@
+@@ -8,7 +8,6 @@
+ import com.example.audio.soundfield.SoundfieldEngine;
  import com.example.block.ModBlocks;
  import com.example.util.SaveSafety;
 -import com.example.client.render.LineArrayModelPlugin;
  import com.example.client.render.StagePresentationDelay;
  import com.example.client.render.WebScreenBlockEntityRenderer;
-@@ -34,5 +33,5 @@
+ import com.example.network.AudioStatePacket;
+@@ -33,7 +32,7 @@
+ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
  import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
  import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 -import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 +import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents;
  import net.minecraft.client.gui.screens.MenuScreens;
  import java.util.Objects;
-@@ -56,5 +55,4 @@
+ 
+@@ -54,7 +53,7 @@
+                 }
+                 if (player.isShiftKeyDown() && block instanceof com.example.block.MusicConsoleBlock) {
+                     RemoteConsolePickerScreen.pin(pos);
+-                    player.displayClientMessage(net.minecraft.network.chat.Component.literal("已置顶控制台 "+pos.toShortString()),true);
++                    player.sendOverlayMessage(net.minecraft.network.chat.Component.literal("已置顶控制台 "+pos.toShortString()));
+                     return net.minecraft.world.InteractionResult.FAIL;
+                 }
+             }
+@@ -71,7 +70,6 @@
+         MenuScreens.register(ModScreens.SPEAKER_SCREEN_HANDLER, SpeakerScreen::new);
          com.example.client.render.field.FieldRenderers.register();
          registerWebScreenRenderer();
 -        LineArrayModelPlugin.register();
          registerClientPacketHandlers();
+         com.example.network.SharedPlayUrlPacket.registerClient();
  
-@@ -82,5 +80,5 @@
+@@ -98,7 +96,7 @@
+             }
              // 不在远程操控界面时，仅在仍占焦点时释放（防每 tick 刷 setFocus(false)）
              try {
 -                boolean onRemote = client.screen instanceof com.example.screen.StagePreviewScreen;
 +                boolean onRemote = client.gui.screen() instanceof com.example.screen.StagePreviewScreen;
                  if (!onRemote && StageBrowserHub.isInteractiveFocus()) {
                      StageBrowserHub.setInteractiveFocus(false);
-@@ -161,5 +159,5 @@
+                 }
+@@ -160,7 +158,7 @@
+ 
      private void registerWorldRenderHook() {
          try {
 -            WorldRenderEvents.START.register(context -> {
 +            LevelExtractionEvents.END_EXTRACTION.register(context -> {
                  try {
                      ClientConcertAudioManager.getInstance().renderTick();
-@@ -171,5 +169,5 @@
+                     // 在世界渲染开始时捕获一帧 CEF 贴图，供巨幕延迟采样
+@@ -170,7 +168,7 @@
+                     MiningQwQMod.LOGGER.error("[MiningQwQ] render hook error (swallowed): {}", t.toString());
                  }
              });
 -            MiningQwQMod.LOGGER.info("[MiningQwQ] Registered render hook via WorldRenderEvents.START");
 +            MiningQwQMod.LOGGER.info("[MiningQwQ] Registered render hook via LevelExtractionEvents.END_EXTRACTION");
          } catch (Throwable t) {
              MiningQwQMod.LOGGER.warn("[MiningQwQ] Failed to register render hook, falling back to END_CLIENT_TICK.", t);
-@@ -268,5 +266,5 @@
+             ClientTickEvents.END_CLIENT_TICK.register(client -> ClientConcertAudioManager.getInstance().renderTick());
+@@ -267,7 +265,7 @@
+                     }
                  }
  
 -                if (context.client().screen instanceof MusicConsoleScreen screen) {
 +                if (context.client().gui.screen() instanceof MusicConsoleScreen screen) {
                      MusicConsoleScreenHandler handler = screen.getMenu();
                      if (Objects.equals(packet.consolePos(), handler.getConsolePos())) {
-@@ -285,5 +283,5 @@
+                         handler.updateSongList(packet);
+@@ -284,7 +282,7 @@
+                         && Objects.equals(packet.consolePos(), handler.getConsolePos())) {
                      handler.updateWorldLibrary(packet);
                  }
 -                if (context.client().screen instanceof MusicConsoleScreen screen
 +                if (context.client().gui.screen() instanceof MusicConsoleScreen screen
                          && Objects.equals(packet.consolePos(), screen.getMenu().getConsolePos())) {
                      screen.getMenu().updateWorldLibrary(packet);
-@@ -300,5 +298,5 @@
+                     screen.onPlatformStateUpdated();
+@@ -306,7 +304,7 @@
+                         && Objects.equals(packet.consolePos(), handler.getConsolePos())) {
                      handler.updateQueueState(packet);
                  }
 -                if (context.client().screen instanceof MusicConsoleScreen screen
 +                if (context.client().gui.screen() instanceof MusicConsoleScreen screen
                          && Objects.equals(packet.consolePos(), screen.getMenu().getConsolePos())) {
                      screen.getMenu().updateQueueState(packet);
-@@ -310,5 +308,5 @@
+                     screen.onPlatformStateUpdated();
+@@ -316,7 +314,7 @@
+ 
          ClientPlayNetworking.registerGlobalReceiver(PlaylistImportProgressPacket.PACKET_ID, (packet, context) -> {
              context.client().execute(() -> {
 -                if (context.client().screen instanceof MusicConsoleScreen screen) {
 +                if (context.client().gui.screen() instanceof MusicConsoleScreen screen) {
                      screen.onPlaylistImportProgress(packet);
                  }
-@@ -318,5 +316,5 @@
-         ClientPlayNetworking.registerGlobalReceiver(RemoteConsoleListPacket.PACKET_ID, (packet, context) -> {
-             context.client()
--                    .execute(() -> context.client().setScreen(new RemoteConsolePickerScreen(packet.consoles())));
-+                    .execute(() -> context.client().gui.setScreen(new RemoteConsolePickerScreen(packet.consoles())));
-         });
-     }
+             });
 --- a/main/com/example/client/SoundfieldClientCommands.java
 +++ b/main/com/example/client/SoundfieldClientCommands.java
 @@ -5,5 +5,5 @@
@@ -345,7 +413,7 @@
  import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
  import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 @@ -20,6 +20,6 @@
- 
+
      private static void register(CommandDispatcher<FabricClientCommandSource> dispatcher) {
 -        dispatcher.register(ClientCommandManager.literal("mqsf")
 -                .then(ClientCommandManager.literal("hud")
@@ -427,7 +495,7 @@
 --- a/main/com/example/client/SoundfieldDebugHud.java
 +++ b/main/com/example/client/SoundfieldDebugHud.java
 @@ -2,8 +2,8 @@
- 
+
  import com.example.audio.soundfield.SoundfieldEngine;
 -import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 +import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
@@ -435,18 +503,18 @@
  import net.minecraft.client.Minecraft;
 -import net.minecraft.client.gui.GuiGraphics;
 +import net.minecraft.client.gui.GuiGraphicsExtractor;
- 
+
  /** 声场调试 HUD：{@code /mqsf hud} */
 @@ -15,5 +15,5 @@
- 
+
      public static void register() {
 -        HudRenderCallback.EVENT.register(SoundfieldDebugHud::render);
 +        HudElementRegistry.addLast(net.minecraft.resources.Identifier.fromNamespaceAndPath("miningqwq", "soundfield_debug"), SoundfieldDebugHud::render);
      }
- 
+
 @@ -23,10 +23,10 @@
      }
- 
+
 -    private static void render(GuiGraphics context, DeltaTracker tickCounter) {
 +    private static void render(GuiGraphicsExtractor context, DeltaTracker tickCounter) {
          if (!enabled) {

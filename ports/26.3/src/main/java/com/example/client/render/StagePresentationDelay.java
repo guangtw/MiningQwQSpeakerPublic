@@ -16,7 +16,8 @@ public final class StagePresentationDelay {
     private static final int MIN_DELAY_MS = 35;
     private final HistoryTexture[] frames = new HistoryTexture[SLOTS];
     private final long[] timestamps = new long[SLOTS];
-    private int next;
+    private int next, slots = SLOTS;
+    private long framePeriod;
     private GpuTexture source;
     private Identifier sourceId;
     private Identifier displayedFrame;
@@ -47,8 +48,13 @@ public final class StagePresentationDelay {
 
     public void captureFromStageBrowserIfNeeded() {
         var bridge = StageCefAudioBridge.get();
-        int delayMs = bridge.isStreamLive() ? bridge.getEstimatedPresentationDelayMs() : 0;
-        var browser = StageBrowserHub.peek();
+        var projection = com.example.stagelink.StageClient.screening();
+        var film = projection == null ? null : projection.display();
+        int delayMs = film != null ? projection.delayMs() : bridge.isStreamLive() ? bridge.getEstimatedPresentationDelayMs() : 0;
+        var browser = film == null ? StageBrowserHub.peek() : film;
+        int fps = film == null ? 60 : projection.fps();
+        framePeriod = 1_000_000_000L / fps;
+        slots = film == null ? SLOTS : 2 + (220 * fps + 999) / 1000;
         var renderer = browser == null ? null : browser.getRenderer();
         var texture = renderer == null ? null : renderer.getTexture();
         if (delayMs < MIN_DELAY_MS || texture == null || texture.isClosed() || !renderer.isTextureReady()) {
@@ -62,12 +68,12 @@ public final class StagePresentationDelay {
                 source = texture;
                 sourceId = renderer.getTextureIdentifier();
             }
-            if (now >= nextCapture) capture(texture, now);
+            if (lastCapture == 0 || now - nextCapture >= 0) capture(texture, now);
             int index = frameAtOrBefore(timestamps, now - Math.min(220, delayMs) * 1_000_000L);
             displayedFrame = index >= 0 ? frames[index].id : null;
         } catch (RuntimeException failure) {
             displayedFrame = null;
-            if (now - lastError > 5_000_000_000L) {
+            if (lastError == 0 || now - lastError > 5_000_000_000L) {
                 lastError = now;
                 MiningQwQMod.LOGGER.warn("[StagePresentationDelay] GPU history copy failed", failure);
             }
@@ -90,10 +96,19 @@ public final class StagePresentationDelay {
         RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(texture, frames[next].getTexture(),
                 0, 0, 0, 0, 0, texture.getWidth(0), texture.getHeight(0));
         timestamps[next] = now;
-        next = (next + 1) % SLOTS;
+        next = (next + 1) % slots;
         // Preserve the 220 ms window at high refresh rates without dropping every other jittery 60 Hz frame.
-        nextCapture = Math.max(nextCapture + FRAME_PERIOD_NS, now + FRAME_PERIOD_NS / 2);
+        nextCapture = nextDeadline(lastCapture, nextCapture, now, framePeriod);
         lastCapture = now;
+    }
+
+    static long nextDeadline(long last, long deadline, long now) {
+        return nextDeadline(last,deadline,now,FRAME_PERIOD_NS);
+    }
+
+    private static long nextDeadline(long last,long deadline,long now,long period) {
+        if (last == 0 || now - last > 500_000_000L) return now + period;
+        return now + Math.max(period - (now - deadline), period / 2);
     }
 
     public Identifier resolveWorldDisplayTexture(Identifier live) {

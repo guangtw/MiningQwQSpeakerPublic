@@ -1,5 +1,6 @@
 package com.example.audio;
 
+import com.example.util.SafeUrlPolicy;
 import java.net.URL;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -31,6 +32,8 @@ public final class SharedPlayUrlCache {
         }
         String key = songId.trim();
         SharedUrl shared = new SharedUrl(playUrl, level, br, System.currentTimeMillis() + TTL_MS);
+        CACHE.values().removeIf(v -> !v.valid());
+        if (CACHE.size() >= 256) CACHE.keySet().stream().findFirst().ifPresent(CACHE::remove);
         CACHE.put(key, shared);
         CompletableFuture<SharedUrl> expected = EXPECTED.remove(key);
         if (expected != null) {
@@ -58,7 +61,10 @@ public final class SharedPlayUrlCache {
         if (songId == null || songId.isBlank() || get(songId) != null) {
             return;
         }
-        EXPECTED.computeIfAbsent(songId.trim(), ignored -> new CompletableFuture<>());
+        if (EXPECTED.size() >= 256) return;
+        String key = songId.trim();
+        var wait = EXPECTED.computeIfAbsent(key, ignored -> new CompletableFuture<>());
+        wait.completeOnTimeout(null, 15, TimeUnit.SECONDS).whenComplete((value, error) -> EXPECTED.remove(key, wait));
     }
 
     /**
@@ -87,24 +93,18 @@ public final class SharedPlayUrlCache {
         }
     }
 
-    static void clearForTests() {
+    static void clearForTests() { clear(); }
+
+    public static void clear() {
+        EXPECTED.values().forEach(wait -> wait.complete(null));
         CACHE.clear();
         EXPECTED.clear();
     }
 
-    /** 仅接受网易 CDN/官方域名（music.163.com / *.music.126.net / *.126.net）。 */
     public static boolean isTrustedShareUrl(String url) {
-        if (url == null || url.isBlank()) {
-            return false;
-        }
-        try {
-            String host = new URL(url).getHost().toLowerCase();
-            return host.equals("music.163.com")
-                    || host.endsWith(".music.163.com")
-                    || host.endsWith(".music.126.net")
-                    || host.endsWith(".126.net");
-        } catch (Exception e) {
-            return false;
-        }
+        var uri = SafeUrlPolicy.external(url);
+        return uri != null && url.length() <= 2048 && uri.getScheme().equalsIgnoreCase("https")
+                && (uri.getPort() == -1 || uri.getPort() == 443)
+                && SafeUrlPolicy.domain(uri.getHost(), "music.126.net");
     }
 }

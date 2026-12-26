@@ -49,7 +49,9 @@ class Model:
     def save_mesh(self, key):
         mesh = ASSETS / 'field_meshes' / (key + '.json')
         mesh.parent.mkdir(parents=True,exist_ok=True)
-        mesh.write_text('[\n'+',\n'.join(json.dumps(e) for e in self.elements)+'\n]\n',encoding='utf-8')
+        data = '[\n'+',\n'.join(json.dumps(e) for e in self.elements)+'\n]\n'
+        if not mesh.exists() or mesh.read_text(encoding='utf-8') != data:
+            mesh.write_text(data,encoding='utf-8',newline='\n')
 
 def rim(m, label, box, thickness, mat):
     x,y,z,X,Y,Z = box

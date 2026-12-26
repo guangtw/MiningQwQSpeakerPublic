@@ -1,0 +1,38 @@
+package main
+
+import (
+	"fmt"
+	"github.com/pion/turn/v5"
+	"net"
+	"os"
+	"time"
+)
+
+func main() {
+	const loop = "127.0.0.1"
+	secret := os.Getenv("QA_SECRET")
+	if len(secret) < 32 {
+		panic("temp secret is required")
+	}
+	listener, e := net.Listen("tcp4", loop+":0")
+	if e != nil {
+		panic(e)
+	}
+	udp, e := net.ListenPacket("udp4", listener.Addr().String())
+	if e != nil {
+		panic(e)
+	}
+	g := &turn.RelayAddressGeneratorStatic{RelayAddress: net.ParseIP(loop), Address: loop}
+	permit := func(_ net.Addr, peer net.IP) bool { return peer.IsLoopback() }
+	server, e := turn.NewServer(turn.ServerConfig{
+		Realm: "test.stage.local", AuthHandler: turn.LongTermTURNRESTAuthHandler(secret, nil),
+		PacketConnConfigs: []turn.PacketConnConfig{{PacketConn: udp, RelayAddressGenerator: g, PermissionHandler: permit}},
+		ListenerConfigs:   []turn.ListenerConfig{{Listener: listener, RelayAddressGenerator: g, PermissionHandler: permit}},
+	})
+	if e != nil {
+		panic(e)
+	}
+	defer server.Close()
+	fmt.Println(listener.Addr())
+	time.Sleep(6 * time.Minute)
+}

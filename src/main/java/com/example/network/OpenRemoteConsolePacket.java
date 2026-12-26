@@ -22,7 +22,8 @@ import net.minecraft.util.math.BlockPos;
 /**
  * 选择遥控目标控制台并打开远程控制界面（C2S）。
  */
-public record OpenRemoteConsolePacket(BlockPos consolePos) implements CustomPayload {
+public record OpenRemoteConsolePacket(BlockPos consolePos,BlockPos device) implements CustomPayload {
+    public OpenRemoteConsolePacket(BlockPos consolePos) { this(consolePos,null); }
 
     public static final Identifier ID = Identifier.of(MiningQwQMod.MOD_ID, "open_remote_console");
     public static final CustomPayload.Id<OpenRemoteConsolePacket> PACKET_ID = new CustomPayload.Id<>(ID);
@@ -38,10 +39,12 @@ public record OpenRemoteConsolePacket(BlockPos consolePos) implements CustomPayl
 
     public void write(PacketByteBuf buf) {
         buf.writeBlockPos(consolePos);
+        buf.writeBoolean(device!=null);
+        if(device!=null) buf.writeBlockPos(device);
     }
 
     public static OpenRemoteConsolePacket read(PacketByteBuf buf) {
-        return new OpenRemoteConsolePacket(buf.readBlockPos());
+        return new OpenRemoteConsolePacket(buf.readBlockPos(),buf.readBoolean() ? buf.readBlockPos() : null);
     }
 
     public static void register() {
@@ -50,19 +53,26 @@ public record OpenRemoteConsolePacket(BlockPos consolePos) implements CustomPayl
         ServerPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) -> {
             context.server().execute(() -> {
                 ServerPlayerEntity player = context.player();
-                if (!ConsoleAccessControl.hasRemoteControllerInHand(player)) {
-                    player.sendMessage(Text.literal("请手持遥控器后再操作"), true);
-                    return;
-                }
+                if (!player.getAbilities().allowModifyWorld) return;
 
                 var world = player.getServerWorld();
                 var be = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
-                if (!(be instanceof MusicConsoleBlockEntity console)) {
+                if (be instanceof com.example.block.StageLampEntity && ConsoleAccessControl.hasRemoteControllerInHand(player)) {
+                    be=com.example.audio.ConcertAudioManager.getLoadedConsoles(world).stream()
+                            .filter(c->!c.isRemoved() && c.getPos().getSquaredDistance(packet.consolePos())<=48*48
+                                    && c.lampOwnership().test(packet.consolePos())).findFirst().orElse(null);
+                }
+                if (be instanceof com.example.block.MicUnitEntity unit && packet.consolePos().equals(packet.device())) {
+                    be=com.example.stagelink.MicDirectory.controlFor(player,unit);
+                }
+                if (!(be instanceof MusicConsoleBlockEntity console) ||
+                        !(console.canPlayerUse(player) || ConsoleAccessControl.hasRemoteControllerInHand(player)
+                        || ConsoleAccessControl.linked(player,console,packet.device()))) {
                     player.sendMessage(Text.literal("目标控制台不可用"), true);
                     return;
                 }
 
-                player.openHandledScreen(new RemoteConsoleFactory(console));
+                player.openHandledScreen(new RemoteConsoleFactory(console,packet.device()));
             });
         });
     }
@@ -74,7 +84,11 @@ public record OpenRemoteConsolePacket(BlockPos consolePos) implements CustomPayl
         ClientPlayNetworking.send(new OpenRemoteConsolePacket(consolePos));
     }
 
-    private record RemoteConsoleFactory(MusicConsoleBlockEntity console)
+    public static void from(BlockPos console,BlockPos device) {
+        ClientPlayNetworking.send(new OpenRemoteConsolePacket(console,device));
+    }
+
+    private record RemoteConsoleFactory(MusicConsoleBlockEntity console,BlockPos device)
             implements ExtendedScreenHandlerFactory<BlockPos> {
 
         @Override
@@ -89,7 +103,9 @@ public record OpenRemoteConsolePacket(BlockPos consolePos) implements CustomPayl
 
         @Override
         public ScreenHandler createMenu(int syncId, PlayerInventory inventory, PlayerEntity player) {
-            return new MusicConsoleScreenHandler(syncId, inventory, console, true);
+            var handler=new MusicConsoleScreenHandler(syncId,inventory,console,true);
+            handler.via(device);
+            return handler;
         }
     }
 }

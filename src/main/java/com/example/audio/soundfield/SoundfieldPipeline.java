@@ -32,7 +32,14 @@ public final class SoundfieldPipeline {
     private final PipelineClock clock = new PipelineClock();
 
     private final AtomicBoolean sessionOpen = new AtomicBoolean(false);
+    // Never take the render/write monitor on the disconnect thread.
+    private final Object lifecycle = new Object();
+    private long generation;
     private volatile SourceDataLine line;
+    private volatile int queuedMs;
+
+    int queuedMs() { return queuedMs; }
+    private static final long STALL_NS = 250_000_000L;
     private byte[] writeScratch = new byte[WRITE_CHUNK_FRAMES * 4];
     private float sampleRate = 44100f;
     private long underruns;
@@ -86,36 +93,29 @@ public final class SoundfieldPipeline {
     }
 
     public synchronized void begin(float sampleRate, int channels) {
-        end();
+        long ticket = detach();
         this.sampleRate = sampleRate > 0 ? sampleRate : 44100f;
-        clock.reset(this.sampleRate);
+        SourceDataLine candidate = null;
         try {
-            // softwareReverb=true：FDN/early/slap 混入 dry
             mixer.open(this.sampleRate, Math.max(1, channels), true, true);
-            // open 已清湿声；再清一次设备缓冲，防止硬件队列里还有上一曲
-            if (!openLine(this.sampleRate)) {
-                mixer.close();
-                sessionOpen.set(false);
-                modeTag = "off";
-                LOGGER.error("[SoundfieldPipeline] JavaSound open FAILED");
-                return;
-            }
+            candidate = openLine(this.sampleRate);
+            if (candidate == null) return;
             mixer.clearWetReverbState();
-            sessionOpen.set(true);
-            modeTag = "fdn-javasound";
-            clock.start();
-            LOGGER.info("[SoundfieldPipeline] ON fdn-javasound sr=" + this.sampleRate
-                    + " bufMs=" + Math.round(LINE_BUFFER_SEC * 1000));
-        } catch (Throwable t) {
-            sessionOpen.set(false);
-            modeTag = "off";
-            LOGGER.error("[SoundfieldPipeline] begin: " + t.getMessage());
-            closeLine(line);
-            line = null;
-            try {
-                mixer.close();
-            } catch (Throwable ignored) {
+            synchronized (lifecycle) {
+                if (generation != ticket) return;
+                clock.reset(this.sampleRate);
+                line = candidate;
+                candidate = null;
+                modeTag = "fdn-javasound";
+                clock.start();
+                sessionOpen.set(true);
             }
+            LOGGER.info("[SoundfieldPipeline] ON fdn-javasound sr={}", this.sampleRate);
+        } catch (Exception e) {
+            LOGGER.error("[SoundfieldPipeline] begin failed", e);
+        } finally {
+            if (candidate != null) closeLater(candidate);
+            if (!sessionOpen.get()) mixer.close();
         }
     }
 
@@ -129,33 +129,37 @@ public final class SoundfieldPipeline {
      * 混音器由新会话自行初始化，不再重置。
      */
     public void end() {
-        boolean was = sessionOpen.getAndSet(false);
-        clock.stop();
-        modeTag = "off";
-        SourceDataLine doomed = line;
-        line = null;
-        if (doomed != null) {
-            Thread closer = new Thread(() -> closeAsync(doomed), "SoundfieldClose");
-            closer.setDaemon(true);
-            closer.start();
-        }
-        if (was) {
-            LOGGER.info("[SoundfieldPipeline] session closed (fdn-javasound)");
-        }
+        detach();
     }
 
-    private void closeAsync(SourceDataLine doomed) {
-        closeLine(doomed);
-        if (!sessionOpen.get()) {
-            try {
-                mixer.clearWetReverbState();
-            } catch (Throwable ignored) {
-            }
-            try {
-                mixer.close();
-            } catch (Throwable ignored) {
-            }
+    private long detach() {
+        SourceDataLine doomed;
+        long ticket;
+        synchronized (lifecycle) {
+            ticket = ++generation;
+            sessionOpen.set(false);
+            clock.stop();
+            modeTag = "off";
+            doomed = line;
+            line = null;
         }
+        if (doomed != null) {
+            Thread.ofPlatform().daemon().name("SoundfieldClose").start(() -> {
+                closeLine(doomed);
+                synchronized (this) {
+                    synchronized (lifecycle) {
+                        if (generation != ticket || sessionOpen.get()) return;
+                    }
+                    // begin also holds this monitor, so the checked generation cannot reopen here.
+                    mixer.close();
+                }
+            });
+        }
+        return ticket;
+    }
+
+    private void closeLater(SourceDataLine device) {
+        Thread.ofPlatform().daemon().name("SoundfieldClose").start(() -> closeLine(device));
     }
 
     public synchronized void flushPlayback() {
@@ -164,14 +168,15 @@ public final class SoundfieldPipeline {
             mixer.clearWetReverbState();
         } catch (Throwable ignored) {
         }
-        if (line == null) {
+        SourceDataLine current = line;
+        if (current == null) {
             return;
         }
         try {
-            if (line.isOpen()) {
-                line.stop();
-                line.flush();
-                line.start();
+            if (current.isOpen()) {
+                current.stop();
+                current.flush();
+                if (current == line && sessionOpen.get()) current.start();
             }
         } catch (Throwable t) {
             LOGGER.error("[SoundfieldPipeline] flush: " + t.getMessage());
@@ -198,9 +203,11 @@ public final class SoundfieldPipeline {
         // Device buffer is 200 ms for stability, but do not render 200 ms ahead of producers.
         int targetQueuedBytes = Math.min(out.getBufferSize() / 2,
                 Math.round(sampleRate * TARGET_QUEUED_SEC) * 4);
+        long waitStart = System.nanoTime();
         try {
             while (sessionOpen.get() && line == out && out.isOpen()
                     && out.getBufferSize() - out.available() > targetQueuedBytes) {
+                if (System.nanoTime() - waitStart >= STALL_NS) { droppedChunks++; return; }
                 Thread.sleep(1L);
             }
         } catch (InterruptedException interrupted) {
@@ -233,11 +240,14 @@ public final class SoundfieldPipeline {
             }
             try {
                 int written = 0;
+                long lastProgress = System.nanoTime();
                 while (written < bytes) {
+                    if (!sessionOpen.get() || line != out || !out.isOpen()) return;
                     int w = out.write(writeScratch, written, bytes - written);
-                    if (w < 0) {
+                    if (w < 0 || (w == 0 && System.nanoTime() - lastProgress >= STALL_NS)) {
                         underruns++;
-                        break;
+                        droppedChunks++;
+                        return;
                     }
                     if (w == 0) {
                         try {
@@ -248,6 +258,8 @@ public final class SoundfieldPipeline {
                         }
                         continue;
                     }
+                    com.example.stagelink.SpeakerEcho.reference(writeScratch,written,w,sampleRate);
+                    lastProgress = System.nanoTime();
                     written += w;
                 }
             } catch (Throwable t) {
@@ -258,6 +270,10 @@ public final class SoundfieldPipeline {
             }
             offset += chunk;
         }
+        // Sample only on the output worker, never block the render thread on a closing device.
+        try {
+            queuedMs = Math.max(0, Math.round((out.getBufferSize() - out.available()) * 250f / sampleRate));
+        } catch (RuntimeException ignored) { queuedMs = 0; }
         clock.advance(n);
     }
 
@@ -308,7 +324,8 @@ public final class SoundfieldPipeline {
         return "";
     }
 
-    private boolean openLine(float sr) {
+    private SourceDataLine openLine(float sr) {
+        SourceDataLine device = null;
         try {
             AudioFormat format = new AudioFormat(
                     AudioFormat.Encoding.PCM_SIGNED, sr, 16, 2, 4, sr, false);
@@ -317,23 +334,22 @@ public final class SoundfieldPipeline {
             if (!AudioSystem.isLineSupported(info)) {
                 info = new DataLine.Info(SourceDataLine.class, format);
                 if (!AudioSystem.isLineSupported(info)) {
-                    return false;
+                    return null;
                 }
             }
-            line = (SourceDataLine) AudioSystem.getLine(info);
+            device = (SourceDataLine) AudioSystem.getLine(info);
             try {
-                line.open(format, bufferBytes);
+                device.open(format, bufferBytes);
             } catch (Exception e) {
-                line.open(format);
+                device.open(format);
             }
-            line.start();
+            device.start();
             writeScratch = new byte[Math.max(WRITE_CHUNK_FRAMES * 4, 4096)];
-            return true;
+            return device;
         } catch (Throwable t) {
             LOGGER.error("[SoundfieldPipeline] openLine: " + t.getMessage());
-            closeLine(line);
-            line = null;
-            return false;
+            if (device != null) closeLater(device);
+            return null;
         }
     }
 

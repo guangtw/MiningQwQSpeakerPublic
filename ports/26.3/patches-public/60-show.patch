@@ -1,0 +1,22 @@
+--- a/main/com/example/block/MusicConsoleBlockEntity.java
++++ b/main/com/example/block/MusicConsoleBlockEntity.java
+@@ -3089,7 +3089,7 @@
+         }
+ 
+-        if (nbt.contains("MicLevels")) micLevels=nbt.getInt("MicLevels");
++        if (nbt.contains("MicLevels")) micLevels=nbt.getIntOr("MicLevels",0x0c993264);
+-        ducking=MicDucking.fromId(nbt.getInt("MicDucking"));
++        ducking=MicDucking.fromId(nbt.getIntOr("MicDucking",0));
+-        scenes.load(key -> nbt.getString(key));
++        scenes.load(key -> nbt.getStringOr(key,""));
+         // 仅在服务端读档时执行冷启动复位；客户端网络同步不能清掉播放态。
+         boolean shouldSanitizeStartupState = (level == null || !level.isClientSide());
+--- a/main/com/example/network/LampEditPacket.java
++++ b/main/com/example/network/LampEditPacket.java
+@@ -58,5 +58,5 @@
+                     && ConsoleAccessControl.canControlConsole(player, console)) {
+                 var snapshot = StageRigPacket.capture(console,packet);
+-                for (var observer:player.serverLevel().players()) {
++                for (var observer:player.level().players()) {
+                     if (observer.containerMenu instanceof MusicConsoleScreenHandler open
+                             && packet.pos().equals(open.getConsolePos()) && ServerPlayNetworking.canSend(observer,StageRigPacket.PACKET_ID))

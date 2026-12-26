@@ -28,13 +28,12 @@ import org.jetbrains.annotations.Nullable;
  * </ul>
  */
 public class ScaffoldBlock extends Block {
-    public static final EnumProperty<Direction> FACING = Properties.HORIZONTAL_FACING;
     public static final EnumProperty<ScaffoldShape> SHAPE = EnumProperty.of("shape", ScaffoldShape.class);
     /** True when stacked with scaffold above. */
     public static final BooleanProperty UP = Properties.UP;
     /** True when stacked with scaffold below (not hang speaker). */
     public static final BooleanProperty DOWN = Properties.DOWN;
-    /** True when a hangable speaker is directly below — shows in-cell hang plate. */
+    /** True when a speaker or lamp is directly below — shows in-cell hang plate. */
     public static final BooleanProperty HANG = BooleanProperty.of("hang");
 
     private static final double INSET = 2.5;
@@ -44,12 +43,42 @@ public class ScaffoldBlock extends Block {
     private static final VoxelShape COLLISION_VERTICAL = buildVerticalCollision();
     private static final VoxelShape COLLISION_NS = buildNsCollision();
     private static final VoxelShape COLLISION_EW = buildEwCollision();
-    private static final VoxelShape COLLISION_CORNER = buildVerticalCollision();
+    private static final VoxelShape[] COLLISIONS = buildCollisions();
+
+    private static VoxelShape[] buildCollisions() {
+        VoxelShape[] shapes = new VoxelShape[ScaffoldShape.values().length];
+        for (ScaffoldShape shape : ScaffoldShape.values()) {
+            shapes[shape.ordinal()] = switch (shape) {
+                case VERTICAL -> COLLISION_VERTICAL;
+                case NS -> COLLISION_NS;
+                case EW -> COLLISION_EW;
+                default -> jointCollision(shape.sockets());
+            };
+        }
+        return shapes;
+    }
+
+    private static VoxelShape jointCollision(String sockets) {
+        VoxelShape shape = VoxelShapes.empty();
+        for (double y : new double[]{2.5, 11.5}) {
+            for (double p : new double[]{2.5, 11.5}) {
+                for (char arm : sockets.toCharArray()) {
+                    shape = VoxelShapes.union(shape, switch (arm) {
+                        case 'n' -> Block.createCuboidShape(p, y, 0, p+2, y+2, 13.5);
+                        case 's' -> Block.createCuboidShape(p, y, 2.5, p+2, y+2, 16);
+                        case 'e' -> Block.createCuboidShape(2.5, y, p, 16, y+2, p+2);
+                        case 'w' -> Block.createCuboidShape(0, y, p, 13.5, y+2, p+2);
+                        default -> throw new IllegalArgumentException(sockets);
+                    });
+                }
+            }
+        }
+        return shape;
+    }
 
     public ScaffoldBlock(Settings settings) {
         super(settings);
         setDefaultState(getStateManager().getDefaultState()
-                .with(FACING, Direction.NORTH)
                 .with(SHAPE, ScaffoldShape.VERTICAL)
                 .with(UP, false)
                 .with(DOWN, false)
@@ -101,7 +130,7 @@ public class ScaffoldBlock extends Block {
 
     @Override
     protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
-        builder.add(FACING, SHAPE, UP, DOWN, HANG);
+        builder.add(SHAPE, UP, DOWN, HANG);
     }
 
     @Nullable
@@ -109,42 +138,7 @@ public class ScaffoldBlock extends Block {
     public BlockState getPlacementState(ItemPlacementContext ctx) {
         World world = ctx.getWorld();
         BlockPos pos = ctx.getBlockPos();
-        Direction facing = ctx.getHorizontalPlayerFacing().getOpposite();
-
-        Direction clickSide = ctx.getSide();
-        BlockPos against = pos.offset(clickSide.getOpposite());
-        BlockState againstState = world.getBlockState(against);
-        if (againstState.isOf(this) && againstState.contains(FACING)) {
-            facing = againstState.get(FACING);
-        } else {
-            for (Direction d : Direction.values()) {
-                BlockState n = world.getBlockState(pos.offset(d));
-                if (n.isOf(this) && n.contains(FACING)) {
-                    facing = n.get(FACING);
-                    break;
-                }
-            }
-            if (!hasAdjacentScaffold(world, pos)) {
-                for (Direction d : Direction.values()) {
-                    BlockState n = world.getBlockState(pos.offset(d));
-                    if (isHangableSpeaker(n.getBlock()) && n.contains(LineArraySpeakerBlock.FACING)) {
-                        facing = n.get(LineArraySpeakerBlock.FACING);
-                        break;
-                    }
-                }
-            }
-        }
-
-        return withConnections(getDefaultState().with(FACING, facing), world, pos);
-    }
-
-    private static boolean hasAdjacentScaffold(BlockView world, BlockPos pos) {
-        for (Direction d : Direction.values()) {
-            if (world.getBlockState(pos.offset(d)).getBlock() instanceof ScaffoldBlock) {
-                return true;
-            }
-        }
-        return false;
+        return withConnections(getDefaultState(),world,pos);
     }
 
     @Override
@@ -181,13 +175,8 @@ public class ScaffoldBlock extends Block {
 
     @Override
     protected VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        ScaffoldShape shape = state.get(SHAPE);
-        return switch (shape) {
-            case NS -> COLLISION_NS;
-            case EW -> COLLISION_EW;
-            case NE, NW, SE, SW -> COLLISION_CORNER;
-            case VERTICAL -> COLLISION_VERTICAL;
-        };
+        VoxelShape shape=COLLISIONS[state.get(SHAPE).ordinal()];
+        return state.get(UP) || state.get(DOWN) ? VoxelShapes.union(shape,COLLISION_VERTICAL) : shape;
     }
 
     private BlockState withConnections(BlockState state, WorldView world, BlockPos pos) {
@@ -199,88 +188,12 @@ public class ScaffoldBlock extends Block {
         boolean d = isScaffold(world, pos.down());
         boolean hang = isHangableBelow(world, pos.down());
 
-        ScaffoldShape shape = resolveShape(n, s, e, w);
+        ScaffoldShape shape = ScaffoldShape.resolve(n, s, e, w, u, d);
         return state
                 .with(SHAPE, shape)
                 .with(UP, u)
                 .with(DOWN, d)
                 .with(HANG, hang);
-    }
-
-    /**
-     * Rail-like shape resolution for horizontal plane; pure vertical stack keeps VERTICAL.
-     * Ambiguous multi-way junctions fall back to a stable straight / vertical (保持不变倾向).
-     */
-    static ScaffoldShape resolveShape(boolean n, boolean s, boolean e, boolean w) {
-        int hCount = (n ? 1 : 0) + (s ? 1 : 0) + (e ? 1 : 0) + (w ? 1 : 0);
-
-        // No horizontal neighbors → vertical cell (isolated or pure column)
-        if (hCount == 0) {
-            return ScaffoldShape.VERTICAL;
-        }
-
-        // Straight runs
-        if (n && s && !e && !w) {
-            return ScaffoldShape.NS;
-        }
-        if (e && w && !n && !s) {
-            return ScaffoldShape.EW;
-        }
-
-        // Single horizontal neighbor → straight along that axis
-        if (hCount == 1) {
-            if (n || s) {
-                return ScaffoldShape.NS;
-            }
-            return ScaffoldShape.EW;
-        }
-
-        // Pure corners (exactly two adjacent)
-        if (hCount == 2) {
-            if (n && e && !s && !w) {
-                return ScaffoldShape.NE;
-            }
-            if (n && w && !s && !e) {
-                return ScaffoldShape.NW;
-            }
-            if (s && e && !n && !w) {
-                return ScaffoldShape.SE;
-            }
-            if (s && w && !n && !e) {
-                return ScaffoldShape.SW;
-            }
-            // opposite pair already handled; if somehow two opposite + nothing else
-            if (n && s) {
-                return ScaffoldShape.NS;
-            }
-            if (e && w) {
-                return ScaffoldShape.EW;
-            }
-        }
-
-        // T / cross: prefer through-line straight (rail-like), else keep vertical shell
-        if (n && s) {
-            return ScaffoldShape.NS;
-        }
-        if (e && w) {
-            return ScaffoldShape.EW;
-        }
-        // three-way without opposite pair → strongest corner of the two adjacent-ish
-        if (n && e) {
-            return ScaffoldShape.NE;
-        }
-        if (n && w) {
-            return ScaffoldShape.NW;
-        }
-        if (s && e) {
-            return ScaffoldShape.SE;
-        }
-        if (s && w) {
-            return ScaffoldShape.SW;
-        }
-
-        // Vertical + odd horizontal: keep vertical form (不变)
-        return ScaffoldShape.VERTICAL;
     }
 
     /** Recompute connection flags at {@code pos} if it holds a scaffold. */
@@ -303,7 +216,8 @@ public class ScaffoldBlock extends Block {
     }
 
     private static boolean isHangableBelow(WorldView world, BlockPos pos) {
-        return isHangableSpeaker(world.getBlockState(pos).getBlock());
+        Block block = world.getBlockState(pos).getBlock();
+        return isHangableSpeaker(block) || block instanceof StageLampBlock;
     }
 
     public static boolean isHangableSpeaker(Block block) {

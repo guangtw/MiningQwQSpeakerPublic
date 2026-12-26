@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>同屏放映 · StageLink</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="screen.css">
+<script defer src="link.js"></script>
+<script defer src="host.js"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="defs" aria-hidden="true">
+  <symbol id="monitor" viewBox="0 0 24 24"><rect x="1.5" y="3.2" width="21" height="13.6" rx="1.35"/><path d="M12 17v4m-4.5 0h9"/></symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M3 4h6l2 2.5h10a1.5 1.5 0 0 1 1.5 1.5v11a1.5 1.5 0 0 1-1.5 1.5H3A1.5 1.5 0 0 1 1.5 19V5.5A1.5 1.5 0 0 1 3 4Z"/></symbol>
+  <symbol id="camera" viewBox="0 0 24 24"><rect x="1" y="4.5" width="15" height="15" rx="2"/><path d="m16 9 6.7-3.5v13L16 15Z"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="m8 4 8 8-8 8"/></symbol>
+  <symbol id="sound" viewBox="0 0 32 24"><path d="M1 12h2.5l2.2-4 3.2 10L12.5 3 16 21l3.5-14 3.5 9 2.2-4H31"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2q4 3 9.25 3.5V12c0 5-4.5 8.5-9.25 10C7 20.5 2.75 17 2.75 12V5.5Q8 5 12 2Z"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M4 3.7q0-2 1.9-1L21 11q1.7 1 0 2L5.9 21.3Q4 22.4 4 20.3Z"/></symbol>
+  <symbol id="square" viewBox="0 0 24 24"><rect width="17" height="17" x="3.5" y="3.5" rx="2" fill="currentColor" stroke="none"/></symbol>
+</svg>
+<header><strong>MQ/FIELD</strong><span>StageLink</span><output id="state">待机</output></header>
+<main>
+  <h1>同屏放映</h1>
+  <div class="workbench">
+    <section aria-label="画面预览">
+      <div id="preview">
+        <div id="empty">
+          <i></i><i></i><i></i><i></i>
+          <svg aria-hidden="true"><use href="#monitor"/></svg>
+          <b>选择来源以预览</b>
+          <span>也可以把本地视频拖到这里</span>
+        </div>
+        <video id="video" playsinline muted hidden></video>
+        <button id="discard" hidden>取消预览</button>
+      </div>
+      <div class="strip">
+        <svg aria-hidden="true"><use href="#sound"/></svg><output id="audio">等待音轨</output>
+        <time id="time">00:00:00</time>
+      </div>
+      <div id="transport" hidden>
+        <button id="playback">播放</button>
+        <input type="range" aria-label="影片进度" id="seek" min="0" max="1" step="0.01" value="0">
+        <time id="duration"></time>
+        <label id="follow-label"><input type="checkbox" id="follow">跟随演出</label>
+      </div>
+    </section>
+    <section class="controls" aria-label="放映设置">
+      <h2>画面来源</h2>
+      <div class="sources">
+        <button id="display"><svg aria-hidden="true"><use href="#monitor"/></svg>窗口或屏幕<svg class="go" aria-hidden="true"><use href="#arrow"/></svg></button>
+        <button id="file"><svg aria-hidden="true"><use href="#folder"/></svg>本地视频<svg class="go" aria-hidden="true"><use href="#arrow"/></svg></button>
+        <button id="camera-device"><svg aria-hidden="true"><use href="#camera"/></svg>摄像设备 / OBS<svg class="go" aria-hidden="true"><use href="#arrow"/></svg></button>
+        <input type="file" id="picker" accept="video/*,.mkv,.webm,.mp4,.mov" hidden>
+      </div>
+      <div id="devices" hidden>
+        <label>摄像设备<select id="cameras"></select></label>
+        <label>声音来源<select id="inputs"><option value="">不采集声音</option></select></label>
+      </div>
+      <h2><label for="quality">画质上限</label></h2>
+      <div class="quality">
+        <select id="quality">
+          <option value="1">480p · 15 fps</option>
+          <option value="2" selected>720p · 30 fps</option>
+          <option value="3">1080p · 30 fps</option>
+          <option value="4">1080p · 60 fps</option>
+        </select>
+        <svg aria-hidden="true"><use href="#arrow"/></svg><span id="rate">1.5 Mbps</span>
+      </div>
+      <output id="budget">每位观众约 0.7 GB / 小时</output>
+      <button id="broadcast"><svg aria-hidden="true"><use href="#play"/></svg><span>开始放映</span></button>
+    </section>
+  </div>
+  <p id="feedback" role="status" hidden></p>
+</main>
+<footer><svg aria-hidden="true"><use href="#shield"/></svg>只分享你有权播放的内容。结束放映或退出游戏会断开连接。</footer>
+</body>
+</html>

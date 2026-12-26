@@ -1,0 +1,22 @@
+{
+  "version": "26.3",
+  "jar": "MiningQwQ-1.0.1-alpha.6-mc26.3-public.jar",
+  "rinku": "rinku-ndYZwoFD.jar",
+  "jarSha256": "51ca8e5e2a5d372e1c4a3fd35861831e4213fbdf8d74df98d6c386e8a99e5f51",
+  "dark": true,
+  "restored": true,
+  "white": true,
+  "release": true,
+  "stored": true,
+  "altered": true,
+  "fade": true,
+  "recall": true,
+  "remote": true,
+  "liveBand": true,
+  "view": true,
+  "deleted": true,
+  "exit": [
+    0,
+    0
+  ]
+}

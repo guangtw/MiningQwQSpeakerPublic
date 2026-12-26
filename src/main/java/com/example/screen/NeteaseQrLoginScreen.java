@@ -40,6 +40,7 @@ public class NeteaseQrLoginScreen extends Screen {
     private String statusText = "正在生成二维码…";
     private int statusColor = ConsoleTheme.TEXT_DIM;
     private boolean success;
+    private int sessionRequest;
     private boolean closed;
 
     private String unikey;
@@ -74,7 +75,8 @@ public class NeteaseQrLoginScreen extends Screen {
                 .build();
         addDrawableChild(backBtn);
 
-        if (unikey == null && !success) {
+        refreshBtn.active = activeTask == null || activeTask.isDone();
+        if (unikey == null && !success && activeTask == null) {
             startSession();
         }
     }
@@ -84,6 +86,7 @@ public class NeteaseQrLoginScreen extends Screen {
     }
 
     private void startSession() {
+        int request = ++sessionRequest;
         success = false;
         unikey = null;
         pollCooldown = 20;
@@ -103,7 +106,7 @@ public class NeteaseQrLoginScreen extends Screen {
                 return;
             }
             client.execute(() -> {
-                if (closed) {
+                if (closed || sessionRequest != request) {
                     return;
                 }
                 if (refreshBtn != null) {
@@ -153,8 +156,8 @@ public class NeteaseQrLoginScreen extends Screen {
             texture.setFilter(false, false);
         } catch (Throwable ignored) {
         }
+        MinecraftClient.getInstance().getTextureManager().registerTexture(QR_TEXTURE_ID, texture);
         boundTextureId = QR_TEXTURE_ID;
-        MinecraftClient.getInstance().getTextureManager().registerTexture(boundTextureId, texture);
         try {
             texture.setFilter(false, false);
         } catch (Throwable ignored) {
@@ -167,8 +170,7 @@ public class NeteaseQrLoginScreen extends Screen {
                 client.getTextureManager().destroyTexture(boundTextureId);
             } catch (Exception ignored) {
             }
-        }
-        if (texture != null) {
+        } else if (texture != null) {
             try {
                 texture.close();
             } catch (Exception ignored) {
@@ -339,7 +341,7 @@ public class NeteaseQrLoginScreen extends Screen {
             }
             // textureWidth/Height = 贴图真实像素；width/height = 屏幕绘制区域
             context.drawTexture(RenderLayer::getGuiTextured, boundTextureId,
-                    qr.x(), qr.y(), 0f, 0f, qr.width(), qr.height(), textureW, textureH);
+                    qr.x(), qr.y(), 0f, 0f, qr.width(), qr.height(), textureW, textureH, textureW, textureH);
         } else {
             context.drawCenteredTextWithShadow(textRenderer, Text.literal("…"),
                     width / 2, qr.y() + qr.height() / 2 - 4, ConsoleTheme.TEXT_MUTED);

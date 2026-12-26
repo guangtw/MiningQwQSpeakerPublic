@@ -145,7 +145,7 @@ public class SoundfieldDspTest {
         float[] wet = {0.001605259f, 0.0016344538f, 0.00077522575f, 0.00007495386f};
         for (int i = 0; i < frequencies.length; i++) {
             RenderLevels measured = renderTone(frequencies[i], RadiatorRole.SURROUND,
-                    false, 1f, 1f, 18_000f, 1f);
+                    false, 1f, 1f, 18_000f, 1f, false);
             assertEquals("dry " + frequencies[i], dry[i], measured.dryRms, dry[i] * 0.005f);
             assertEquals("wet " + frequencies[i], wet[i], measured.wetRms,
                     Math.max(1e-7f, wet[i] * 0.01f));
@@ -537,6 +537,11 @@ public class SoundfieldDspTest {
             float midGain,
             float cutoffHz,
             float diffuseScale) {
+        return renderTone(frequency, role, occluded, lowGain, midGain, cutoffHz, diffuseScale, true);
+    }
+
+    private static RenderLevels renderTone(float frequency, RadiatorRole role, boolean occluded,
+            float lowGain, float midGain, float cutoffHz, float diffuseScale, boolean natural) {
         FabricLoaderImpl.INSTANCE.setGameProvider(new MinecraftGameProvider() {
             @Override
             public Path getLaunchDirectory() {
@@ -544,7 +549,7 @@ public class SoundfieldDspTest {
             }
         });
         ParameterBank bank = new ParameterBank();
-        SoundfieldRenderer renderer = new SoundfieldRenderer(SoundfieldConfig.defaults(), bank);
+        SoundfieldRenderer renderer = new SoundfieldRenderer(SoundfieldConfig.defaults(natural), bank);
         renderer.open(48_000f, 2, false, true);
 
         RoomEstimate room = RoomEstimate.outdoorish();

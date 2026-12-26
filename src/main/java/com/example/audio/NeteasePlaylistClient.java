@@ -1,5 +1,6 @@
 package com.example.audio;
 
+import com.example.util.SafeUrlPolicy;
 import com.example.audio.netease.EmbeddedNeteaseClient;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -85,12 +86,13 @@ public final class NeteasePlaylistClient {
         List<NeteaseMusicAPI.SongInfo> tracks = new ArrayList<>();
         List<TrackIssue> issues = new ArrayList<>();
         if (direct) {
-            List<String> ids = playlistTrackIds(playlistObj);
+            List<String> ids = playlistTrackIds(playlistObj).stream().limit(1000).toList();
             for (int offset = 0; offset < ids.size(); offset += pageLimit) {
                 List<String> pageIds = ids.subList(offset, Math.min(offset + pageLimit, ids.size()));
                 JsonArray songs = songsIn(EmbeddedNeteaseClient.fetchSongDetails(pageIds, cookie));
                 Map<String, NeteaseMusicAPI.SongInfo> byId = new HashMap<>();
                 for (JsonElement element : songs) {
+                    if (tracks.size() + issues.size() >= 1000) break;
                     if (element.isJsonObject()) {
                         var song = NeteaseMusicAPI.songFromTrackJson(element.getAsJsonObject());
                         byId.put(song.id, song);
@@ -107,10 +109,11 @@ public final class NeteasePlaylistClient {
             }
         } else {
             int offset = 0;
-            while (true) {
+            while (offset < 1000) {
                 JsonArray songs = songsIn(fetchJsonObject(relay + "/playlist/track/all?id=" + playlistId
                         + "&limit=" + pageLimit + "&offset=" + offset, true));
                 for (JsonElement element : songs) {
+                    if (tracks.size() + issues.size() >= 1000) break;
                     if (!element.isJsonObject()) {
                         continue;
                     }
@@ -256,6 +259,8 @@ public final class NeteasePlaylistClient {
         for (int i = 0; i < 4; i++) {
             HttpURLConnection connection = null;
             try {
+                if (!SafeUrlPolicy.musicLink(current)) return "";
+                SafeUrlPolicy.resolve(current);
                 connection = openConnection(current, false);
                 int status = connection.getResponseCode();
                 if (status >= 300 && status < 400) {
@@ -265,6 +270,7 @@ public final class NeteasePlaylistClient {
                     }
                     URL base = new URL(current);
                     current = new URL(base, location).toString();
+                    if (!SafeUrlPolicy.musicLink(current)) return "";
                     continue;
                 }
                 return current;
@@ -347,7 +353,7 @@ public final class NeteasePlaylistClient {
         connection.setReadTimeout(25_000);
         connection.setRequestProperty("User-Agent", USER_AGENT);
         connection.setRequestProperty("Accept", "application/json,text/plain,*/*");
-        connection.setInstanceFollowRedirects(followRedirects);
+        connection.setInstanceFollowRedirects(false);
         return connection;
     }
 
@@ -362,20 +368,11 @@ public final class NeteasePlaylistClient {
             return "";
         }
         try (InputStream in = stream) {
-            byte[] bytes = readAllBytes(in);
+            byte[] bytes = SafeUrlPolicy.read(in, 4 * 1024 * 1024);
             return new String(bytes, StandardCharsets.UTF_8);
         }
     }
 
-    private static byte[] readAllBytes(InputStream inputStream) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buffer = new byte[4096];
-        int read;
-        while ((read = inputStream.read(buffer)) >= 0) {
-            out.write(buffer, 0, read);
-        }
-        return out.toByteArray();
-    }
 
     public static String normalizeText(String value) {
         if (value == null) {

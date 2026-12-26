@@ -1,0 +1,209 @@
+{
+  "version": "1.21.1",
+  "tests": 449,
+  "relayTimeline": {
+    "version": "1.21.1",
+    "jar": "MiningQwQ-1.0.1-alpha.1-mc1.21.1-public.jar",
+    "rinku": "rinku-fabric-3.0.4-1.21.1.jar",
+    "jarSha256": "8bb363aca9d6bb8a05108104cabad5a7b6b2d9b17451615458955d18718488ae",
+    "source": "show",
+    "relay": true,
+    "turn": false,
+    "live": true,
+    "consent": true,
+    "projected": true,
+    "soundOnly": true,
+    "resumed": true,
+    "audioSeat": true,
+    "program": true,
+    "scoreMusic": true,
+    "audiencePlaying": true,
+    "seekMix": true,
+    "audienceSeek": true,
+    "videoSeek": true,
+    "audienceRewind": true,
+    "videoRewind": true,
+    "videoContinue": true,
+    "showDone": true,
+    "pageDone": true,
+    "restored": true,
+    "cleanWorld": true,
+    "browserExit": 0,
+    "exit": [
+      0,
+      0
+    ]
+  },
+  "microphone": {
+    "version": "1.21.1",
+    "jar": "MiningQwQ-1.0.1-alpha.1-mc1.21.1-public.jar",
+    "rinku": "rinku-fabric-3.0.4-1.21.1.jar",
+    "jarSha256": "7071c459abef0134c8c04f34debecbdc767afc0ba1b00d33def531ecb1208658",
+    "gallery": true,
+    "shortcuta": true,
+    "shortcutb": true,
+    "granta": true,
+    "grantb": true,
+    "speech": true,
+    "noLoop": true,
+    "spotB": true,
+    "meterLive": true,
+    "duet": true,
+    "spotA": true,
+    "muted": true,
+    "unmuted": true,
+    "singing": true,
+    "noDuck": true,
+    "restoredDuck": true,
+    "sendingLamp": true,
+    "revokeda": true,
+    "revokedb": true,
+    "musicOnly": true,
+    "exit": [
+      0,
+      0,
+      0
+    ]
+  },
+  "transmitterPixels": {
+    "live": 162,
+    "off": 0
+  },
+  "iris": {
+    "version": "1.21.1",
+    "jar": "MiningQwQ-1.0.1-alpha.1-mc1.21.1-public.jar",
+    "rinku": "rinku-fabric-3.0.4-1.21.1.jar",
+    "jarSha256": "747d4d2fac12e45386ae888591e4a04c64ef0a99389a036679a1f617083f4f20",
+    "shader": "ComplementaryReimagined_r5.7.1.zip",
+    "graphics": [
+      "iris-fabric-1.8.8+mc1.21.1.jar",
+      "sodium-fabric-0.6.13+mc1.21.1.jar"
+    ],
+    "granta": true,
+    "grantb": true,
+    "speech": true,
+    "noLoop": true,
+    "spotB": true,
+    "meterLive": true,
+    "duet": true,
+    "spotA": true,
+    "muted": true,
+    "unmuted": true,
+    "revokeda": true,
+    "revokedb": true,
+    "musicOnly": true,
+    "irisActive": "ac",
+    "exit": [
+      0,
+      0,
+      0
+    ]
+  },
+  "restart": {
+    "version": "1.21.1",
+    "jar": "MiningQwQ-1.0.1-alpha.1-mc1.21.1-public.jar",
+    "rinku": "rinku-fabric-3.0.4-1.21.1.jar",
+    "jarSha256": "747d4d2fac12e45386ae888591e4a04c64ef0a99389a036679a1f617083f4f20",
+    "source": "file",
+    "relay": false,
+    "turn": false,
+    "live": true,
+    "consent": true,
+    "offerLost": true,
+    "recovery": true,
+    "projected": true,
+    "renewed": true,
+    "restoredIce": true,
+    "soundOnly": true,
+    "resumed": true,
+    "audioSeat": true,
+    "pageDone": true,
+    "restored": true,
+    "cleanWorld": true,
+    "browserExit": 0,
+    "exit": [
+      0,
+      0
+    ],
+    "colourSamples": {
+      "wall": [
+        16,
+        17,
+        18,
+        18,
+        18,
+        18
+      ],
+      "motion": [
+        16,
+        17,
+        16,
+        17,
+        16,
+        18
+      ],
+      "pause": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "resume": [
+        18,
+        18,
+        18,
+        18,
+        18,
+        17
+      ]
+    }
+  },
+  "openingCheck": {
+    "passed": false,
+    "openingBands": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "movingBands": [
+      18,
+      16,
+      18,
+      18,
+      17,
+      17
+    ],
+    "resumedBands": [
+      18,
+      18,
+      18,
+      17,
+      17,
+      16
+    ]
+  },
+  "initialRun": {
+    "openingSnapshot": "black",
+    "movingBands": [
+      18,
+      18,
+      18,
+      18,
+      18,
+      17
+    ],
+    "resumedBands": [
+      18,
+      18,
+      17,
+      17,
+      17,
+      17
+    ]
+  }
+}

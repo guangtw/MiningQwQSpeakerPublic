@@ -27,6 +27,23 @@ public class CabinetDetailTest {
         assertEquals(MIDDLE, select(360, 3.05, MIDDLE));
     }
 
+    @Test public void liveInputMeshesUseTheSameCacheAndKeepFineMarkings() {
+        for (var name : List.of("stage_microphone", "mic_stand", "mic_receiver", "mic_mixer")) {
+            assertTrue(CabinetDetail.hasDetailLevels("block/" + name));
+            assertTrue(CabinetDetail.hasDetailLevels("far/block/" + name));
+        }
+        assertFalse(CabinetDetail.hasDetailLevels("block/music_console"));
+        var near = new CabinetDriverParts();
+        var far = new CabinetDriverParts();
+        near.mark("fader well", 0);
+        near.mark("micro encoder", 1);
+        near.mark("raised designation", 4);
+        far.mark("fader well", 0);
+        far.mark("micro encoder", 1);
+        far.mark("raised designation", 2);
+        assertEquals(List.of(1, 7, 5), near.intermediate(List.of(1, 2, 3, 4, 5), far, List.of(6, 7, 8)));
+    }
+
     @Test public void matchingDriverRunsKeepTheFineMountAndFaceOrder() {
         var fine = new CabinetDriverParts();
         var far = new CabinetDriverParts();

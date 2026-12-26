@@ -7,6 +7,12 @@ enum CabinetDetail {
     final String prefix;
     CabinetDetail(String prefix) { this.prefix = prefix; }
 
+    static boolean hasDetailLevels(String id) {
+        return id.endsWith("_speaker") || id.endsWith("/subwoofer") || id.endsWith("/tweeter")
+                || id.endsWith("/mic_stand") || id.endsWith("/mic_receiver") || id.endsWith("/mic_mixer")
+                || id.endsWith("/stage_microphone");
+    }
+
     static CabinetDetail select(double focalPixels, double depth, CabinetDetail previous) {
         if (depth <= (previous == FULL ? 3.25 : 3.0)) return FULL;
         if (!(focalPixels > 0) || !Double.isFinite(focalPixels)) return depth > 13 ? FAR : FULL;

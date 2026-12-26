@@ -86,7 +86,7 @@ public class ConcertListeningFixtureTest {
                 voices[v] = p;
             }
             bank.publish(room, voices);
-            SoundfieldRenderer renderer = new SoundfieldRenderer(SoundfieldConfig.defaults(), bank);
+            SoundfieldRenderer renderer = new SoundfieldRenderer(SoundfieldConfig.defaults(false), bank);
             renderer.open(RATE, 2, false, true);
             ListenerState listener = new ListenerState();
             byte[] output = new byte[score.length * FRAMES * 4];

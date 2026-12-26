@@ -129,8 +129,15 @@ final class IrisCabinetRenderer implements FeatureRenderer<IrisCabinetRenderer.E
                 if (!iris.matches(data.drawState().format()) || data.drawState().vertexCount() != count) return null;
                 var gpu = (GlBuffer) RenderSystem.getDevice().createBuffer(() -> "FIELD Iris model",
                         GpuBuffer.USAGE_VERTEX, data.vertexBuffer());
-                try { return new Template(gpu, (GlBuffer) metadata.get(), count); }
-                catch (RuntimeException | Error ex) { gpu.close(); throw ex; }
+                GpuBuffer lighting = null;
+                try {
+                    lighting = metadata.get();
+                    return new Template(gpu, (GlBuffer) lighting, count);
+                } catch (RuntimeException | Error ex) {
+                    try { if (lighting != null) lighting.close(); }
+                    finally { gpu.close(); }
+                    throw ex;
+                }
             }
         }
     }

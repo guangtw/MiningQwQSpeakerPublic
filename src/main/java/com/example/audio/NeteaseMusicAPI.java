@@ -1,5 +1,6 @@
 package com.example.audio;
 
+import com.example.util.SafeUrlPolicy;
 import com.example.audio.netease.EmbeddedNeteaseClient;
 import com.example.audio.netease.NeteaseAccountGuard;
 import com.google.gson.JsonArray;
@@ -12,7 +13,6 @@ import org.apache.http.client.methods.HttpGet;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClients;
 import org.apache.http.impl.conn.PoolingHttpClientConnectionManager;
-import org.apache.http.util.EntityUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -111,7 +111,7 @@ public class NeteaseMusicAPI {
     private static final PoolingHttpClientConnectionManager CONNECTION_MANAGER = new PoolingHttpClientConnectionManager();
 
     // HTTP 客户端（线程安全）
-    private static final CloseableHttpClient HTTP_CLIENT = HttpClients.custom()
+    private static final CloseableHttpClient HTTP_CLIENT = HttpClients.custom().disableRedirectHandling()
             .setConnectionManager(CONNECTION_MANAGER)
             .setDefaultRequestConfig(RequestConfig.custom()
                     .setConnectTimeout(CONNECT_TIMEOUT)
@@ -264,13 +264,7 @@ public class NeteaseMusicAPI {
         HttpURLConnection connection = null;
         try {
             URL audioUrl = new URL(url.trim());
-            connection = (HttpURLConnection) audioUrl.openConnection();
-            connection.setConnectTimeout(CONNECT_TIMEOUT);
-            connection.setReadTimeout(SOCKET_TIMEOUT);
-            connection.setRequestProperty("User-Agent", NETEASE_USER_AGENT);
-            connection.setRequestProperty("Accept", "*/*");
-            connection.setRequestProperty("Referer", buildProbeReferer(audioUrl));
-            connection.setInstanceFollowRedirects(true);
+            connection = SafeUrlPolicy.get(audioUrl.toString(), buildProbeReferer(audioUrl));
 
             int statusCode = connection.getResponseCode();
             if (statusCode == HttpURLConnection.HTTP_FORBIDDEN) {
@@ -311,13 +305,7 @@ public class NeteaseMusicAPI {
         try {
             tempFile = Files.createTempFile("miningqwq-audio-probe-", ".bin");
 
-            connection = (HttpURLConnection) audioUrl.openConnection();
-            connection.setConnectTimeout(CONNECT_TIMEOUT);
-            connection.setReadTimeout(SOCKET_TIMEOUT);
-            connection.setRequestProperty("User-Agent", NETEASE_USER_AGENT);
-            connection.setRequestProperty("Accept", "*/*");
-            connection.setRequestProperty("Referer", buildProbeReferer(audioUrl));
-            connection.setInstanceFollowRedirects(true);
+            connection = SafeUrlPolicy.get(audioUrl.toString(), buildProbeReferer(audioUrl));
 
             int statusCode = connection.getResponseCode();
             if (statusCode == HttpURLConnection.HTTP_FORBIDDEN) {
@@ -371,30 +359,7 @@ public class NeteaseMusicAPI {
      * 验证是否为有效的网易云音乐链接
      */
     private static boolean isValidNeteaseUrl(String url) {
-        if (url == null || url.isEmpty()) {
-            return false;
-        }
-
-        // 检查 URL 格式
-        Matcher matcher = NETEASE_URL_PATTERN.matcher(url);
-        if (matcher.matches()) {
-            return true;
-        }
-
-        // 额外检查：是否包含 music.163.com 域名
-        try {
-            URI uri = new URI(url);
-            String host = uri.getHost();
-            if (host == null) {
-                return false;
-            }
-            String hostLower = host.toLowerCase();
-            return hostLower.contains("music.163.com")
-                    || hostLower.equals("163cn.tv")
-                    || hostLower.contains("music.126.net");
-        } catch (URISyntaxException e) {
-            return false;
-        }
+        return SafeUrlPolicy.musicLink(url);
     }
 
     /**
@@ -430,14 +395,15 @@ public class NeteaseMusicAPI {
         String current = url;
         for (int i = 0; i < 5; i++) {
             try {
-                URI uri = new URI(current);
+                if (!isValidNeteaseUrl(current)) return "";
+                URI uri = SafeUrlPolicy.resolve(current);
                 String host = uri.getHost();
                 if (host == null) {
                     return current;
                 }
 
                 String hostLower = host.toLowerCase();
-                if (!hostLower.equals("163cn.tv") && !hostLower.contains("music.163.com")) {
+                if (!hostLower.equals("163cn.tv") && !SafeUrlPolicy.domain(hostLower, "music.163.com")) {
                     return current;
                 }
 
@@ -462,7 +428,8 @@ public class NeteaseMusicAPI {
                         if (next.startsWith("/")) {
                             next = uri.getScheme() + "://" + host + next;
                         }
-                        current = URLDecoder.decode(next, StandardCharsets.UTF_8);
+                        current = uri.resolve(next).toString();
+                        if (!isValidNeteaseUrl(current)) return "";
                         continue;
                     }
                     return current;
@@ -485,7 +452,7 @@ public class NeteaseMusicAPI {
         }
 
         String hostLower = host.toLowerCase();
-        if (hostLower.contains("music.163.com") || hostLower.contains("music.126.net")
+        if (SafeUrlPolicy.domain(hostLower, "music.163.com") || SafeUrlPolicy.domain(hostLower, "music.126.net")
                 || hostLower.equals("163cn.tv")) {
             return NETEASE_REFERER;
         }
@@ -781,6 +748,7 @@ public class NeteaseMusicAPI {
      * 路径 A 专用：仅请求中转 /song/url/v1（永不附带 Cookie）。
      */
     private static PlayUrlCandidate requestSongUrlV1RemoteOnly(String base, String songId) throws IOException {
+        if (songId == null || !songId.matches("[0-9]{1,64}")) return null;
         HttpGet request = new HttpGet(base + "/song/url/v1?id=" + songId + "&level=standard&timestamp="
                 + System.currentTimeMillis());
         request.setHeader("User-Agent", NETEASE_USER_AGENT);
@@ -790,7 +758,7 @@ public class NeteaseMusicAPI {
             if (response.getStatusLine().getStatusCode() != 200 || response.getEntity() == null) {
                 return null;
             }
-            return parsePlayUrlCandidateFromBody(EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8));
+            return parsePlayUrlCandidateFromBody(SafeUrlPolicy.json(response.getEntity().getContent()));
         }
     }
 
@@ -1025,7 +993,7 @@ public class NeteaseMusicAPI {
                     if (response.getEntity() == null) {
                         throw new IOException("中转搜索响应为空 path=/" + path);
                     }
-                    responseBody = EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
+                    responseBody = SafeUrlPolicy.json(response.getEntity().getContent());
                 }
 
                 SearchResult parsed = parseSearchResultJson(responseBody, limit, offset);
@@ -1157,6 +1125,7 @@ public class NeteaseMusicAPI {
             }
         }
 
+        if (!id.matches("[0-9]{1,64}")) return new LyricBundle("", "", LyricData.empty(songId, title, artist));
         String lrc = "";
         String tlyric = "";
         try {
@@ -1192,7 +1161,7 @@ public class NeteaseMusicAPI {
             if (status != 200 || response.getEntity() == null) {
                 throw new IOException("中转元数据请求失败，HTTP " + status);
             }
-            return EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
+            return SafeUrlPolicy.json(response.getEntity().getContent());
         }
     }
 

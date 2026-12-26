@@ -84,7 +84,12 @@ public final class EmbeddedNeteaseClient {
 
     /** 会话级失败档位记忆：服务端按会话统一降级，连续失败后跳过该档，降低请求频率与风控暴露。 */
     private static final Map<String, Integer> LEVEL_FAIL_COUNT = new ConcurrentHashMap<>();
-    private static final Set<String> LEVEL_FAILED = ConcurrentHashMap.newKeySet();
+    private static final Map<String, Long> LEVEL_FAILED = new ConcurrentHashMap<>();
+
+    public static void resetQualityFailures() {
+        LEVEL_FAILED.clear();
+        LEVEL_FAIL_COUNT.clear();
+    }
 
     private static void markLevelFailed(String level) {
         if (level == null || level.isBlank()) {
@@ -92,8 +97,9 @@ public final class EmbeddedNeteaseClient {
         }
         int count = LEVEL_FAIL_COUNT.merge(level, 1, Integer::sum);
         if (count >= 2) {
-            LEVEL_FAILED.add(level);
-            MiningQwQMod.LOGGER.info("[EmbeddedNetease] 档位 " + level + " 连续失败，本次会话跳过（降请求频率）");
+            LEVEL_FAILED.put(level, System.currentTimeMillis() + 60_000L);
+            LEVEL_FAIL_COUNT.remove(level);
+            MiningQwQMod.LOGGER.info("[EmbeddedNetease] 档位 " + level + " 连续失败，暂缓一分钟（降请求频率）");
         }
     }
 
@@ -119,12 +125,13 @@ public final class EmbeddedNeteaseClient {
         // 收敛阶梯：最多尝试 MAX_QUALITY_ATTEMPTS 档，降低连打
         if (ladder.size() > NeteaseAccountGuard.MAX_QUALITY_ATTEMPTS) {
             ladder = new ArrayList<>(ladder.subList(0, NeteaseAccountGuard.MAX_QUALITY_ATTEMPTS));
+            ladder.set(ladder.size() - 1, "standard");
         }
         SongUrlResult trialFallback = null;
-        NeteaseAccountGuard.markResolved(id);
+        boolean attempted = false;
         for (String level : ladder) {
             // 0) 本会话已确认失败的档位直接跳过（服务端按会话统一降级）
-            if (LEVEL_FAILED.contains(level)) {
+            if (!"standard".equals(level) && LEVEL_FAILED.getOrDefault(level, 0L) > System.currentTimeMillis()) {
                 continue;
             }
             // 1) 该档缓存（切档后不命中旧档直链；缓存命中时同步刷新展示音质）
@@ -149,6 +156,10 @@ public final class EmbeddedNeteaseClient {
             }
             // 3) 请求该档
             try {
+                if (!attempted) {
+                    NeteaseAccountGuard.markResolved(id);
+                    attempted = true;
+                }
                 SongUrlResult one = requestSongUrlOnce(id, level, cookieHeader);
                 if (one == null || !one.playable()) {
                     markLevelFailed(level);
@@ -785,49 +796,52 @@ public final class EmbeddedNeteaseClient {
         byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
 
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
-        conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-        conn.setReadTimeout(READ_TIMEOUT_MS);
-        conn.setRequestMethod("POST");
-        conn.setDoOutput(true);
-        conn.setInstanceFollowRedirects(false);
-        conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
-        conn.setRequestProperty("User-Agent", userAgent);
-        conn.setRequestProperty("Accept", "*/*");
-        if (referer != null) {
-            conn.setRequestProperty("Referer", referer);
-            conn.setRequestProperty("Origin", "https://music.163.com");
-        }
-        if (cookieHeader != null && !cookieHeader.isBlank()) {
-            conn.setRequestProperty("Cookie", cookieHeader);
-        }
-        try (OutputStream os = conn.getOutputStream()) {
-            os.write(bytes);
-        }
-
-        int status = conn.getResponseCode();
-        InputStream stream = status >= 200 && status < 400 ? conn.getInputStream() : conn.getErrorStream();
-        String responseText = "";
-        if (stream != null) {
-            responseText = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-        }
-
-        String setCookies = null;
-        if (collectSetCookie) {
-            setCookies = joinSetCookieHeaders(conn);
-        }
-        conn.disconnect();
-
-        JsonObject json = null;
-        if (responseText != null && !responseText.isBlank()) {
-            try {
-                JsonElement el = JsonParser.parseString(responseText);
-                if (el.isJsonObject()) {
-                    json = el.getAsJsonObject();
-                }
-            } catch (Exception ignored) {
+        try {
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(READ_TIMEOUT_MS);
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+            conn.setRequestProperty("User-Agent", userAgent);
+            conn.setRequestProperty("Accept", "*/*");
+            if (referer != null) {
+                conn.setRequestProperty("Referer", referer);
+                conn.setRequestProperty("Origin", "https://music.163.com");
             }
+            if (cookieHeader != null && !cookieHeader.isBlank()) {
+                conn.setRequestProperty("Cookie", cookieHeader);
+            }
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(bytes);
+            }
+
+            int status = conn.getResponseCode();
+            InputStream stream = status >= 200 && status < 400 ? conn.getInputStream() : conn.getErrorStream();
+            String responseText = "";
+            if (stream != null) {
+                responseText = com.example.util.SafeUrlPolicy.json(stream);
+            }
+
+            String setCookies = null;
+            if (collectSetCookie) {
+                setCookies = joinSetCookieHeaders(conn);
+            }
+
+            JsonObject json = null;
+            if (responseText != null && !responseText.isBlank()) {
+                try {
+                    JsonElement el = JsonParser.parseString(responseText);
+                    if (el.isJsonObject()) {
+                        json = el.getAsJsonObject();
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            return new HttpResult(status, json, setCookies);
+        } finally {
+            conn.disconnect();
         }
-        return new HttpResult(status, json, setCookies);
     }
 
     private record HttpResult(int status, JsonObject json, String setCookies) {

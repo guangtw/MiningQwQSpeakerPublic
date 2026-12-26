@@ -14,7 +14,7 @@ public class ClientConcertEpochIsolationTest {
     @Test
     public void rebindingASpeakerToAnotherConsoleClearsStaleEpoch() throws Exception {
         String source = Files.readString(CLIENT);
-        String play = methodBody(source, "public void playSpeaker(BlockPos consolePos, BlockPos speakerPos, String audioSource, String sourceUrl,");
+        String play = methodBody(source, "public synchronized void playSpeaker(BlockPos consolePos, BlockPos speakerPos, String audioSource, String sourceUrl,");
         assertTrue("changing console owner must drop the previous epoch floor",
                 play.contains("previousConsoleOwner") && play.contains("speakerSyncEpochs.remove(speakerPos)"));
         assertTrue(play.contains("speakerSourceArbiters.remove(speakerPos)"));

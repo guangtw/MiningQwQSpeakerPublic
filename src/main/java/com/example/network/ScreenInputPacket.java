@@ -66,8 +66,13 @@ public record ScreenInputPacket(BlockPos screenOriginPos, Kind kind, String payl
         return new ScreenInputPacket(
                 buf.readBlockPos(),
                 buf.readEnumConstant(Kind.class),
-                buf.readString(),
+                buf.readString(64),
                 buf.readDouble());
+    }
+
+    static void forget(java.util.UUID player) {
+        if (player == null) LAST_SENT_AT.clear();
+        else LAST_SENT_AT.remove(player);
     }
 
     public static void register() {
@@ -82,6 +87,7 @@ public record ScreenInputPacket(BlockPos screenOriginPos, Kind kind, String payl
             ServerPlayerEntity sender = context.player();
 
             context.server().execute(() -> {
+                if (!sender.getAbilities().allowModifyWorld) return;
                 long now = System.currentTimeMillis();
                 Long last = LAST_SENT_AT.get(sender.getUuid());
                 if (last != null && now - last < PER_PLAYER_THROTTLE_MS) {
@@ -184,7 +190,8 @@ public record ScreenInputPacket(BlockPos screenOriginPos, Kind kind, String payl
         }
         BlockPos ownerPos = SpeakerConsoleBinder.pickNearest(screenPos, candidates);
         if (ownerPos == null) {
-            return false;
+            return screen.stageOwner()==null && player.getAbilities().allowModifyWorld &&
+                    player.squaredDistanceTo(screenPos.getX()+.5,screenPos.getY()+.5,screenPos.getZ()+.5)<=64;
         }
         MusicConsoleBlockEntity owner = LoadedWorldAccess.getBlockEntity(
                 world, ownerPos, MusicConsoleBlockEntity.class);

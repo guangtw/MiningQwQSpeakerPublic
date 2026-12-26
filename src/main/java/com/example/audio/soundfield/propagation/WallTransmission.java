@@ -31,7 +31,7 @@ public final class WallTransmission {
                 (float) Math.exp(-path.midDepth()), 0.04f, 1f);
         float cutoff = MathHelper.clamp(
                 7_000f / (1f + 2f * path.highDepth()), 1_800f, 6_000f);
-        float roomDiffuse = RoomSemantics.enclosure(room)
+        float roomDiffuse = room != null && room.tracedEnergy ? room.lateRefGain : RoomSemantics.enclosure(room)
                 * (0.35f + 0.65f * RoomSemantics.rtSupport(room));
         float materialLeak = MathHelper.clamp(
                 (float) Math.exp(-0.25f * path.absorptionDepth()), 0.65f, 1f);

@@ -44,7 +44,7 @@ public record ConsoleControlPacket(BlockPos consolePos, Action action, String so
         SET_CURRENT_PLAYLIST,
         REMOVE_PLAYLIST,
         /** 开启巨幕歌词模式并广播同步（联机） */
-        SHOW_STAGE_LYRICS
+        SHOW_STAGE_LYRICS, REQUEST_RIG, RENAME_CONSOLE, PUSH_STAGE, STANDBY
     }
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ConsoleControlPacket.class);
@@ -69,11 +69,11 @@ public record ConsoleControlPacket(BlockPos consolePos, Action action, String so
     }
 
     public static ConsoleControlPacket read(PacketByteBuf buf) {
-        return new ConsoleControlPacket(
-                buf.readBlockPos(),
-                buf.readEnumConstant(Action.class),
-                buf.readString(),
-                buf.readString());
+        BlockPos pos=buf.readBlockPos();
+        Action action=buf.readEnumConstant(Action.class);
+        return new ConsoleControlPacket(pos, action,
+                buf.readString(action==Action.PUSH_STAGE ? 4096 : 256),
+                buf.readString(4096));
     }
 
     public static void register() {
@@ -94,6 +94,7 @@ public record ConsoleControlPacket(BlockPos consolePos, Action action, String so
                     return;
                 }
 
+                if (!ConsoleAccessControl.allow(context.player(), packet.action().name(), 50)) return;
                 switch (packet.action()) {
                     case TOGGLE_PLAY_PAUSE -> {
                         boolean switchedToMusic = console.prepareMusicIntent();
@@ -114,6 +115,25 @@ public record ConsoleControlPacket(BlockPos consolePos, Action action, String so
                     case PREVIOUS -> {
                         console.prepareMusicIntent();
                         console.playPrevious();
+                    }
+                    case REQUEST_RIG, RENAME_CONSOLE -> {
+                        if (!(context.player().currentScreenHandler instanceof com.example.screen.MusicConsoleScreenHandler menu)
+                                || !packet.consolePos().equals(menu.getConsolePos())) return;
+                        if (packet.action() == Action.RENAME_CONSOLE) console.renameConsole(packet.extra());
+                        ServerPlayNetworking.send(context.player(), StageRigPacket.capture(console, null));
+                    }
+                    case PUSH_STAGE -> {
+                        if (!console.pushStage(packet.songId(),packet.extra()))
+                            context.player().sendMessage(net.minecraft.text.Text.literal("地址无效或不可用，已保留原设置"),false);
+                        else com.example.stagelink.ScreeningDirectory.standby(console);
+                        ServerPlayNetworking.send(context.player(),StageRigPacket.capture(console,null));
+                    }
+                    case STANDBY -> {
+                        com.example.stagelink.ShowDirectory.stop(console);
+                        com.example.stagelink.ScreeningDirectory.standby(console);
+                        console.stopPlayback();
+                        console.pushStage("","");
+                        ServerPlayNetworking.send(context.player(),StageRigPacket.standby(console));
                     }
                     case STOP -> console.stopPlayback();
                     case PLAY_SONG -> {
@@ -209,7 +229,10 @@ public record ConsoleControlPacket(BlockPos consolePos, Action action, String so
                         }
                         console.removePlaylist(playlistId);
                     }
-                    case SHOW_STAGE_LYRICS -> console.activateStageLyricsMode();
+                    case SHOW_STAGE_LYRICS -> {
+                        com.example.stagelink.ScreeningDirectory.standby(console);
+                        console.activateStageLyricsMode();
+                    }
                 }
             });
         });

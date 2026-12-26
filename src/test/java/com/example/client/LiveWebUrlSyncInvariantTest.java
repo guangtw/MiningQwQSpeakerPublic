@@ -16,16 +16,17 @@ public class LiveWebUrlSyncInvariantTest {
             "src/main/java/com/example/block/WebScreenBlockEntity.java");
 
     @Test
-    public void remotePreviewReportsStableNavigationThroughServerConsole() throws Exception {
+    public void remotePreviewOnlyPublishesConfirmedNavigation() throws Exception {
         String preview = Files.readString(PREVIEW);
         String tick = methodBody(preview, "public void tick()");
         assertTrue(tick.contains("liveUrlSync.observe("));
-        assertTrue(tick.contains("onAdopt.accept("));
+        org.junit.Assert.assertFalse(tick.contains("onAdopt.accept("));
+        assertTrue(methodBody(preview,"private void adoptCurrent()").contains("onAdopt.accept("));
 
         String console = Files.readString(CONSOLE_SCREEN);
         String openPreview = methodBody(console, "private void openStagePreview()");
-        assertTrue(openPreview.contains("ConsoleControlPacket.Action.SET_STAGE_SCREEN_URL"));
-        assertTrue(openPreview.contains("ConsoleControlPacket.Action.SYNC_STAGE_SCREENS"));
+        assertTrue(openPreview.contains("pushWeb()"));
+        assertTrue(methodBody(console,"private void pushWeb()").contains("Action.PUSH_STAGE"));
     }
 
     @Test

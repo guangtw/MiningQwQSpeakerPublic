@@ -6,6 +6,8 @@ package com.example.audio.soundfield.dsp;
  */
 public final class LookaheadLimiter {
     private final float[] buf;
+    private final float[] right;
+    private float currentGain = 1f;
     private final int n;
     private int w;
     private float env;
@@ -17,6 +19,7 @@ public final class LookaheadLimiter {
     public LookaheadLimiter(int lookaheadSamples) {
         this.n = Math.max(8, Math.min(256, lookaheadSamples));
         this.buf = new float[n];
+        this.right = new float[n];
         configure(48000f, 0.85f, 0.98f, 0.5f, 80f);
     }
 
@@ -28,7 +31,36 @@ public final class LookaheadLimiter {
         this.release = (float) Math.exp(-1.0 / (sr * Math.max(0.01, releaseMs * 0.001)));
     }
 
+    /** Read before writing. The outgoing frame is still part of the detector window. */
     public float process(float in) {
+        float delayed = buf[w];
+        return delayed * advance(in, 0f);
+    }
+
+    public void processStereo(float l, float r, float[] result) {
+        float dl = buf[w], dr = right[w];
+        float gain = advance(l, r);
+        result[0] = dl * gain;
+        result[1] = dr * gain;
+    }
+
+    private float advance(float l, float r) {
+        float outgoing = Math.max(Math.abs(buf[w]), Math.abs(right[w]));
+        buf[w] = Float.isFinite(l) ? l : 0f;
+        right[w] = Float.isFinite(r) ? r : 0f;
+        if (++w == n) w = 0;
+        float peak = outgoing;
+        for (int i = 0; i < n; i++) {
+            peak = Math.max(peak, Math.max(Math.abs(buf[i]), Math.abs(right[i])));
+        }
+        float target = peak > threshold ? threshold / peak : 1f;
+        currentGain = target + (currentGain - target) * (target < currentGain ? attack : release);
+        if (outgoing * currentGain > ceiling) currentGain = ceiling / outgoing;
+        return currentGain;
+    }
+
+    /** Reference path only. This original peak follower has no delay. */
+    public float processLegacy(float in) {
         if (!Float.isFinite(in)) {
             in = 0f;
         }
@@ -65,6 +97,8 @@ public final class LookaheadLimiter {
 
     public void reset() {
         java.util.Arrays.fill(buf, 0f);
+        java.util.Arrays.fill(right, 0f);
+        currentGain = 1f;
         w = 0;
         env = 1f;
     }

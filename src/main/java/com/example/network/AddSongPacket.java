@@ -32,6 +32,18 @@ public record AddSongPacket(BlockPos consolePos, String songId, String songName,
             AddSongPacket::write,
             AddSongPacket::read);
 
+    public AddSongPacket {
+        String submitted = songId == null || songId.length() > 256 ? "" : songId;
+        var safe = new com.example.data.WorldSong(submitted, songName, artist, album, playUrl, duration, albumPic);
+        songId = safe.id();
+        songName = safe.name();
+        artist = safe.artist();
+        album = safe.album();
+        playUrl = safe.playUrl();
+        albumPic = safe.albumPic();
+        duration = safe.duration();
+    }
+
     public AddSongPacket(BlockPos consolePos, NeteaseMusicAPI.SongInfo song) {
         this(consolePos, song, false);
     }
@@ -84,6 +96,7 @@ public record AddSongPacket(BlockPos consolePos, String songId, String songName,
         ServerPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) -> {
             context.server().execute(() -> {
                 LOGGER.info("[AddSongPacket] 服务器收到歌曲添加请求，位置: " + packet.consolePos());
+                if (packet.songId().isEmpty()) return;
                 var world = context.player().getServerWorld();
                 var blockEntity = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
                 if (blockEntity instanceof MusicConsoleBlockEntity console) {
@@ -93,6 +106,7 @@ public record AddSongPacket(BlockPos consolePos, String songId, String songName,
                         return;
                     }
 
+                    if (!com.example.stagelink.Asset.acceptable(packet.songId(),packet.playUrl(),packet.duration())) return;
                     NeteaseMusicAPI.SongInfo song = new NeteaseMusicAPI.SongInfo();
                     song.id = packet.songId();
                     song.name = packet.songName();
@@ -107,6 +121,10 @@ public record AddSongPacket(BlockPos consolePos, String songId, String songName,
                     } else {
                         LOGGER.info("[AddSongPacket] 添加歌曲到控制台: " + song.name);
                         console.addImportedSong(song);
+                        if (com.example.stagelink.Asset.valid(song.playUrl)) {
+                            com.example.stagelink.StageDirectory.imported(context.player(),song.playUrl);
+                            WorldLibraryCommandPacket.broadcastSnapshot(console,com.example.data.WorldMusicLibraryService.get(world));
+                        }
                     }
                 } else {
                     LOGGER.error("[AddSongPacket] 错误: 指定位置没有找到MusicConsoleBlockEntity，实际类型: "
@@ -139,12 +157,18 @@ public record AddSongPacket(BlockPos consolePos, String songId, String songName,
             LOGGER.error("[AddSongPacket] 无法发送空歌曲");
             return;
         }
-        var client = net.minecraft.client.MinecraftClient.getInstance();
-        if (client.currentScreen instanceof com.example.screen.MusicConsoleScreen screen) {
-            BlockPos pos = screen.getScreenHandler().getConsolePos();
-            send(pos, song);
-        } else {
-            LOGGER.error("[AddSongPacket] 无法发送歌曲: 当前界面不是MusicConsoleScreen");
+        ClientHandler.sendCurrent(song);
+    }
+
+    private static final class ClientHandler {
+        static void sendCurrent(NeteaseMusicAPI.SongInfo song) {
+            var client = net.minecraft.client.MinecraftClient.getInstance();
+            if (client.currentScreen instanceof com.example.screen.MusicConsoleScreen screen) {
+                BlockPos pos = screen.getScreenHandler().getConsolePos();
+                send(pos, song);
+            } else {
+                LOGGER.error("[AddSongPacket] 无法发送歌曲: 当前界面不是MusicConsoleScreen");
+            }
         }
     }
 }

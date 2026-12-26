@@ -3,6 +3,7 @@ package com.example.audio.soundfield.render;
 import com.example.audio.soundfield.ListenerState;
 import com.example.audio.soundfield.SoundfieldConfig;
 import com.example.audio.soundfield.dsp.LinkedPeakLimiter;
+import com.example.audio.soundfield.dsp.LookaheadLimiter;
 import com.example.audio.soundfield.dsp.SoftClipLimiter;
 import com.example.audio.soundfield.propagation.RoomEstimate;
 import net.minecraft.util.math.BlockPos;
@@ -49,6 +50,7 @@ public final class SoundfieldRenderer {
     private final ParameterBank bank;
     private final SoundfieldConfig config;
     private final Map<Object, ConcertFieldRenderer> fields = new LinkedHashMap<>();
+    private LookaheadLimiter linkedAhead;
     private final LinkedPeakLimiter outputLimiter = new LinkedPeakLimiter();
     private final SoftClipLimiter clip = new SoftClipLimiter(0.96f, 0.998f);
     private final float[] left = new float[2048], right = new float[2048], wet = new float[2048],
@@ -72,6 +74,11 @@ public final class SoundfieldRenderer {
         close();
         rate = sampleRate > 0 ? sampleRate : 44100;
         channels = Math.max(1, sourceChannels);
+        if (config.naturalTuning) {
+            // One millisecond shared by mains, bass and reflections, never two serial delays on LFE.
+            linkedAhead = new LookaheadLimiter(Math.round(rate * 0.001f));
+            linkedAhead.configure(rate, 0.90f, 0.955f, 0.20f, 75f);
+        }
         outputLimiter.configure(rate, 0.96f, 0.998f, 0.2f, 45f);
     }
 
@@ -85,6 +92,7 @@ public final class SoundfieldRenderer {
     public synchronized void clearWetReverbState() {
         for (var field : fields.values()) field.clearWetReverbState();
         outputLimiter.reset();
+        if (linkedAhead != null) linkedAhead.reset();
         Arrays.fill(left, 0);
         Arrays.fill(right, 0);
         Arrays.fill(wet, 0);
@@ -186,7 +194,8 @@ public final class SoundfieldRenderer {
         slapRms = (float) Math.sqrt(slap);
         float master = Math.clamp(config.masterGain, 0.2f, 2f);
         for (int i = 0; i < frames; i++) {
-            outputLimiter.process(left[i] * master, right[i] * master, stereo);
+            if (config.naturalTuning) linkedAhead.processStereo(left[i] * master, right[i] * master, stereo);
+            else outputLimiter.process(left[i] * master, right[i] * master, stereo);
             left[i] = clip.process(stereo[0]);
             right[i] = clip.process(stereo[1]);
             wet[i] = clip.process(wet[i] * master);

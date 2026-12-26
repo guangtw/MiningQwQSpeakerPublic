@@ -18,6 +18,7 @@ public final class SourceArrival {
     public float wallThickness = 0f;
     public OcclusionPath occlusionPath = OcclusionPath.clear();
     public float directHf = 1f;
+    public float tracedSend;
     public float reverbSend = 0.3f;
     /** 虚源世界坐标（用于方位）。 */
     public double virtualX, virtualY, virtualZ;
@@ -36,6 +37,7 @@ public final class SourceArrival {
         wallThickness = o.wallThickness;
         occlusionPath = o.occlusionPath != null ? o.occlusionPath : OcclusionPath.clear();
         directHf = o.directHf;
+        tracedSend = o.tracedSend;
         reverbSend = o.reverbSend;
         virtualX = o.virtualX;
         virtualY = o.virtualY;

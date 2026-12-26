@@ -12,6 +12,9 @@ dependencies {
     mappings 'net.fabricmc:yarn:1.21.1+build.3:v2'
     modImplementation 'net.fabricmc:fabric-loader:0.16.10'
     testImplementation 'junit:junit:4.13.2'
+    // Vanilla registries need Fabric's access fixes after remapping into Yarn packages.
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'net.fabricmc:fabric-loader-junit:0.16.10'
 }
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
@@ -30,8 +33,25 @@ sourceSets.main.java.srcDir('../../ports/1.21.1/java')
 
 sourceSets.test.java {
     srcDir('../../src/test/java')
-    include('**/ConcertListeningFixtureTest.java', '**/DirectionalAcousticsTest.java',
-            '**/DistantWallReflectionsTest.java', '**/LargeVenueResponseTest.java',
-            '**/RoomSemanticsTest.java', '**/SoundfieldDualConcertMixTest.java',
-            '**/WallTransmissionFilterTest.java', '**/StepSoundPathTest.java')
+    include('com/example/audio/soundfield/**', 'com/example/client/ClientPerformanceModeTest.java')
+}
+
+tasks.withType(Test).configureEach {
+    systemProperty 'file.encoding', 'UTF-8'
+    // Source-contract tests resolve the shared src/ tree from the repository root.
+    workingDir = project.file('../..')
+    environment 'MQ_AUDIO_CAPTURE', System.getenv('MQ_AUDIO_CAPTURE') ?: layout.buildDirectory.dir('listening-test').get().asFile.absolutePath
+}
+
+// Run the real registry fixture through Knot. Keep the shared JUnit 4 suite on its native engine.
+tasks.register('registeredMaterials', Test) {
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    include '**/RegisteredMaterialsTest.class'
+    filter { includeTestsMatching '*RegisteredMaterialsTest' }
+}
+test {
+    exclude '**/RegisteredMaterialsTest.class'
+    dependsOn registeredMaterials
 }

@@ -14,7 +14,7 @@ public class ScreenBackgroundTest {
     @Test
     public void gameOwnsTheBackgroundPassForEveryModScreen() throws Exception {
         for (String screen : List.of("MusicConsoleScreen", "SpeakerScreen", "RemoteConsolePickerScreen",
-                "WebDesktopScreen", "StagePreviewScreen", "NeteaseQrLoginScreen", "NeteaseSourceSettingsScreen")) {
+                "WebDesktopScreen", "StagePreviewScreen", "NeteaseQrLoginScreen")) {
             try (var stream = getClass().getResourceAsStream(screen + ".class")) {
                 assertNotNull(screen, stream);
                 new ClassReader(stream).accept(new ClassVisitor(Opcodes.ASM9) {

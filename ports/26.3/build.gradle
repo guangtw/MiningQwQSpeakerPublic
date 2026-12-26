@@ -137,7 +137,7 @@ sourceSets {
     }
     acousticTest {
         java.srcDirs = [new File(generated, 'test'), new File(port, 'src/test/java')]
-        java.include '**/ConcertListeningFixtureTest.java', '**/DirectionalAcousticsTest.java',
+        java.include '**/TracedDecayTest.java', '**/NaturalTuningTest.java', '**/ConcertListeningFixtureTest.java', '**/DirectionalAcousticsTest.java',
                 '**/DistantWallReflectionsTest.java', '**/LargeVenueResponseTest.java',
                 '**/RoomSemanticsTest.java', '**/SoundfieldDualConcertMixTest.java',
                 '**/WallTransmissionFilterTest.java', '**/StepSoundPathTest.java', '**/MaterialTableTest.java'

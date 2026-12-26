@@ -1,0 +1,69 @@
+--- a/main/com/example/block/StageLampBlock.java
++++ b/main/com/example/block/StageLampBlock.java
+@@ -57,7 +57,7 @@
+         var state=defaultBlockState().setValue(FACING,facing).setValue(MOUNT,side.getOpposite());
+         var custom=ctx.getItemInHand().get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+         if (custom!=null && custom.copyTag().contains("Program")) {
+-            var cue=LightCue.unpack(custom.copyTag().getLong("Program"),0);
++            var cue=LightCue.unpack(custom.copyTag().getLongOr("Program",LightCue.DEFAULT.pack()),0);
+             state=state.setValue(LEVEL,(cue.level()*15+99)/100);
+         }
+         return state;
+@@ -70,8 +70,8 @@
+         if (!world.isClientSide() && custom!=null && com.example.util.LoadedWorldAccess.getBlockEntity(world,pos) instanceof StageLampEntity lamp) {
+             var data=custom.copyTag();
+             if (data.contains("Program")) {
+-                lamp.restore(LightCue.unpack(data.getLong("Program"),data.getInt("Sequence")).withShow(data.getLong("Show")).blackout(false,false),
+-                        data.getInt("SavedSteps"),data.getInt("Pitch"));
++                lamp.restore(LightCue.unpack(data.getLongOr("Program",LightCue.DEFAULT.pack()),data.getIntOr("Sequence",0)).withShow(data.getLongOr("Show",0L)).blackout(false,false),
++                        data.getIntOr("SavedSteps",0),data.getIntOr("Pitch",0));
+             }
+         }
+     }
+--- a/main/com/example/client/StageBrowserHub.java
++++ b/main/com/example/client/StageBrowserHub.java
+@@ -178,8 +178,8 @@
+                     if (error == null) openChecked(target);
+                     else {
+                         var client = net.minecraft.client.Minecraft.getInstance();
+-                        if (client.player != null) client.player.displayClientMessage(net.minecraft.network.chat.Component.literal(error), false);
+-                        if (client.screen instanceof com.example.screen.StagePreviewScreen preview)
++                        if (client.player != null) client.player.sendSystemMessage(net.minecraft.network.chat.Component.literal(error));
++                        if (client.gui.screen() instanceof com.example.screen.StagePreviewScreen preview)
+                             preview.navigationError(error);
+                         rejected = target;
+                         retryAfter = System.nanoTime() + 10_000_000_000L;
+--- a/main/com/example/network/ConsoleControlPacket.java
++++ b/main/com/example/network/ConsoleControlPacket.java
+@@ -124,8 +124,8 @@
+                     }
+                     case PUSH_STAGE -> {
+                         if (!console.pushStage(packet.songId(),packet.extra()))
+-                            context.player().displayClientMessage(net.minecraft.network.chat.Component.literal("地址无效或不可用，已保留原设置"),false);
++                            context.player().sendSystemMessage(net.minecraft.network.chat.Component.literal("地址无效或不可用，已保留原设置"));
+                         else com.example.stagelink.ScreeningDirectory.standby(console);
+                         ServerPlayNetworking.send(context.player(),StageRigPacket.capture(console,null));
+                     }
+                     case STANDBY -> {
+--- a/main/com/example/network/SetWebScreenUrlPacket.java
++++ b/main/com/example/network/SetWebScreenUrlPacket.java
+@@ -48,7 +48,7 @@
+                 var world = player.level();
+ 
+                 var pos=packet.screenPos();
+-                java.util.function.Consumer<String> error=msg->player.displayClientMessage(net.minecraft.network.chat.Component.literal(msg),false);
++                java.util.function.Consumer<String> error=msg->player.sendSystemMessage(net.minecraft.network.chat.Component.literal(msg));
+                 var screen=LoadedWorldAccess.getBlockEntity(world,pos,WebScreenBlockEntity.class);
+                 if (screen==null || !screen.isClusterOrigin()) {error.accept("巨幕已移除或未加载");return;}
+                 var owner=ScreenMediaDiscoveredPacket.findOwningConsole(screen);
+--- a/main/com/example/screen/MusicConsoleScreen.java
++++ b/main/com/example/screen/MusicConsoleScreen.java
+@@ -89,7 +89,7 @@
+         stageAudioField=makeField(4096);
+         api=makeField(512);
+         cookie=makeField(4096);
+-        cookie.setFormatter((text,start)->Component.literal("*".repeat(text.length())).getVisualOrderText());
++        cookie.addFormatter((text,start)->Component.literal("*".repeat(text.length())).getVisualOrderText());
+         name=makeField(80);
+         discovery=new ConsoleDiscovery(this,menu,onlineSearchField);
+         readSettings();

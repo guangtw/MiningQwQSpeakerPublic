@@ -71,7 +71,8 @@ public class WebScreenBlock extends Block implements BlockEntityProvider {
             if (blockEntity instanceof WebScreenBlockEntity webScreenBlockEntity) {
                 // 巨幕优先：默认右键打开简控面板；潜行 + 修饰键才映射网页交互。
                 if (player != null && player.isSneaking()
-                        && webScreenBlockEntity.getDisplayMode().allowsInteraction()) {
+                        && webScreenBlockEntity.resolveClientOriginEntity() != null
+                        && webScreenBlockEntity.resolveClientOriginEntity().getDisplayMode().allowsInteraction()) {
                     InteractionKind kind;
                     try {
                         kind = com.example.client.ScreenClickModifierProbe.detect();
@@ -88,6 +89,14 @@ public class WebScreenBlock extends Block implements BlockEntityProvider {
         }
 
         return ActionResult.SUCCESS;
+    }
+
+    @Override
+    protected void onBlockAdded(BlockState state, World world, BlockPos pos, BlockState oldState, boolean moved) {
+        super.onBlockAdded(state, world, pos, oldState, moved);
+        if (world instanceof ServerWorld server && !oldState.isOf(this) && server.getServer().isOnThread()) {
+            WebScreenBatchCoordinator.added(server, pos);
+        }
     }
 
     @Override

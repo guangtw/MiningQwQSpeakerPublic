@@ -20,6 +20,9 @@ public final class SoundfieldMixCoordinator {
         private final long id;
         private final BlockPos owner;
         private final float sourceRate;
+        private volatile MicDucking ducking = MicDucking.SPEECH;
+
+        public void setDucking(MicDucking mode) { ducking = java.util.Objects.requireNonNull(mode); }
 
         private Handle(long id, BlockPos owner, float sourceRate) {
             this.id = id;
@@ -41,7 +44,11 @@ public final class SoundfieldMixCoordinator {
         long first;
         long next;
         double cursor;
-        boolean paused;
+        boolean paused, microphone, screening;
+        float screenBlend;
+        boolean projected;
+        float duckGain=1, floor=MicDucking.SPEECH.floor;
+        int hold;
         Set<BlockPos> voices = Set.of();
         int fadeInRemaining;
         int fadeOutRemaining;
@@ -87,6 +94,29 @@ public final class SoundfieldMixCoordinator {
         buses.put(handle.id, new Bus(handle, outputRate, capacity));
         owners.put(handle.owner, handle.id);
         return handle;
+    }
+
+    public synchronized Handle openMicrophone(BlockPos owner) {
+        Handle handle=new Handle(++nextId,owner.toImmutable(),48000);
+        var bus=new Bus(handle,outputRate,capacity);
+        bus.microphone=true;
+        buses.put(handle.id,bus);
+        return handle;
+    }
+
+    /** A live film can take the program feed without invalidating the music decoder's handle. */
+    public synchronized Handle openScreening(BlockPos owner) {
+        var handle = new Handle(++nextId, owner.toImmutable(), 48000);
+        var bus = new Bus(handle, outputRate, capacity);
+        bus.screening = true;
+        buses.values().removeIf(old -> old.screening && old.handle.owner.equals(owner));
+        buses.put(handle.id, bus);
+        return handle;
+    }
+
+    synchronized int pendingMs(Handle handle) {
+        Bus bus = valid(handle);
+        return bus == null ? -1 : Math.max(0, (int)Math.round((bus.next - bus.cursor) * 1000 / handle.sourceRate));
     }
 
     public synchronized int activeCount() { return buses.size(); }
@@ -169,6 +199,7 @@ public final class SoundfieldMixCoordinator {
         List<SoundfieldRenderer.PcmBus> result = new ArrayList<>(buses.size());
         for (Bus bus : buses.values()) {
             if (bus.paused || bus.voices.isEmpty()) continue;
+            bus.projected = false;
             byte[] pcm = new byte[frames * 4];
             for (int i = 0; i < frames; i++) {
                 float l;
@@ -179,7 +210,7 @@ public final class SoundfieldMixCoordinator {
                         l = bus.left[slot];
                         r = bus.right[slot];
                     } else {
-                        int center = (int) Math.floor(bus.cursor);
+                        long center = (long) Math.floor(bus.cursor);
                         int phase = Math.min(FILTER_PHASES - 1,
                                 (int) ((bus.cursor - center) * FILTER_PHASES));
                         float[] weights = bus.filter[phase];
@@ -223,7 +254,103 @@ public final class SoundfieldMixCoordinator {
             }
             result.add(new SoundfieldRenderer.PcmBus(pcm, bus.voices, bus.handle.id, bus.handle.owner));
         }
+        // Both transports keep their own playback cursor. Only the projected soundtrack
+        // takes the program output at this desk, before voice ducking and ray tracing.
+        for (int i = result.size() - 1; i >= 0; --i) {
+            var film = result.get(i);
+            if (!buses.get(film.id).screening) continue;
+            var musicId = owners.get(film.owner);
+            if (musicId == null) continue;
+            for (var program : result) {
+                if (program.id != musicId) continue;
+                buses.get(musicId).projected = true;
+                crossfade(buses.get(musicId), program.pcm, film.pcm, frames);
+                result.remove(i);
+                break;
+            }
+        }
+        // Each cabinet has one physical feed. Add the independent voice queues
+        // before routing, so the same traced paths serve music and speech.
+        Map<BlockPos,List<SoundfieldRenderer.PcmBus>> live=null;
+        for (var input:result) {
+            if(!buses.get(input.id).microphone) continue;
+            if(live==null) live=new LinkedHashMap<>();
+            live.computeIfAbsent(input.owner,key->new ArrayList<>()).add(input);
+        }
+        for(int i=result.size()-1;i>=0;i--) {
+            var feed=result.get(i);
+            var state=buses.get(feed.id);
+            if(state.microphone) { result.remove(i); continue; }
+            if (!state.projected && state.screenBlend > 0) crossfade(state, feed.pcm, null, frames);
+            var voices=live==null ? null : live.remove(feed.owner);
+            if(voices!=null || state.hold!=0 || state.duckGain!=1)
+                result.set(i,combine(feed,state,voices==null ? List.of() : voices,frames));
+        }
+        if(live!=null) for(var voices:live.values())
+            result.add(combine(voices.getFirst(),null,voices,frames));
         return result;
+    }
+
+    private void crossfade(Bus program, byte[] pcm, byte[] film, int frames) {
+        float step = 1f / (.028f * outputRate);
+        for (int i = 0; i < frames; i++) {
+            program.screenBlend = film == null ? Math.max(0, program.screenBlend - step)
+                    : Math.min(1, program.screenBlend + step);
+            float a = program.screenBlend;
+            if (a == 0) break;
+            for (int j = 4 * i; j < 4 * i + 4; j += 2) {
+                float mix = (1 - a) * sample(pcm, j) + (film == null ? 0f : a * sample(film, j));
+                put16(pcm, j, mix);
+            }
+        }
+    }
+
+    private SoundfieldRenderer.PcmBus combine(SoundfieldRenderer.PcmBus feed, Bus master,
+                                               List<SoundfieldRenderer.PcmBus> inputs,int frames) {
+        var positions=new java.util.HashSet<>(feed.voices);
+        float floor = 1f;
+        for(var voice:inputs) {
+            positions.addAll(voice.voices);
+            floor = Math.min(floor, buses.get(voice.id).handle.ducking.floor);
+        }
+        if (master!=null && !inputs.isEmpty()) {
+            master.floor = floor;
+            if (floor==1f) master.hold=0;
+        }
+        byte[] pcm=master==null ? new byte[frames*4] : feed.pcm;
+        float attack=(float)(1-Math.exp(-1/(outputRate*.014)));
+        float recovery=(float)(1-Math.exp(-1/(outputRate*.32)));
+        for(int i=0;i<frames;i++) {
+            float mono=0, peak=0;
+            for(int n=0;n<inputs.size();n++) {
+                float v=sample(inputs.get(n).pcm,4*i);
+                mono+=v;
+                peak=Math.max(peak,Math.abs(v));
+            }
+            float gain=1;
+            if(master!=null) {
+                if(peak>.024f && master.floor<1f) master.hold=(int)(outputRate*.16f);
+                if(master.hold>0) {
+                    master.hold--;
+                    master.duckGain+=(master.floor-master.duckGain)*(master.floor<master.duckGain ? attack : recovery);
+                } else {
+                    master.duckGain+=(1-master.duckGain)*recovery;
+                    if(master.duckGain>.999f) master.duckGain=1;
+                }
+                gain=master.duckGain;
+            }
+            if(mono==0 && gain==1) continue;
+            for(int j=i*4;j<i*4+4;j+=2) {
+                float x=sample(pcm,j)*gain+mono;
+                if(Math.abs(x)>.85f) x=Math.copySign(.85f+.15f*(float)Math.tanh((Math.abs(x)-.85f)/.15f),x);
+                put16(pcm,j,x);
+            }
+        }
+        return new SoundfieldRenderer.PcmBus(pcm,Set.copyOf(positions),feed.id,feed.owner);
+    }
+
+    private static float sample(byte[] pcm,int at) {
+        return ((pcm[at+1]<<8)|(pcm[at]&255))/32768f;
     }
 
     private boolean available(Bus bus) {

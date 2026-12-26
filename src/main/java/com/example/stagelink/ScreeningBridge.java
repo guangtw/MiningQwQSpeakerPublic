@@ -1,0 +1,201 @@
+package com.example.stagelink;
+
+import com.google.gson.Gson;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import de.keksuccino.rinku.Rinku;
+import de.keksuccino.rinku.RinkuBrowser;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.security.SecureRandom;
+import java.util.*;
+import java.util.concurrent.*;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+/**
+ * One random origin per endpoint. Only a host page opened by the local operator may
+ * ask the system for a capture source. Neither side accepts arbitrary file names or URLs.
+ */
+final class ScreeningBridge implements AutoCloseable {
+    private static final ExecutorService WORK = Executors.newVirtualThreadPerTaskExecutor();
+    private static final Gson JSON = new Gson();
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final int MAX = 16384;
+    private static final Set<String> PUBLIC = Set.of("link.js", "screen.css", "viewer.js",
+            "host.js", "stereo.js", "probe.js", "probe.html", "host-screening.html", "viewer-screening.html");
+    record Event(String type, String id, String body) {}
+    private final ArrayBlockingQueue<Event> toPage = new ArrayBlockingQueue<>(64);
+    private final ArrayBlockingQueue<Event> toGame = new ArrayBlockingQueue<>(64);
+    private final HttpServer http;
+    private final String authority;
+    private final String base;
+    private final int quality;
+    private final boolean host, waiting, relay, sound, probe;
+    final ScreeningAudio audio;
+    final long started = System.nanoTime();
+    volatile long lastRequest;
+    volatile String phase = "加载放映组件";
+    volatile boolean closed;
+    RinkuBrowser browser;
+
+    ScreeningBridge(int quality, Screening.Patch patch, boolean waiting, boolean relay, boolean sound) throws IOException {
+        this(quality,patch,waiting,relay,sound,false);
+    }
+
+    static ScreeningBridge testNetwork() throws IOException {
+        return new ScreeningBridge(0,null,false,false,false,true);
+    }
+
+    private ScreeningBridge(int quality, Screening.Patch patch, boolean waiting, boolean relay, boolean sound,
+                            boolean probe) throws IOException {
+        this.probe = probe;
+        this.relay = relay;
+        this.sound = sound;
+        this.waiting = waiting;
+        this.host = !probe && patch == null;
+        this.quality = quality;
+        this.audio = host || probe ? null : new ScreeningAudio(patch);
+        if (!host && !Rinku.isInitialized()) throw new IOException("浏览器组件未就绪");
+        byte[] secret = new byte[32];
+        RANDOM.nextBytes(secret);
+        base = "/" + HexFormat.of().formatHex(secret) + "/";
+        http = HttpServer.create(new InetSocketAddress("127.0.0.1",0),8);
+        authority = "127.0.0.1:" + http.getAddress().getPort();
+        http.createContext(base,this::serve);
+        http.setExecutor(WORK);
+        http.start();
+        if (host) return;
+        int width = quality == 0 ? 160 : quality == 1 ? 848 : quality == 2 ? 1280 : 1920;
+        width = Math.min(width, com.example.client.ClientPerformanceConfig.mode().browserWidth());
+        try {
+            browser = Rinku.createBrowser(page().toString(),false,width,width*9/16);
+            browser.useBrowserControls(false);
+            browser.setWindowlessFrameRate(quality == 0 ? 5 : quality == 1 ? 15 : quality == 4 ? 60 : 30);
+        } catch (RuntimeException | LinkageError failure) {
+            close();
+            throw new IOException("无法启动放映组件");
+        }
+    }
+
+    URI page() { return URI.create("http://"+authority+base); }
+
+    void post(String type, UUID id, String body) {
+        if (!closed && !toPage.offer(new Event(type,id.toString(),body))) close();
+    }
+
+    Event next() { return toGame.poll(); }
+
+    private void serve(HttpExchange ex) {
+        try (ex) {
+            String path = ex.getRequestURI().getRawPath();
+            var headers = ex.getRequestHeaders();
+            if (closed || !authority.equals(headers.getFirst("Host")) || !path.startsWith(base)) {
+                ex.sendResponseHeaders(403,-1);
+                return;
+            }
+            String route = path.substring(base.length());
+            boolean get = "GET".equals(ex.getRequestMethod());
+            var out = ex.getResponseHeaders();
+            out.set("Cache-Control","no-store");
+            out.set("Referrer-Policy","origin");
+            out.set("X-Content-Type-Options","nosniff");
+            out.set("Cross-Origin-Resource-Policy","same-origin");
+            out.set("Content-Security-Policy","default-src 'none'; script-src 'self'; worker-src 'self'; "
+                    +"style-src 'self'; media-src 'self' blob:; connect-src 'self'; img-src data:; "
+                    +"base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+            if (!host) out.set("Permissions-Policy","camera=(), microphone=(), display-capture=()");
+            String entry = probe ? "probe.html" : host ? "host-screening.html" : "viewer-screening.html";
+            if (route.isEmpty()) route = entry;
+            if (get && PUBLIC.contains(route) && (route.equals(entry) || route.equals("link.js") ||
+                    (probe ? route.equals("probe.js") : route.equals("screen.css") ||
+                    (host ? route.equals("host.js") : route.equals("viewer.js") || route.equals("stereo.js"))))) {
+                try (var resource = ScreeningBridge.class.getResourceAsStream("/com/example/screening/"+route)) {
+                    if (resource == null) { ex.sendResponseHeaders(404,-1); return; }
+                    respond(ex,route.endsWith(".html") ? "text/html" : route.endsWith(".css") ?
+                            "text/css" : "text/javascript",resource.readAllBytes());
+                }
+                return;
+            }
+            if (!"1".equals(headers.getFirst("X-StageLink")) ||
+                    !get && !("http://"+authority).equals(headers.getFirst("Origin"))) {
+                phase = "本机来源校验失败";
+                ex.sendResponseHeaders(403,-1);
+                return;
+            }
+            if (get && route.startsWith("phase-")) {
+                phase = switch (route) {
+                    case "phase-offer" -> "正在协商音画格式";
+                    case "phase-sound" -> "正在连接音轨";
+                    case "phase-video" -> "正在连接视频轨";
+                    case "phase-answer" -> "正在等待网络连通";
+                    case "phase-connected" -> "已连通，等待首帧";
+                    case "phase-audio" -> "正在缓冲伴音";
+                    case "phase-failed" -> "解码或直连失败";
+                    default -> phase;
+                };
+                ex.sendResponseHeaders(204,-1);
+                return;
+            }
+            if (get && route.equals("config")) {
+                lastRequest = System.nanoTime();
+                respond(ex,"application/json",JSON.toJson(Map.of("quality",quality,"ice",StagePeer.ice(),"waiting",waiting,"relay",relay,"sound",sound,"policy",StageNetwork.policy())).getBytes(UTF_8));
+                return;
+            }
+            if (get && route.equals("events")) {
+                lastRequest = System.nanoTime();
+                var events = new ArrayList<Event>();
+                var next = toPage.poll(1100,TimeUnit.MILLISECONDS);
+                if (next != null) events.add(next);
+                toPage.drainTo(events,15);
+                respond(ex,"application/json",JSON.toJson(events).getBytes(UTF_8));
+                return;
+            }
+            if ("POST".equals(ex.getRequestMethod()) && (route.equals("event") || audio!=null && route.equals("pcm"))) {
+                if (route.equals("pcm")) {
+                    byte[] pcm = ex.getRequestBody().readNBytes(ScreeningAudio.BYTES+1);
+                    if (pcm.length != ScreeningAudio.BYTES) { ex.sendResponseHeaders(400,-1); return; }
+                    audio.receive(pcm);
+                } else {
+                    byte[] bytes = ex.getRequestBody().readNBytes(2 * MAX + 1);
+                    if (bytes.length > 2 * MAX) { ex.sendResponseHeaders(413,-1); return; }
+                    var event = JSON.fromJson(new String(bytes,UTF_8),Event.class);
+                    if (event == null || event.type == null || !event.type.matches("[a-z-]{1,24}") ||
+                            event.body == null || event.body.getBytes(UTF_8).length > MAX ||
+                            event.id == null || event.id.length() > 36 || !toGame.offer(event)) {
+                        ex.sendResponseHeaders(400,-1);
+                        return;
+                    }
+                }
+                ex.sendResponseHeaders(204,-1);
+                return;
+            }
+            ex.sendResponseHeaders(404,-1);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (IOException | RuntimeException ignored) {
+            // A tab can disappear during a long poll. The main-thread watchdog closes that endpoint.
+        }
+    }
+
+    private static void respond(HttpExchange ex, String type, byte[] bytes) throws IOException {
+        ex.getResponseHeaders().set("Content-Type",type+"; charset=utf-8");
+        ex.sendResponseHeaders(200,bytes.length);
+        ex.getResponseBody().write(bytes);
+    }
+
+    @Override public void close() {
+        if (closed) return;
+        closed = true;
+        if (audio != null) audio.close();
+        if (browser != null) {
+            try { browser.close(true); } catch (RuntimeException ignored) {}
+            browser = null;
+        }
+        toPage.clear();
+        toGame.clear();
+        WORK.execute(() -> http.stop(0));
+    }
+}

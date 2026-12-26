@@ -45,6 +45,8 @@ public final class SoundfieldConfig {
     private static final Logger LOGGER = LoggerFactory.getLogger(SoundfieldConfig.class);
     private static final SoundfieldConfig INSTANCE = load();
 
+    /** False reproduces the pre-tuning mix, including its zero-delay bass dynamics. */
+    public final boolean naturalTuning;
     public final Quality quality;
     public final int maxRadiators;
     public final long envUpdateIntervalMs;
@@ -74,7 +76,8 @@ public final class SoundfieldConfig {
             float subCrossoverHz,
             float tweeterHighpassHz,
             float paramSmoothTauMs,
-            int rayThreadPoolSize) {
+            int rayThreadPoolSize, boolean naturalTuning) {
+        this.naturalTuning = naturalTuning;
         this.quality = quality != null ? quality : Quality.HIGH;
         this.maxRadiators = clamp(maxRadiators, 1, 64);
         this.envUpdateIntervalMs = clamp(envUpdateIntervalMs, 100L, 2000L);
@@ -84,7 +87,7 @@ public final class SoundfieldConfig {
         this.autoTimeAlign = autoTimeAlign;
         this.pathTraceEnabled = pathTraceEnabled;
         this.earlyJourneyMax = clamp(earlyJourneyMax, 4f, 40f);
-        this.lateJourneyMax = clamp(lateJourneyMax, earlyJourneyMax + 1f, 80f);
+        this.lateJourneyMax = clamp(lateJourneyMax, this.earlyJourneyMax + 1f, 80f);
         this.subCrossoverHz = clamp(subCrossoverHz, 60f, 200f);
         this.tweeterHighpassHz = clamp(tweeterHighpassHz, 1000f, 8000f);
         this.paramSmoothTauMs = clamp(paramSmoothTauMs, 10f, 200f);
@@ -96,12 +99,16 @@ public final class SoundfieldConfig {
     }
 
     public static SoundfieldConfig defaults() {
+        return defaults(true);
+    }
+
+    public static SoundfieldConfig defaults(boolean naturalTuning) {
         return new SoundfieldConfig(
                 Quality.HIGH,
                 32,
                 500L,
                 500L,
-                // 山洞空灵湿比上限；户外干声由 RoomSemantics.isOutdoorDry 判定
+                // 晚期反射的湿比上限，实际增益随多次反射后剩余能量变化。
                 0.82f,
                 // 1.0 左右即可；过高会把多路叠加直接砸进限幅 →「加音箱反而闷」
                 1.05f,
@@ -112,7 +119,7 @@ public final class SoundfieldConfig {
                 120f,
                 3000f,
                 40f,
-                Math.min(8, Runtime.getRuntime().availableProcessors()));
+                Math.min(8, Runtime.getRuntime().availableProcessors()), naturalTuning);
     }
 
     private static SoundfieldConfig load() {
@@ -141,6 +148,7 @@ public final class SoundfieldConfig {
 
     private String toJson() {
         return "{\n"
+                + "  \"naturalTuning\": " + naturalTuning + ",\n"
                 + "  \"quality\": \"" + quality.name() + "\",\n"
                 + "  \"maxRadiators\": " + maxRadiators + ",\n"
                 + "  \"envUpdateIntervalMs\": " + envUpdateIntervalMs + ",\n"
@@ -175,7 +183,8 @@ public final class SoundfieldConfig {
                 (float) readNumber(text, "subCrossoverHz", d.subCrossoverHz),
                 (float) readNumber(text, "tweeterHighpassHz", d.tweeterHighpassHz),
                 (float) readNumber(text, "paramSmoothTauMs", d.paramSmoothTauMs),
-                (int) readNumber(text, "rayThreadPoolSize", d.rayThreadPoolSize));
+                (int) readNumber(text, "rayThreadPoolSize", d.rayThreadPoolSize),
+                readBool(text, "naturalTuning", d.naturalTuning));
     }
 
     private static String readString(String json, String key, String def) {

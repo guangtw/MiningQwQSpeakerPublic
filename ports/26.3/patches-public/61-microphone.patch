@@ -1,0 +1,92 @@
+--- a/main/com/example/block/ModBlocks.java
++++ b/main/com/example/block/ModBlocks.java
+@@ -28,5 +28,5 @@
+ 
+         private static Block hardware(String id,int kind) {
+-                return register(id,s -> new MicUnit(s,kind),Block.Settings.of().strength(.8f).noOcclusion());
++                return register(id,s -> new MicUnit(s,kind),BlockBehaviour.Properties.of().strength(.8f).noOcclusion());
+         }
+ 
+--- a/main/com/example/stagelink/MicDirectory.java
++++ b/main/com/example/stagelink/MicDirectory.java
+@@ -44,6 +44,6 @@
+                     || !rack(console,ModBlocks.MIC_RECEIVER)) return false;
+             return stand==null ? handheld(player) : player.distanceToSqr(stand.getX()+.5,stand.getY()+.5,stand.getZ()+.5)<=6.25
+-                    && player.serverLevel().hasChunkAt(stand)
+-                    && player.serverLevel().getBlockState(stand).is(ModBlocks.MIC_STAND);
++                    && player.level().hasChunkAt(stand)
++                    && player.level().getBlockState(stand).is(ModBlocks.MIC_STAND);
+         }
+     }
+@@ -67,6 +67,6 @@
+ 
+     private static boolean present(ServerPlayer p,MusicConsoleBlockEntity c) {
+-        return !c.isRemoved() && c.getLevel()==p.serverLevel() &&
+-                LoadedWorldAccess.getBlockEntity(p.serverLevel(),c.getBlockPos())==c;
++        return !c.isRemoved() && c.getLevel()==p.level() &&
++                LoadedWorldAccess.getBlockEntity(p.level(),c.getBlockPos())==c;
+     }
+ 
+@@ -86,5 +86,5 @@
+     private static BlockPos stand(ServerPlayer p) {
+         if(handheld(p)) return null;
+-        var w=p.serverLevel();
++        var w=p.level();
+         BlockPos best=null;
+         double distance=6.25;
+@@ -99,5 +99,5 @@
+     private static MusicConsoleBlockEntity desk(ServerPlayer p) {
+         if(!(p.containerMenu instanceof MusicConsoleScreenHandler h)) return null;
+-        return LoadedWorldAccess.getBlockEntity(p.serverLevel(),h.getConsolePos()) instanceof MusicConsoleBlockEntity c &&
++        return LoadedWorldAccess.getBlockEntity(p.level(),h.getConsolePos()) instanceof MusicConsoleBlockEntity c &&
+                 ConsoleAccessControl.canControlConsole(p,c) ? c : null;
+     }
+--- a/main/com/example/stagelink/MicClient.java
++++ b/main/com/example/stagelink/MicClient.java
+@@ -131,9 +131,9 @@
+         if(ticks%80==0) spots.values().removeIf(s -> System.nanoTime()-s.stamp()>1_000_000_000L);
+         world=c.level;
+-        if(prompt && c.screen==null) {
++        if(prompt && c.gui.screen()==null) {
+             prompt=false;
+-            c.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(yes->{
++            c.gui.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(yes->{
+                 if(yes && StageClient.microphone()==this) subscribe("near");
+-                c.setScreen(null);
++                c.gui.setScreen(null);
+             }, Component.literal("收听最近的舞台话筒？"),
+                     Component.literal("仅接收人声，不会开麦。直连会向发言人暴露 IP。可用 /stagelink mute 离开。")));
+@@ -141,8 +141,8 @@
+         if(armed() && !granted && ticks-pending>100) { off();status="连接超时"; }
+         if(granted) {
+-            boolean focused=c.isWindowActive() && c.getOverlay()==null && c.player.isAlive();
+-            boolean key=focused && c.screen==null && InputConstants.isKeyDown(c.getWindow().getWindow(),86);
+-            if(!focused || c.screen!=null && !(c.screen instanceof com.example.screen.MusicConsoleScreen)) latched=false;
+-            boolean active=focused && (key || latched && (c.screen==null || c.screen instanceof com.example.screen.MusicConsoleScreen));
++            boolean focused=c.isWindowActive() && c.gui.overlay()==null && c.player.isAlive();
++            boolean key=focused && c.gui.screen()==null && InputConstants.isKeyDown(86);
++            if(!focused || c.gui.screen()!=null && !(c.gui.screen() instanceof com.example.screen.MusicConsoleScreen)) latched=false;
++            boolean active=focused && (key || latched && (c.gui.screen()==null || c.gui.screen() instanceof com.example.screen.MusicConsoleScreen));
+             if(input.failure!=null) {
+                 String message=input.failure;
+@@ -150,5 +150,5 @@
+                 off();
+                 status=message;
+-                c.player.displayClientMessage(Component.literal(message),true);
++                c.gui.hud.setOverlayMessage(Component.literal(message),true);
+             } else {
+                 input.renew();
+@@ -157,5 +157,5 @@
+                 if(ticks%5==0) {
+                     send(MIC_LEVEL,token,""+input.meter());
+-                    if(live()) c.player.displayClientMessage(Component.literal("§a● MIC "+(channel+1)+"  "+input.level+"%  ·  "+outputs.size()+" 路"),true);
++                    if(live()) c.gui.hud.setOverlayMessage(Component.literal("§a● MIC "+(channel+1)+"  "+input.level+"%  ·  "+outputs.size()+" 路"),true);
+                 }
+             }
+@@ -192,5 +192,5 @@
+                     status=listening==null ? "附近没有已接入的话筒" : "已接收本台话筒  ·  建议使用耳机";
+                     var player=Minecraft.getInstance().player;
+-                    if(player!=null) player.displayClientMessage(Component.literal(status),true);
++                    if(player!=null) Minecraft.getInstance().gui.hud.setOverlayMessage(Component.literal(status),true);
+                 }
+                 case MIC_ACK -> {

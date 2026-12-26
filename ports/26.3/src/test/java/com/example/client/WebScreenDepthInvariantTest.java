@@ -41,7 +41,8 @@ public class WebScreenDepthInvariantTest {
         }
         String renderer = Files.readString(Path.of("src/main/java/com/example/client/render/WebScreenBlockEntityRenderer.java"));
         assertTrue(renderer.contains("float Z = -.501f"));
-        assertTrue(renderer.contains("submitCustomGeometry(matrices, FieldSurfaces.display(state.texture)"));
+        assertTrue(renderer.contains("submitCustomGeometry(matrices, FieldSurfaces.display(frame)"));
+        assertTrue(renderer.indexOf("resolveWorldDisplayTexture(state.texture)") > renderer.indexOf("void submit("));
         assertTrue(renderer.contains("getTextureIdentifier()"));
         assertFalse(renderer.contains("getTextureID()") || renderer.contains("org.lwjgl.opengl"));
         assertFalse(renderer.contains("release(") || renderer.contains("registerTexture"));

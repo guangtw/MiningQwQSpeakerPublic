@@ -313,7 +313,7 @@ public class SpeakerBlockEntity extends BlockEntity
         int hash = pos.hashCode();
         StringBuilder sb = new StringBuilder(4);
         for (int i = 0; i < 4; i++) {
-            sb.append(chars.charAt(Math.abs(hash >> (i * 8)) % chars.length()));
+            sb.append(chars.charAt((int) (Math.abs((long) (hash >> (i * 8))) % chars.length())));
         }
         return sb.toString();
     }
@@ -549,7 +549,8 @@ public class SpeakerBlockEntity extends BlockEntity
     }
 
     public boolean canPlayerUse(PlayerEntity player) {
-        return player.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 64;
+        return player != null && player.getAbilities().allowModifyWorld && !isRemoved() && world == player.getWorld()
+                && player.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 64;
     }
 
     // ==================== NBT 数据持久化 ====================
@@ -580,6 +581,7 @@ public class SpeakerBlockEntity extends BlockEntity
         nbt.putString("ScheduledSourceUrl", "");
         nbt.putLong("PlaybackStartTime", 0L);
 
+        nbt.putBoolean("HasConsolePos", consolePos != null);
         if (consolePos != null) {
             nbt.putLong("ConsolePos", consolePos.asLong());
         } else {
@@ -621,7 +623,7 @@ public class SpeakerBlockEntity extends BlockEntity
         playbackStartTime = nbt.getLong("PlaybackStartTime");
 
         long posLong = nbt.getLong("ConsolePos");
-        if (posLong != 0) {
+        if (posLong != 0 || nbt.getBoolean("HasConsolePos")) {
             consolePos = BlockPos.fromLong(posLong);
         } else {
             consolePos = null;

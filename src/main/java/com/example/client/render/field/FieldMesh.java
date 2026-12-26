@@ -106,7 +106,6 @@ public final class FieldMesh implements SimpleSynchronousResourceReloadListener 
                     variants.pollFirstEntry().getValue().buffer.close();
                 }
                 lighting = new Lighting(paints.length);
-                variants.put(key, lighting);
             }
             lighting.lastFrame = frame;
             if (lighting.buffer == null || lighting.sun != sun || lighting.brightness != brightness
@@ -134,6 +133,8 @@ public final class FieldMesh implements SimpleSynchronousResourceReloadListener 
                     lighting.buffer = replacement;
                 }
             }
+            if (lighting.buffer == null) return false;
+            variants.put(key, lighting);
             Surface.INSTANCE.startDrawing();
             try {
                 lighting.buffer.bind();
@@ -187,6 +188,23 @@ public final class FieldMesh implements SimpleSynchronousResourceReloadListener 
         }
     }
     private Map<String, Mesh> meshes = Map.of();
+    private Map<String, MicHardware<Quad>> controls = Map.of();
+    private Quad transmitter;
+
+    boolean hasControls(String id) { return controls.containsKey(id); }
+
+    /** Raise the emissive copy fractionally above the unlit glass, once at reload. */
+    private static Quad indicator(Quad face) {
+        float[] v = face.vertices.clone();
+        float y = face.light == null ? 0 : face.light.ny;
+        float z = face.light == null ? -1 : face.light.nz;
+        for (int i=0; i<12; i+=3) {
+            v[i+1] += y * .00084f;
+            v[i+2] += z * .00084f;
+        }
+        return new Quad(v, face.rgb, face.side, face.light);
+    }
+
 
     void beginFrame() {
         frame++;
@@ -277,17 +295,28 @@ public final class FieldMesh implements SimpleSynchronousResourceReloadListener 
     public void reload(ResourceManager manager) {
         Map<String, Mesh> loaded = new HashMap<>();
         Map<String, CabinetDriverParts> driverParts = new HashMap<>();
+        Map<String, MicHardware.Parts<Quad>> panels = new HashMap<>();
+        Map<String, MicHardware<Quad>> hardware = new HashMap<>();
+        List<Quad> lenses = new ArrayList<>(1);
         var resources = manager.findResources("field_meshes",
                 id -> id.getNamespace().equals("miningqwq") && id.getPath().endsWith(".json"));
         resources.forEach((id, resource) -> {
             List<Quad> solid = new ArrayList<>(), wires = new ArrayList<>();
+            int headStart=-1;
             var parts = new CabinetDriverParts();
+            String path = id.getPath();
+            String name = path.substring("field_meshes/".length(), path.length()-5);
+            var panel = MicHardware.panel(name) && manager.getAllResources(id).size()==1 ? new MicHardware.Parts<Quad>() : null;
+            if (panel != null) panels.put(name, panel);
+            boolean handset = name.equals("block/stage_microphone") && manager.getAllResources(id).size()==1;
             try (Reader reader = resource.getReader()) {
                 for (JsonElement entry : JsonParser.parseReader(reader).getAsJsonArray()) {
                     JsonObject box = entry.getAsJsonObject();
                     String partName = box.get("name").getAsString();
+                    if (partName.equals("recessed baffle") && headStart<0) headStart=solid.size();
                     var faces = partName.startsWith("cloth ") ? wires : solid;
                     if (faces == solid) parts.mark(partName, solid.size());
+                    if (panel != null) panel.box(partName);
                     JsonArray lo = box.getAsJsonArray("from");
                     JsonArray hi = box.getAsJsonArray("to");
                     int color = Integer.parseInt(box.get("rgb").getAsString(),16);
@@ -325,19 +354,25 @@ public final class FieldMesh implements SimpleSynchronousResourceReloadListener 
                             frame.transform(vertices);
                             faceLight = FaceLight.from(frame.normal(side));
                         }
-                        faces.add(new Quad(vertices, color, side, faceLight));
+                        var quad = new Quad(vertices, color, side, faceLight);
+                        if (panel != null) panel.face(quad, side==Side.NORTH);
+                        if (handset && "transmit lens".equals(partName) && side==Side.NORTH) lenses.add(indicator(quad));
+                        faces.add(quad);
                     }
                 }
             } catch (IOException | RuntimeException e) {
                 throw new IllegalArgumentException("Invalid MQ / FIELD mesh " + id, e);
             }
-            String path = id.getPath();
-            String name = path.substring("field_meshes/".length(), path.length()-5);
+            if (headStart>0 && name.endsWith("/stage_lamp")) {
+                List<Quad> bracket=List.copyOf(solid.subList(0,headStart));
+                loaded.put("mount/"+name, new Mesh(bracket,List.of(),new CabinetSurface(bracket),wireBounds(List.of())));
+                solid=solid.subList(headStart,solid.size());
+            }
             List<Quad> faces = List.copyOf(solid);
-            boolean speaker = name.endsWith("_speaker") || name.endsWith("/subwoofer") || name.endsWith("/tweeter");
-            if (speaker && manager.getAllResources(id).size() == 1) driverParts.put(name, parts);
+            boolean detailed = CabinetDetail.hasDetailLevels(name);
+            if (detailed && manager.getAllResources(id).size() == 1) driverParts.put(name, parts);
             loaded.put(name, new Mesh(faces, List.copyOf(wires),
-                    speaker && !faces.isEmpty() ? new CabinetSurface(faces) : null, wireBounds(wires)));
+                    (detailed || name.endsWith("/stage_lamp")) && !faces.isEmpty() ? new CabinetSurface(faces) : null, wireBounds(wires)));
         });
         // Retain fine grilles, hardware and lettering while reducing the smallest curved facets.
         // Explicit replacement packs retain ownership of their authored geometry.
@@ -351,7 +386,23 @@ public final class FieldMesh implements SimpleSynchronousResourceReloadListener 
                     new Mesh(faces, fine.wires, new CabinetSurface(faces), fine.wireBounds));
         }
         for (Mesh mesh : meshes.values()) if (mesh.cabinet != null) mesh.cabinet.close();
+        for (var panel : panels.entrySet()) {
+            for (var prefix : List.of("", "mid/")) {
+                String id = prefix + panel.getKey();
+                Mesh model = loaded.get(id);
+                if (model == null) continue;
+                var layout = panel.getValue().assemble(id, model.solid, (key, quads) ->
+                        loaded.put(key, new Mesh(quads, List.of(), new CabinetSurface(quads), wireBounds(List.of()))), FieldMesh::indicator);
+                if (layout != null) hardware.put(id, layout);
+            }
+        }
+        transmitter = lenses.size()==1 ? lenses.getFirst() : null;
+        controls = Map.copyOf(hardware);
         meshes = Map.copyOf(loaded);
+    }
+
+    void releaseWorldBuffers() {
+        for (Mesh mesh : meshes.values()) if (mesh.cabinet != null) mesh.cabinet.close();
     }
 
     // Reflectance is independent of geometry. Diffuse light is calculated at draw time.
@@ -361,11 +412,48 @@ public final class FieldMesh implements SimpleSynchronousResourceReloadListener 
 
     void draw(String id, MatrixStack matrices, VertexConsumerProvider buffers, int light, float[] diffuse,
               int facing) {
+        draw(id, matrices, buffers, light, diffuse, facing, false);
+    }
+
+    void drawItem(String id, MatrixStack matrices, VertexConsumerProvider buffers, int light, float[] diffuse,
+                  boolean firstPerson) {
+        draw(id,matrices,buffers,light,diffuse);
+        if (firstPerson && transmitter!=null && id.equals("block/stage_microphone") &&
+                com.example.stagelink.MicClient.transmitting())
+            emit(transmitter, matrices.peek().getPositionMatrix(), buffers.getBuffer(Surface.INSTANCE), 0x58ff9f);
+    }
+
+    void drawControls(String id, com.example.stagelink.MicMeter state, MatrixStack matrices,
+                      VertexConsumerProvider buffers, int light, float[] diffuse, int facing) {
+        var panel = controls.get(id);
+        if (panel == null) {
+            draw(id, matrices, buffers, light, diffuse, facing);
+            return;
+        }
+        panel.draw(state, (key, y, z) -> {
+            matrices.push();
+            matrices.translate(0f, y, z);
+            draw(key, matrices, buffers, light, diffuse, facing);
+            matrices.pop();
+        });
+        if (panel.illuminated(state)) {
+            var pose = matrices.peek().getPositionMatrix();
+            var out = buffers.getBuffer(Surface.INSTANCE);
+            panel.lights(state, (q, rgb) -> emit(q, pose, out, rgb));
+        }
+    }
+
+    void drawAfterPack(String id, MatrixStack matrices, VertexConsumerProvider.Immediate buffers,
+                       int light, float[] diffuse, int facing) {
+        draw(id, matrices, buffers, light, diffuse, facing, true);
+    }
+
+    private void draw(String id, MatrixStack matrices, VertexConsumerProvider buffers, int light, float[] diffuse,
+                      int facing, boolean afterPack) {
         Mesh mesh = meshes.get(id);
         if (mesh == null && id.startsWith("mid/")) mesh = meshes.get(id.substring(4));
         if (mesh == null && id.startsWith("far/")) mesh = meshes.get(id.substring(4));
         if (mesh == null) return;
-        VertexConsumer out = buffers.getBuffer(Surface.INSTANCE);
         Matrix4f pose = matrices.peek().getPositionMatrix();
         var world = MinecraftClient.getInstance().world;
         int block = LightmapTextureManager.getBlockLightCoordinates(light);
@@ -375,15 +463,17 @@ public final class FieldMesh implements SimpleSynchronousResourceReloadListener 
         float illumination = .06f + .94f * LightmapTextureManager.getBrightness(ambient,level);
         float direct = diffuse.length>9 ? diffuse[9]*sky/15f : 1f;
         boolean worldCabinet = mesh.cabinet != null && facing >= 0;
-        boolean packedPass = (worldCabinet || !mesh.wires.isEmpty()) && WireCoverage.SHADER_PACK.getAsBoolean();
+        boolean packedPass = !afterPack && (worldCabinet || !mesh.wires.isEmpty()) && WireCoverage.SHADER_PACK.getAsBoolean();
         boolean submitted = false;
         if (worldCabinet) {
-            if (!packedPass && buffers.getClass() == VertexConsumerProvider.Immediate.class) {
+            if (!packedPass && (afterPack || buffers.getClass() == VertexConsumerProvider.Immediate.class)) {
                 submitted = mesh.cabinet.draw(pose, (facing << 8) | (sky << 4) | block,
                         diffuse, direct, illumination, frame);
             }
-            if (!submitted) submitted = mesh.cabinet.submit(pose, out, diffuse, direct, illumination);
+            if (submitted && mesh.wires.isEmpty()) return;
         }
+        VertexConsumer out = buffers.getBuffer(Surface.INSTANCE);
+        if (worldCabinet && !submitted) submitted = mesh.cabinet.submit(pose, out, diffuse, direct, illumination);
         if (!submitted) for (Quad quad : mesh.solid) {
             float shade = quad.light == null ? diffuse[quad.side.ordinal()] : quad.light.lit(diffuse,direct);
             emit(quad,pose,out,color(quad.rgb,shade*illumination));
@@ -397,7 +487,7 @@ public final class FieldMesh implements SimpleSynchronousResourceReloadListener 
         }
         if (useCoverage) out=buffers.getBuffer(WireCoverage.LAYER);
         for (Quad quad : mesh.wires) {
-            int rgb=color(quad.rgb,quad.light.sample(diffuse)*illumination);
+            int rgb=color(quad.rgb,(quad.light == null ? diffuse[quad.side.ordinal()] : quad.light.sample(diffuse))*illumination);
             if (useCoverage) {
                 filter.draw(quad.vertices,quad.side==Side.SOUTH || quad.side==Side.DOWN,rgb,out);
             } else emit(quad,pose,out,rgb);

@@ -52,6 +52,7 @@ public final class DirectPathSolver {
         // virtual direction from env hits (first-order visibility)
         VirtualBlend blend = blendVirtual(envHits, probe, src);
         double meanReverbWeight = blend.meanWeight;
+        a.tracedSend = pressure(meanReverbWeight);
         Vec3d virtualPos = blend.pos;
         // Compare energies in like units: inverse square path spreading times material transmission.
         double directEnergy = Math.exp(-2.0 * path.midDepth()) / Math.max(1.0, dist * dist);
@@ -132,7 +133,16 @@ public final class DirectPathSolver {
         return selected;
     }
 
-    private static VirtualBlend blendVirtual(List<HitPoint> hits, WorldProbe probe, Vec3d sourcePos) {
+    // Match the direct reference pressure at eight blocks. No visible return means zero injection.
+    private static float pressure(double meanEnergy) {
+        return (float)Math.min(1, 8 * Math.sqrt(Math.max(0, meanEnergy)));
+    }
+
+    static float tracedSend(List<HitPoint> hits, RayEnvironment probe, Vec3d source) {
+        return pressure(blendVirtual(hits, probe, source).meanWeight);
+    }
+
+    private static VirtualBlend blendVirtual(List<HitPoint> hits, RayEnvironment probe, Vec3d sourcePos) {
         VirtualBlend b = new VirtualBlend();
         if (hits == null || hits.isEmpty()) {
             b.pos = sourcePos;

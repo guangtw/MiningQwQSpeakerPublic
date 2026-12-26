@@ -45,21 +45,28 @@ import java.util.function.Consumer;
 public final class FieldRenderers {
     private FieldRenderers() {}
 
+    public static void releaseWorldBuffers() {
+        IrisCabinetRenderer.release();
+        StageBeamPass.release();
+    }
+
     public static void register() {
         FieldWorldGeometry.register();
         IrisCabinetRenderer.register();
-        ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> IrisCabinetRenderer.release());
+        ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> releaseWorldBuffers());
         // Fabric's disconnect event can run on Netty. Its level-change event skips a null level.
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
-            if (client.level == null) IrisCabinetRenderer.release();
+            if (client.level == null) releaseWorldBuffers();
         });
-        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> IrisCabinetRenderer.release());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> releaseWorldBuffers());
         FieldInstallations.register();
         ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloadListener(
                 Identifier.fromNamespaceAndPath("miningqwq", "field_meshes"), FieldMesh.INSTANCE);
         SpecialModelRenderers.ID_MAPPER.put(Identifier.fromNamespaceAndPath("miningqwq", "field"), ItemDefinition.CODEC);
+        BlockEntityRendererRegistry.register(ModBlocks.STAGE_LAMP_ENTITY, context -> new Equipment<>());
         BlockEntityRendererRegistry.register(ModBlocks.SPEAKER_BLOCK_ENTITY, context -> new Equipment<>());
         BlockEntityRendererRegistry.register(ModBlocks.MUSIC_CONSOLE_BLOCK_ENTITY, context -> new Equipment<>());
+        BlockEntityRendererRegistry.register(ModBlocks.MIC_UNIT_ENTITY, context -> new Equipment<>());
     }
 
     record Lighting(float[] diffuse, float illumination, float direct) {
@@ -78,11 +85,15 @@ public final class FieldRenderers {
         }
     }
 
-    private static final class State extends BlockEntityRenderState {
+    static final class State extends BlockEntityRenderState {
         String mesh;
         Direction facing;
         Matrix4f arrayTransform;
         Lighting lighting;
+        StageBeam beam;
+        com.example.stagelink.MicMeter meters;
+        Direction mount;
+        int tilt;
     }
 
     private static final class Equipment<T extends BlockEntity> implements BlockEntityRenderer<T, State> {
@@ -93,20 +104,32 @@ public final class FieldRenderers {
         @Override public void extractRenderState(T entity, State render, float tick, Vec3 eye, ModelFeatureRenderer.CrumblingOverlay crumbling) {
             BlockEntityRenderer.super.extractRenderState(entity, render, tick, eye, crumbling);
             render.mesh = null;
+            render.beam = null;
+            render.meters = null;
+            render.mount=null;
             var block = entity.getBlockState();
             var pos = entity.getBlockPos();
             var world = entity.getLevel();
             if (world == null || entity.isRemoved() || LoadedWorldAccess.getBlockEntity(world, pos) != entity) return;
+            boolean lamp = block.is(ModBlocks.STAGE_LAMP_BLOCK);
             boolean array = block.getBlock() instanceof LineArraySpeakerBlock;
             var client = Minecraft.getInstance();
             var camera = client.gameRenderer.mainCamera();
             var frustum = camera.getCullFrustum();
-            if (frustum != null && !frustum.isVisible(new AABB(pos).inflate(array ? 3 : 1))) return;
+            if (!WireCoverage.SHADER_PACK.getAsBoolean() && frustum != null && !frustum.isVisible(new AABB(pos).inflate(lamp ? 29 : array ? 3 : 1))) return;
             render.facing = block.getValue(BlockStateProperties.HORIZONTAL_FACING);
             render.arrayTransform = array ? LineArrayPose.deltaMatrix(block.getValue(LineArraySpeakerBlock.LAYER),
                     LineArraySpeakerBlock.CURVE_START_LAYER, LineArraySpeakerBlock.TILT_STEP_DEG, render.facing) : null;
             String mesh = "block/" + BuiltInRegistries.BLOCK.getKey(block.getBlock()).getPath();
-            if (!block.is(ModBlocks.MUSIC_CONSOLE_BLOCK)) {
+            if (lamp) {
+                mesh = StageBeam.mesh(pos, eye);
+                render.mount=block.getValue(com.example.block.StageLampBlock.MOUNT);
+                var fixture=(com.example.block.StageLampEntity)entity;
+                render.tilt=render.mount==Direction.DOWN ? -fixture.pitch() : fixture.pitch();
+                if ((block.getValue(BlockStateProperties.LIT) || fixture.white() || fixture.fading() || fixture.cue().aim()!=0) && world instanceof net.minecraft.client.multiplayer.ClientLevel level
+                        && (frustum == null || frustum.isVisible(new AABB(pos).inflate(29))))
+                    render.beam = StageBeam.sample(level, pos, render.facing, eye);
+            } else if (!block.is(ModBlocks.MUSIC_CONSOLE_BLOCK)) {
                 var center = new Vector3f(.5f);
                 if (array) render.arrayTransform.transformPosition(center);
                 var forward = camera.forwardVector();
@@ -118,6 +141,7 @@ public final class FieldRenderers {
                 if (detail != previous) detailLevels.put(entity, detail);
                 mesh = detail.prefix + mesh;
             }
+            if (FieldMesh.INSTANCE.hasControls(mesh)) render.meters = MicHardware.sample(entity);
             render.mesh = mesh;
             render.lighting = Lighting.sample(world, pos, render.facing, render.lightCoords);
         }
@@ -126,14 +150,36 @@ public final class FieldRenderers {
             if (state.mesh == null) return;
             matrices.pushPose();
             if (state.arrayTransform != null) matrices.mulPose(state.arrayTransform);
+            if (state.mount!=null) {
+                matrices.pushPose();
+                matrices.mulPose(StageBeam.bracket(state.mount));
+                var shade=state.lighting;
+                FieldMesh.INSTANCE.submit("mount/"+state.mesh,matrices,collector,shade.diffuse,shade.illumination,shade.direct,camera);
+                matrices.popPose();
+            }
             face(matrices, state.facing);
+            if (state.beam != null) pan(matrices, state.beam);
+            if(state.mount!=null) matrices.mulPose(StageBeam.head(state.beam==null ? state.tilt : state.beam.tiltDegrees()));
             var light = state.lighting;
-            FieldMesh.INSTANCE.submit(state.mesh, matrices, collector, light.diffuse, light.illumination, light.direct, camera);
+            if (state.meters != null)
+                FieldMesh.INSTANCE.submitControls(state.mesh, state.meters, matrices, collector, light.diffuse, light.illumination, light.direct, camera);
+            else FieldMesh.INSTANCE.submit(state.mesh, matrices, collector, light.diffuse, light.illumination, light.direct, camera);
+            if (state.mount!=null) matrices.mulPose(StageBeam.head(46-(state.beam==null ? state.tilt : state.beam.tiltDegrees())));
+            if (state.beam != null && !WireCoverage.SHADER_PACK.getAsBoolean())
+                collector.submitCustomGeometry(matrices, FieldInstallations.BEAM, (pose, out) ->
+                        state.beam.draw((x,y,z,argb) -> out.addVertex(pose.pose(),x,y,z).setColor(argb)));
             matrices.popPose();
         }
 
         @Override public int getViewDistance() { return Minecraft.getInstance().options.getEffectiveRenderDistance() * 16 + 4; }
         @Override public boolean shouldRenderOffScreen() { return true; }
+    }
+
+    static void pan(PoseStack matrices, StageBeam beam) {
+        if (beam.pan() == 0) return;
+        matrices.translate(.5f,0,.5f);
+        matrices.rotateDegrees(Axis.YP, beam.pan());
+        matrices.translate(-.5f,0,-.5f);
     }
 
     static void face(PoseStack matrices, Direction front) {
@@ -148,7 +194,7 @@ public final class FieldRenderers {
         @Override public SpecialModelRenderer<ItemLight> bake(SpecialModelRenderer.BakingContext context) { return new ItemSurface(mesh); }
     }
 
-    private record ItemLight(DimensionType dimension, int skyDarken) {
+    private record ItemLight(DimensionType dimension, int skyDarken, boolean transmitting) {
         float illumination(int packedLight) {
             int level = Math.max(LightCoordsUtil.block(packedLight), LightCoordsUtil.sky(packedLight) - skyDarken);
             float fraction = level / 15f;
@@ -161,12 +207,17 @@ public final class FieldRenderers {
         private static final float[] ITEM_LIGHT = {.92f,.78f,.73f,.86f,.53f,1f,.37f,.76f,-.53f};
         @Override public ItemLight extractArgument(ItemStack stack) {
             var world = Minecraft.getInstance().level;
-            return world == null ? new ItemLight(null, 0) : new ItemLight(world.dimensionType(), world.getSkyDarken());
+            var player = Minecraft.getInstance().player;
+            boolean active = player!=null && mesh.equals("block/stage_microphone")
+                    && (stack==player.getMainHandItem() || stack==player.getOffhandItem())
+                    && com.example.stagelink.MicClient.transmitting();
+            return world == null ? new ItemLight(null, 0, false) : new ItemLight(world.dimensionType(), world.getSkyDarken(),active);
         }
         @Override public void getExtents(Consumer<Vector3fc> output) { FieldMesh.INSTANCE.extents(mesh, output); }
         @Override public void submit(ItemLight data, PoseStack matrices, SubmitNodeCollector collector, int light, int overlay,
                                      boolean glint, int outline) {
             FieldMesh.INSTANCE.submit(mesh, matrices, collector, ITEM_LIGHT, data.illumination(light), 1f, null);
+            if (data.transmitting()) FieldMesh.INSTANCE.submitTransmitter(matrices, collector);
         }
     }
 }

@@ -75,6 +75,7 @@ public record WorldLibraryCommandPacket(
             return;
         }
 
+        if (!ConsoleAccessControl.allow(player, "library-edit", 100)) return;
         WorldMusicLibraryState state = WorldMusicLibraryService.get(world);
         if (packet.expectedRevision() >= 0L && packet.expectedRevision() != state.getRevision()) {
             ServerPlayNetworking.send(player, WorldLibrarySnapshotPacket.fromState(packet.consolePos(), state));
@@ -87,11 +88,12 @@ public record WorldLibraryCommandPacket(
             case REMOVE_SONG -> state.removeSong(packet.songId());
             case RENAME_SONG -> state.renameSong(packet.songId(), packet.value());
         }
+        // Other loaded consoles pick up the new revision on their staggered server tick.
         console.refreshFromWorldLibrary();
         broadcastSnapshot(console, state);
     }
 
-    private static void broadcastSnapshot(MusicConsoleBlockEntity console, WorldMusicLibraryState state) {
+    static void broadcastSnapshot(MusicConsoleBlockEntity console, WorldMusicLibraryState state) {
         if (console.getWorld() == null || console.getWorld().getServer() == null) {
             return;
         }

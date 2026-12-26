@@ -5,7 +5,6 @@ import com.example.util.WorldSaveMutex;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.integrated.IntegratedServer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.Mixin;
@@ -32,7 +31,7 @@ public class MinecraftServerSaveMixin {
     private boolean miningqwq$wrapSaveAll(
             boolean suppressLogs, boolean flush, boolean force, Operation<Boolean> original) {
         final boolean effectiveFlush = flush
-                || ((Object) this) instanceof IntegratedServer;
+                || !((MinecraftServer) (Object) this).isDedicated();
         return WorldSaveMutex.callExclusive("saveAll", () -> {
             SaveSafety.enterWorldSave("saveAll");
             long t0 = System.nanoTime();
@@ -60,7 +59,7 @@ public class MinecraftServerSaveMixin {
     private boolean miningqwq$wrapSave(
             boolean suppressLogs, boolean flush, boolean force, Operation<Boolean> original) {
         final boolean effectiveFlush = flush
-                || ((Object) this) instanceof IntegratedServer;
+                || !((MinecraftServer) (Object) this).isDedicated();
         return WorldSaveMutex.callExclusive("save", () -> {
             SaveSafety.enterWorldSave("save");
             long t0 = System.nanoTime();

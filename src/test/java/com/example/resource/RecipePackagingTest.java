@@ -22,6 +22,7 @@ public class RecipePackagingTest {
                 "line_array_speaker", "line_array_speaker",
                 "music_console", "music_console",
                 "scaffold", "scaffold",
+                "stage_lamp", "stage_lamp",
                 "speaker", "surround_speaker",
                 "subwoofer", "subwoofer", "tweeter", "tweeter", "remote_controller", "remote_controller",
                 "web_screen", "web_screen");
@@ -39,6 +40,14 @@ public class RecipePackagingTest {
                 if (!recipe.getKey().equals("remote_controller")) {
                     String loot = "data/miningqwq/loot_table/blocks/" + recipe.getValue() + ".json";
                     assertNotNull(loot, jar.getEntry(loot));
+                    if (recipe.getKey().equals("stage_lamp")) {
+                        try (var input=jar.getInputStream(jar.getEntry(loot))) {
+                            var body=new String(input.readAllBytes(),StandardCharsets.UTF_8);
+                            assertTrue(body.contains("minecraft:copy_custom_data"));
+                            for (String field : java.util.List.of("Program","Sequence","Pitch","SavedSteps"))
+                                assertTrue(field,body.contains(field));
+                        }
+                    }
                 }
                 assertNull(jar.getEntry("data/miningqwq/recipes/" + filename));
                 try (InputStream input = jar.getInputStream(entry);
@@ -47,7 +56,7 @@ public class RecipePackagingTest {
                     assertEquals(path, "minecraft:crafting_shaped", json.get("type").getAsString());
                     JsonObject result = json.getAsJsonObject("result");
                     assertEquals(path, "miningqwq:" + recipe.getValue(), result.get("id").getAsString());
-                    assertEquals(path, recipe.getKey().equals("scaffold") ? 4 : 1, result.get("count").getAsInt());
+                    assertEquals(path, recipe.getKey().equals("scaffold") ? 8 : 1, result.get("count").getAsInt());
                     for (var ingredient : json.getAsJsonObject("key").entrySet()) {
                         var value = ingredient.getValue();
                         assertTrue(path + " ingredient " + ingredient.getKey(),

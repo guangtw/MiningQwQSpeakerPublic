@@ -41,6 +41,59 @@ def check_cloth(name,mesh):
     assert sum(e['name']=='slotted head' for e in mesh)=={
         'surround_speaker':24,'subwoofer':32,'line_array_speaker':40,'tweeter':8}[name.split('/')[-1]]
 
+SPEAKERS = ('surround_speaker','subwoofer','line_array_speaker','tweeter')
+
+def is_speaker(name):
+    return name.split('/')[-1] in SPEAKERS
+
+def outward(face, axis):
+    # A FIELD north face uses -cross(frame.x, frame.y). An inverted lathe can
+    # pass the bounding-box test while showing only the inside of its shell.
+    assert 'north' in face['faces']
+    _,x,y=face['frame']
+    n=(y[1]*x[2]-y[2]*x[1], y[2]*x[0]-y[0]*x[2], y[0]*x[1]-y[1]*x[0])
+    return sum(a*b for a,b in zip(n,axis))
+
+def check_input(name, mesh):
+    from microphones import DEVICES
+    device=name.split('/')[-1]
+    if device not in DEVICES: return
+    names=[e['name'] for e in mesh]
+    far=name.startswith('far/')
+    for el in mesh:
+        for x,y,z in corners(el):
+            assert 0<x<16 and 0<z<16 and 0<=y<=(25.2 if device=='mic_stand' else 16),el['name']
+    if device in DEVICES[:2]:
+        assert names.count('micro basket braid') >= (210 if far else 1300)
+        assert 'mute index' in names and 'charge contact' in names
+        angle=math.radians(22)
+        axis=(0,math.sin(angle),-math.cos(angle)) if device=='mic_stand' else (0,1,0)
+        assert outward(mesh[names.index('transmitter body')],axis)<-.999
+        assert outward(next(e for e in reversed(mesh) if e['name']=='micro crown'),axis)>.999
+        if device=='mic_stand':
+            assert 'weighted plinth' in names and 'telescopic column' in names and 'cradle' in names
+    else:
+        assert names.count('XLR flange')==4 and 'micro XLR contact' in names
+        if device=='mic_receiver':
+            assert names.count('wireless glass')==4 and 'micro antenna' in names
+            assert outward(mesh[names.index('micro encoder')],(0,0,-1))>.999
+            assert outward(next(e for e in reversed(mesh) if e['name']=='micro antenna'),(0,1,0))>.96
+        else:
+            assert names.count('runner slot')==5 and names.count('mute key')==5
+            normal=(0,math.cos(.119),-math.sin(.119))
+            for part in ('micro line jack','micro encoder'):
+                assert outward(mesh[names.index(part)],normal)>.999
+    if far:
+        from itertools import groupby
+        def runs(parts):
+            return [(kind,sum(len(e['faces']) for e in run)) for kind,run in
+                    groupby(parts,lambda e:e['name'].startswith('micro '))]
+        fine=runs(json.loads((ASSETS/'field_meshes'/(name[4:]+'.json')).read_bytes()))
+        coarse=runs(mesh)
+        assert [p for p,n in fine]==[p for p,n in coarse]
+        mid=sum((b if x else a) for (x,a),(_,b) in zip(fine,coarse))
+        assert sum(n for _,n in coarse)<mid<sum(n for _,n in fine),(name,mid)
+
 def check(name, cap, speaker=False):
     mesh=json.loads((ASSETS/'field_meshes'/f'{name}.json').read_text(encoding='utf-8'))
     model=json.loads((ASSETS/'models'/f'{name.removeprefix("far/")}.json').read_text(encoding='utf-8'))
@@ -54,32 +107,61 @@ def check(name, cap, speaker=False):
     assert len(model['display'])==7
     count=sum(len(e['faces']) for e in mesh)
     assert count<=cap
+    if name.endswith('/stage_lamp'):
+        # Verify complete assemblies, a curved optical surface, and containment inside the cell.
+        names=[e['name'] for e in mesh]
+        for part in ('fan guard wire','service hatch','address segment','contact','cast louvre','slotted head'):
+            assert part in names,part
+        assert sum(n.startswith('tilt clutch ') for n in names)>=300
+        assert 'recessed baffle' in names and 'grille blade' in names
+        # Both LODs must place all nine optical centres under StageBeam's emitters.
+        cells = {(i,j):set() for i in (-1,0,1) for j in (-1,0,1)}
+        tilt = math.radians(23)
+        for e in mesh:
+            if e['name'] != 'optical crown': continue
+            (x,y,z),_,normal = e['frame']
+            u = x-8
+            v = (y-7.2)*math.cos(tilt)-(z-8)*math.sin(tilt)
+            depth = -(y-7.2)*math.sin(tilt)-(z-8)*math.cos(tilt)
+            i,j = round(u/2.75),round(v/2.75)
+            assert math.hypot(u-i*2.75,v-j*2.75) < 1 and 5 < depth < 5.40
+            cells[i,j].add(tuple(normal))
+        assert min(map(len,cells.values())) >= (80 if name.startswith('far/') else 400)
+        assert all(0<=v<=16 for e in mesh for pt in corners(e) for v in pt)
+    check_input(name,mesh)
     if speaker:
         check_cloth(name,mesh)
         check_mounts(name,mesh)
     print(name,len(mesh),count)
 
 def references():
-    """Compare the public Java IDs, state routes and all eight special item bindings."""
+    """Compare the public Java IDs, state routes and all special item bindings."""
     from geometry import ROOT
     src=ROOT/'src/main/java/com/example/block'
-    block_ids=set(re.findall(r'= register\(\s*"([a-z_]+)"',(src/'ModBlocks.java').read_text(encoding='utf-8')))
-    item_ids=set(re.findall(r'Registry\.register\(Registries\.ITEM,\s*Identifier\.of\("miningqwq", "([a-z_]+)"\)',
+    block_ids=set(re.findall(r'= (?:register|hardware)\(\s*"([a-z_]+)"',(src/'ModBlocks.java').read_text(encoding='utf-8')))
+    item_ids=set(re.findall(r'Registry\.register\(Registries\.ITEM,\s*Identifier\.of\("miningqwq",\s*"([a-z_]+)"\)',
                             (src/'ModItems.java').read_text(encoding='utf-8')))
     states={p.stem:p for p in (ASSETS/'blockstates').glob('*.json')}
     items={p.stem:p for p in (ASSETS/'items').glob('*.json')}
     assert block_ids==set(states) and item_ids==set(items),(block_ids,item_ids)
     meshes={p.relative_to(ASSETS/'field_meshes').as_posix()[:-5] for p in (ASSETS/'field_meshes').rglob('*.json')}
     distant={name for name in meshes if name.startswith('far/')}
-    assert distant=={'far/block/'+id for id in ('surround_speaker','subwoofer','line_array_speaker','tweeter')}
+    from microphones import DEVICES
+    assert distant=={'far/block/'+id for id in (*SPEAKERS,'stage_lamp',*DEVICES)}
     meshes-=distant
-    assert len(meshes)==18
     used=set()
     for id,path in states.items():
         state=json.loads(path.read_bytes())
+        if id=='stage_lamp':
+            for i,facing in enumerate(('north','east','south','west')):
+                for lit in ('false','true'):
+                    ref=state['variants'][f'facing={facing},lit={lit}']
+                    assert ref==dict(model='miningqwq:block/stage_lamp',y=i*90)
+                    used.add('block/stage_lamp')
+            continue
         if id=='scaffold':
             refs=[part['apply'] for part in state['multipart']]
-            assert len(refs)==11
+            assert len(refs)==22
         else:
             variants=state['variants']
             assert len(variants)==(28 if id=='line_array_speaker' else 4)
@@ -110,5 +192,5 @@ if __name__=='__main__':
     for model,_,_,budget,speaker in designs():
         check(model.name,budget,speaker)
     for model,budget in distant_designs():
-        check("far/"+model.name,budget,True)
+        check("far/"+model.name,budget,is_speaker(model.name))
     references()

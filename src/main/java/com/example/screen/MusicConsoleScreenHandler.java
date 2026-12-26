@@ -19,6 +19,9 @@ public class MusicConsoleScreenHandler extends ScreenHandler {
     private final World world;
     private final BlockPos consolePos;
     private final boolean remoteControl;
+    private BlockPos accessDevice;
+    public BlockPos accessDevice() { return accessDevice; }
+    public void via(BlockPos device) { accessDevice=device; }
 
     private List<SongListUpdatePacket.SongEntry> importedSongs = new ArrayList<>();
     private List<String> playQueue = new ArrayList<>();
@@ -129,6 +132,10 @@ public class MusicConsoleScreenHandler extends ScreenHandler {
         }
     }
 
+    private com.example.network.StageRigPacket rig;
+    public void updateRig(com.example.network.StageRigPacket snapshot) { rig = snapshot; }
+    public com.example.network.StageRigPacket rig() { return rig; }
+
     public void updateQueueState(ConsoleQueueStatePacket packet) {
         if (packet != null && packet.consolePos().equals(consolePos)) {
             queueState = packet;
@@ -173,15 +180,18 @@ public class MusicConsoleScreenHandler extends ScreenHandler {
 
     @Override
     public boolean canUse(net.minecraft.entity.player.PlayerEntity player) {
+        if (player == null || player.getWorld() != world) return false;
         if (remoteControl) {
-            return true;
+            var target = getBlockEntity();
+            return target != null && !target.isRemoved() && target.getWorld() == world
+                    && com.example.network.ConsoleAccessControl.canControlConsole(player,target);
         }
 
         MusicConsoleBlockEntity be = getBlockEntity();
         if (be != null) {
             return be.canPlayerUse(player);
         }
-        if (consolePos == null) {
+        if (consolePos == null || !world.isClient()) {
             return false;
         }
         return player.squaredDistanceTo(

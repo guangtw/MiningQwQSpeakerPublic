@@ -19,15 +19,15 @@ public final class ConsoleTheme {
 
     // 色彩
     public static final int SCRIM = 0xE0080A0F;
-    public static final int BG = 0xFF111113;
-    public static final int BG_ELEVATED = 0xFF19191D;
-    public static final int PANEL = 0xFF202024;
-    public static final int BORDER = 0xFF35353B;
-    public static final int BORDER_SOFT = 0xFF29292E;
+    public static final int BG = 0xFF0B1523;
+    public static final int BG_ELEVATED = 0xFF102131;
+    public static final int PANEL = 0xFF142637;
+    public static final int BORDER = 0xFF324759;
+    public static final int BORDER_SOFT = 0xFF253849;
     public static final int TEXT = 0xFFF5F5F7;
     public static final int TEXT_DIM = 0xFFA7A7AE;
     public static final int TEXT_MUTED = 0xFF77777F;
-    public static final int ACCENT = 0xFF4A9EFF;
+    public static final int ACCENT = 0xFF79F5CF;
     public static final int ACCENT_SOFT = 0x334A9EFF;
     public static final int CYAN = 0xFF63B3FF;
     public static final int CYAN_FILL = 0xFF398BEB;
@@ -38,12 +38,12 @@ public final class ConsoleTheme {
     public static final int PATH_DIRECT = 0xFF3FB950; // 直连绿
     public static final int SIDEBAR = 0xFF17171A;
     public static final int PROGRESS_BG = 0xFF3A3A40;
-    public static final int PROGRESS_FILL = 0xFF4A9EFF;
+    public static final int PROGRESS_FILL = 0xFF79F5CF;
     public static final int PLAYER_BUTTON = 0xFF25252B;
     public static final int PLAYER_BUTTON_HOVER = 0xFF34343C;
     public static final int PLAYER_BUTTON_DISABLED = 0xFF1E1E22;
     public static final int PLAYER_PRIMARY = 0xFF398BEB;
-    public static final int PLAYER_PRIMARY_HOVER = 0xFF4A9EFF;
+    public static final int PLAYER_PRIMARY_HOVER = 0xFF79F5CF;
     public static final int ROW_SELECTED = 0x444A9EFF;
 
     public static void fillScrim(DrawContext ctx, int width, int height) {

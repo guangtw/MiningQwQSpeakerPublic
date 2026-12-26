@@ -46,7 +46,11 @@ public class MultiplayerPlaybackRecoveryInvariantTest {
     @Test
     public void startAndResumePrepareSharedPlaybackUrl() throws Exception {
         String source = Files.readString(CONSOLE);
-        String start = methodBody(source, "public void startPlayback()");
+        String request = methodBody(source, "public void startPlayback()");
+        String start = methodBody(source, "private void startPlayback(long anchor)");
+        assertTrue("ordinary playback must enter the same scheduler",request.contains("startPlayback(0)"));
+        assertTrue("show playback must share the scheduler",
+                methodBody(source, "public boolean locateShowSong(").contains("startPlayback(when)"));
         String resume = methodBody(source, "public void resumePlayback()");
 
         assertTrue("new playback must request or replay a shared full URL",
@@ -71,7 +75,7 @@ public class MultiplayerPlaybackRecoveryInvariantTest {
                 "public File resolveNeteaseToCacheFile()");
         int fullCache = method.indexOf("return reuseNeteaseCache(fullCache, backoffKey)");
         int sharedWait = method.indexOf("SharedPlayUrlCache.awaitExpected(");
-        int fullDownload = method.indexOf("downloadNeteaseToCache(shared.url(), songId, true)");
+        int fullDownload = method.indexOf("downloadShared(shared.url())");
         int anonymousCache = method.indexOf("policy.acceptCachedFile(false)");
 
         assertTrue("a verified full cache must play without waiting for a URL",

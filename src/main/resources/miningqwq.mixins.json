@@ -9,7 +9,9 @@
   ],
   "client": [
     "IntegratedServerSaveFlushMixin",
-    "FieldBlockUpdateMixin"
+    "FieldBlockUpdateMixin",
+    "StageBeamMixin",
+    "SoundContextFailureMixin"
   ],
   "injectors": {
     "defaultRequire": 1

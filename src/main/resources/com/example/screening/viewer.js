@@ -1,0 +1,134 @@
+'use strict';
+(async () => {
+    const link=StageLink;
+    const peers=new Map();
+    let ctx, node, ended=false, announced=false;
+    const video=document.getElementById('screen');
+    const phase=name=>link.call('phase-'+name).catch(()=>{});
+    const media=new MediaStream();
+    function close() {
+        if (ended) return;
+        ended=true;
+        link.close();
+        for (const peer of peers.values()) peer.close();
+        peers.clear();
+        if (ctx) ctx.close().catch(()=>{});
+        video.srcObject=null;
+    }
+    function fail() {
+        if (ended) return;
+        phase('failed');
+        link.send('failed').catch(()=>{});
+        close();
+    }
+    window.addEventListener('pagehide',close);
+    window.addEventListener('unhandledrejection',fail);
+    try {
+        const {quality,ice,policy,waiting,relay,sound:hasAudio}=await link.config();
+        async function ready() {
+            if (ended || announced) return;
+            announced=true;
+            await link.send('connected');
+            const route=relay?'relay':await link.route(peers.get('direct'));
+            if (route) await link.send('route','',route);
+        }
+        let pending=Promise.resolve(), count=0;
+        async function sound(track) {
+            ctx=new AudioContext({sampleRate:48000,latencyHint:'interactive'});
+            await ctx.audioWorklet.addModule('stereo.js');
+            await ctx.resume();
+            phase('audio');
+            node=new AudioWorkletNode(ctx,'stage-soundtrack',{channelCount:2,channelCountMode:'explicit'});
+            const zero=ctx.createGain();
+            zero.gain.value=0;
+            node.connect(zero).connect(ctx.destination);
+            node.port.onmessage=e=>{
+                if (ended || count>=4) return;
+                if (quality===0 && !announced) ready();
+                count++;
+                pending=pending.then(()=>link.call('pcm',e.data)).then(()=>count--).catch(fail);
+            };
+            ctx.createMediaStreamSource(new MediaStream([track])).connect(node);
+        }
+        function acceptTrack({track}) {
+            if (track.kind==='video' && quality===0) return fail();
+            if (media.getTracks().some(t=>t.kind===track.kind)) return fail();
+            phase(track.kind==='video'?'video':'sound');
+            media.addTrack(track);
+            if (video.srcObject !== media) video.srcObject=media;
+            if (track.kind==='audio') sound(track).catch(fail);
+            if (track.kind==='video') {
+                if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(()=>ready());
+                else video.onplaying=ready;
+            }
+            video.play().catch(e=>{ if (e.name!=='AbortError') fail(); });
+        };
+        function peer(key) {
+            const pc=new RTCPeerConnection({iceServers:ice,iceTransportPolicy:policy||"all"});
+            peers.set(key,pc);
+            let lostAt=0;
+            pc.ontrack=event=>{
+                if (peers.get(key)===pc) acceptTrack(event);
+            };
+            pc.onconnectionstatechange=()=>{
+                if (ended || peers.get(key)!==pc) return;
+                if (pc.connectionState==='failed' && (relay || !announced)) { fail(); return; }
+                if (pc.connectionState==='connected') {
+                    lostAt=0;
+                    phase('connected');
+                    if (waiting && [...peers.values()].every(p=>p.connectionState==='connected')) ready();
+                }
+                if (!lostAt && ['disconnected','failed'].includes(pc.connectionState)) {
+                    const stamp=lostAt=Date.now();
+                    const stalled=()=>!ended && peers.get(key)===pc && lostAt===stamp;
+                    setTimeout(()=>{
+                        if (!stalled()) return;
+                        if (relay) fail();
+                        else link.send('restart').catch(fail);
+                    },2000);
+                    if (!relay) setTimeout(()=>{ if (stalled()) fail(); },10000);
+                }
+            };
+            return pc;
+        }
+        async function subscribe(key) {
+            if (ended || peers.has(key)) return;
+            const pc=peer(key);
+            pc.addTransceiver(key==='v'?'video':'audio',{direction:'recvonly'});
+            try { await link.publish(pc,key,'offer'); }
+            catch (e) { if (peers.get(key)===pc) throw e; }
+        }
+        function pausePicture() {
+            const old=peers.get('v');
+            peers.delete('v');
+            for (const track of media.getVideoTracks()) { media.removeTrack(track); track.stop(); }
+            old?.close();
+        }
+        async function receive({type,id,body}) {
+            if (relay) {
+                if (type==='video') {
+                    if (body==='0') pausePicture();
+                    else if (quality>0) await subscribe('v');
+                } else if (type==='relay') {
+                    const pc=peers.get(body[0]);
+                    if (pc && body[1]==='|') await link.accept(pc,body.slice(2),'answer');
+                }
+                return;
+            }
+            if (type!=='offer') return;
+            phase('offer');
+            const existing=peers.get('direct');
+            if (existing && existing.signalingState!=='stable') return;
+            const pc=existing || peer('direct');
+            if (existing) await link.renew(pc);
+            await link.accept(pc,body,'offer');
+            await link.publish(pc,id,'answer');
+            phase('answer');
+        }
+        link.poll(message=>receive(message).catch(fail),close);
+        if (relay) {
+            if (hasAudio) subscribe('a').catch(fail);
+            if (quality>0) subscribe('v').catch(fail);
+        }
+    } catch { fail(); }
+})();

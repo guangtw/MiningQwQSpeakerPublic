@@ -38,6 +38,22 @@ public final class ScreenClusterRegistry {
      */
     public static final int MAX_CLUSTER_SPAN = 64;
 
+    // World identity (including client/server and reconnects), immutable positions only.
+    private static final Map<World, Set<BlockPos>> LOADED = new java.util.WeakHashMap<>();
+
+    static synchronized void track(World world, BlockPos pos, boolean present) {
+        if (world == null) return;
+        if (present) LOADED.computeIfAbsent(world, k -> new HashSet<>()).add(pos.toImmutable());
+        else {
+            Set<BlockPos> bucket = LOADED.get(world);
+            if (bucket != null) bucket.remove(pos);
+        }
+    }
+
+    static synchronized List<BlockPos> loaded(World world) {
+        return List.copyOf(LOADED.getOrDefault(world, Set.of()));
+    }
+
     private ScreenClusterRegistry() {
     }
 
@@ -53,9 +69,18 @@ public final class ScreenClusterRegistry {
             return;
         }
 
+        var oldOrigin = LoadedWorldAccess.getBlockEntity(serverWorld, removed.getClusterOrigin(), WebScreenBlockEntity.class);
+        String url = oldOrigin == null ? removed.getUrl() : oldOrigin.getUrl();
         Set<BlockPos> survivors = dissolveClusterMembers(serverWorld, removed);
         survivors.remove(removed.getPos());
-        rebuildClustersFromSeeds(serverWorld, survivors, null);
+        rebuildClustersFromSeeds(serverWorld, survivors, null, removed.getPos());
+        if (url != null && !url.isEmpty()) {
+            for (var pos : survivors) {
+                var be = LoadedWorldAccess.getBlockEntity(serverWorld, pos, WebScreenBlockEntity.class);
+                if (be != null && !be.isRemoved() && be.isClusterOrigin() && be.getUrl().isEmpty())
+                    be.setUrlAndSync(url);
+            }
+        }
     }
 
     public static int tryAutoClusterFrom(ServerWorld world, BlockPos anchorPos, PlayerEntity notifyPlayer) {
@@ -74,6 +99,11 @@ public final class ScreenClusterRegistry {
      */
     public static int rebuildClustersFromSeeds(ServerWorld world, Set<BlockPos> seedPositions,
             PlayerEntity notifyPlayer) {
+        return rebuildClustersFromSeeds(world, seedPositions, notifyPlayer, null);
+    }
+
+    private static int rebuildClustersFromSeeds(ServerWorld world, Set<BlockPos> seedPositions,
+            PlayerEntity notifyPlayer, BlockPos excluded) {
         if (world == null || seedPositions == null || seedPositions.isEmpty()) {
             return 0;
         }
@@ -105,7 +135,7 @@ public final class ScreenClusterRegistry {
                 continue;
             }
 
-            Set<BlockPos> connected = collectConnected(world, seedPos, facing, fixedPlane);
+            Set<BlockPos> connected = collectConnected(world, seedPos, facing, fixedPlane, excluded);
             Set<BlockPos> workset = new HashSet<>(connected);
             for (BlockPos pos : new ArrayList<>(connected)) {
                 if (LoadedWorldAccess.getBlockEntity(world, pos) instanceof WebScreenBlockEntity member
@@ -116,7 +146,7 @@ public final class ScreenClusterRegistry {
 
             Set<BlockPos> candidates = new HashSet<>();
             for (BlockPos pos : workset) {
-                if (isCandidateScreen(world, pos, facing, fixedPlane)) {
+                if (isCandidateScreen(world, pos, facing, fixedPlane, excluded)) {
                     candidates.add(pos.toImmutable());
                 }
             }
@@ -337,7 +367,7 @@ public final class ScreenClusterRegistry {
     }
 
     private static Set<BlockPos> collectConnected(ServerWorld world, BlockPos anchorPos, Direction facing,
-            int fixedPlane) {
+            int fixedPlane, BlockPos excluded) {
         Set<BlockPos> connected = new HashSet<>();
         Deque<BlockPos> queue = new ArrayDeque<>();
         connected.add(anchorPos.toImmutable());
@@ -350,7 +380,7 @@ public final class ScreenClusterRegistry {
                 if (connected.contains(next)) {
                     continue;
                 }
-                if (!isCandidateScreen(world, next, facing, fixedPlane)) {
+                if (!isCandidateScreen(world, next, facing, fixedPlane, excluded)) {
                     continue;
                 }
                 BlockPos imm = next.toImmutable();
@@ -371,16 +401,17 @@ public final class ScreenClusterRegistry {
         return new Direction[0];
     }
 
-    private static boolean isCandidateScreen(ServerWorld world, BlockPos pos, Direction facing, int fixedPlane) {
-        if (!world.isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4)) {
-            return false;
-        }
+    private static boolean isCandidateScreen(ServerWorld world, BlockPos pos, Direction facing, int fixedPlane, BlockPos excluded) {
+        if (pos.equals(excluded)) return false;
+        var chunk = LoadedWorldAccess.getChunk(world, pos.getX() >> 4, pos.getZ() >> 4);
+        if (chunk == null || !chunk.getBlockState(pos).isOf(ModBlocks.WEB_SCREEN_BLOCK)) return false;
         if (getFixedPlane(pos, facing) == null || getFixedPlane(pos, facing) != fixedPlane) {
             return false;
         }
         if (!(LoadedWorldAccess.getBlockEntity(world, pos) instanceof WebScreenBlockEntity be)) {
             return false;
         }
+        if (be.isRemoved()) return false;
         Direction memberFacing = be.getCachedState().contains(WebScreenBlock.FACING)
                 ? be.getCachedState().get(WebScreenBlock.FACING)
                 : null;

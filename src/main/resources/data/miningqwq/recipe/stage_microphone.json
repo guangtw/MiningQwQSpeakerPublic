@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " W ",
+    " I ",
+    " R "
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "R": "minecraft:redstone",
+    "W": "minecraft:black_wool"
+  },
+  "result": {
+    "id": "miningqwq:stage_microphone",
+    "count": 1
+  }
+}

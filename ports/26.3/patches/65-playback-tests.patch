@@ -1,27 +1,41 @@
 --- a/test/com/example/client/LiveWebUrlSyncInvariantTest.java
 +++ b/test/com/example/client/LiveWebUrlSyncInvariantTest.java
-@@ -33,3 +33,3 @@
+@@ -32,13 +32,13 @@
+     @Test
+     public void directWorldInteractionArmsOriginOnlyUrlReporting() throws Exception {
          String source = Files.readString(WEB_SCREEN);
 -        String interaction = methodBody(source, "public void clientHandleUseHit(Vec3d hitPos, InteractionKind kind)");
 +        String interaction = methodBody(source, "public void clientHandleUseHit(Vec3 hitPos, InteractionKind kind)");
          String lifecycle = methodBody(source, "public RinkuBrowser getOrCreateBrowser()");
-@@ -39,3 +39,3 @@
+         String report = methodBody(source, "private void reportLiveNavigationIfNeeded(String liveUrl)");
+ 
+         assertTrue(interaction.contains("liveUrlSync.arm("));
          assertTrue(lifecycle.contains("reportLiveNavigationIfNeeded(live)"));
 -        assertTrue(report.contains("SetWebScreenUrlPacket.send(pos, candidate)"));
 +        assertTrue(report.contains("SetWebScreenUrlPacket.send(worldPosition, candidate)"));
      }
+ 
+     @Test
 --- a/test/com/example/audio/MultiplayerPlaybackRecoveryInvariantTest.java
 +++ b/test/com/example/audio/MultiplayerPlaybackRecoveryInvariantTest.java
-@@ -23,3 +23,3 @@
+@@ -21,7 +21,7 @@
+     public void joiningPlayerReceivesPerSpeakerPlaybackInstructions() throws Exception {
+         String source = Files.readString(CONSOLE);
          String method = methodBody(source,
 -                "public void syncPlaybackToPlayer(ServerPlayerEntity player)");
 +                "public void syncPlaybackToPlayer(ServerPlayer player)");
  
-@@ -33,3 +33,3 @@
+         assertTrue("AudioStatePacket alone cannot create client speaker voices",
+                 method.contains("syncSpeakersToPlayer(player, playerSpeakers)")
+@@ -32,7 +32,7 @@
+     public void serverReplaysSharedUrlsBeforeJoinPlaybackState() throws Exception {
+         String source = Files.readString(MANAGER);
          String method = methodBody(source,
 -                "public static void onPlayerJoined(ServerPlayerEntity player)");
 +                "public static void onPlayerJoined(ServerPlayer player)");
  
+         assertTrue("late join must receive retained shared URLs before speaker playback",
+                 method.contains("syncSharedPlayUrlsTo(player)"));
 --- a/test/com/example/client/StageLyricsMultiplayerTest.java
 +++ b/test/com/example/client/StageLyricsMultiplayerTest.java
 @@ -74,3 +74,3 @@

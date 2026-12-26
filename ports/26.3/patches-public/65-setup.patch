@@ -1,0 +1,16 @@
+--- a/main/com/example/screen/ServiceDesk.java
++++ b/main/com/example/screen/ServiceDesk.java
+@@ -30,5 +30,5 @@
+         for (int i=0;i<fields.length;i++) {
+             fields[i]=d.makeField(i>=6?2048:512);
+-            if (i>=6) fields[i].setFormatter((text,start)->Component.literal("*".repeat(text.length())).getVisualOrderText());
++            if (i>=6) fields[i].addFormatter((text,start)->Component.literal("*".repeat(text.length())).getVisualOrderText());
+         }
+     }
+@@ -145,5 +145,5 @@
+     private static void openGuide(StageSetup.Slot slot) {
+         URI address=URI.create(GUIDES[slot.ordinal()]);
+-        net.minecraft.Util.getPlatform().openUri(address);
++        org.lwjgl.sdl.SDLMisc.SDL_OpenURL(address.toString());
+     }
+ 

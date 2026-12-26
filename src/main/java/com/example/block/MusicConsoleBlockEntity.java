@@ -1,5 +1,7 @@
 package com.example.block;
 
+import com.example.audio.soundfield.MicDucking;
+import com.example.util.SafeUrlPolicy;
 import com.example.audio.AudioPlayer;
 import com.example.audio.AudioOutputMode;
 import com.example.audio.ConcertAudioManager;
@@ -156,7 +158,58 @@ public class MusicConsoleBlockEntity extends BlockEntity
 
     // 设置选项
     private boolean loopPlaybackEnabled = true;
+    private MicDucking ducking = MicDucking.SPEECH;
+    public MicDucking micDucking() { return ducking; }
+    public void micDucking(MicDucking mode) {
+        if (mode == null || mode == ducking || world == null || world.isClient()) return;
+        ducking = mode;
+        markDirty();
+    }
+
+    // Four 7-bit receiver faders, independent of music or playback state.
+    private int micLevels=com.example.stagelink.MicMeter.UNITY;
+    public int micLevels() { return micLevels; }
+    public void previewMicLevels(int gains) {
+        if (world != null && world.isClient()) micLevels=gains;
+    }
+    public int micGain(int channel) { return Math.min(100,(micLevels>>>(7*channel))&127); }
+    public void micGain(int channel,int level) {
+        if (channel<0 || channel>=4) return;
+        int shift=7*channel;
+        int next=micLevels & ~(127<<shift) | Math.clamp(level,0,100)<<shift;
+        if (micLevels==next) return;
+        micLevels=next;
+        if (this.world!=null && !this.world.isClient()) com.example.stagelink.MicDirectory.moved(this);
+        markDirty();
+    }
+
     private int masterVolume = 100;
+    private final StageScenes scenes = new StageScenes();
+    private final ShowTimeline timeline = new ShowTimeline();
+
+    public ShowTimeline timeline() { return timeline; }
+    private int fadeStart, fadeTicks;
+
+    public StageScenes scenes() { return scenes; }
+
+    private int outputVolume() {
+        return fadeTicks==0 ? masterVolume : masterVolume+(fadeStart-masterVolume)*fadeTicks/20;
+    }
+
+    public boolean recallLook(StageScenes.Look look) {
+        if (look.lyrics()) activateStageLyricsMode();
+        else if (isStageLyricsMode() || !Objects.equals(stageScreenUrl,look.page()) || !Objects.equals(independentStageAudio(),look.audio())) {
+            if (!pushStage(look.page(),look.audio())) return false;
+        }
+        setScreenDisplayMode(look.display());
+        fadeStart=outputVolume();
+        masterVolume=look.volume();
+        fadeTicks=fadeStart==masterVolume ? 0 : 20;
+        if (fadeTicks==0) broadcastSpeakerSettingsToClients();
+        syncToClients();
+        markDirty();
+        return true;
+    }
     private int syncTickCounter = 0;
 
     // 加载状态（用于客户端显示"正在加载中"）
@@ -202,6 +255,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
         playRequestGeneration.advance();
         playlistImportGeneration.advance();
         if (world != null && !world.isClient()) {
+            com.example.stagelink.ShowDirectory.unload(this);
             ConcertAudioManager.unregisterConsole(this);
         }
         super.markRemoved();
@@ -211,6 +265,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
      * 关服/退档专用：静默清播放态，不发包、不 markDirty，避免存盘中途改 chunk。
      */
     public void silenceForShutdown() {
+        com.example.stagelink.ShowDirectory.unload(this);
         isPlaying = false;
         isLoadingSong = false;
         loadingSongName = "";
@@ -236,17 +291,26 @@ public class MusicConsoleBlockEntity extends BlockEntity
     /**
      * 服务器tick更新
      */
+    private long lastLibraryRevision = -1;
+
     public void serverTick() {
         if (world != null && !SaveSafety.isDirtyWriteAllowed(world)) {
             return;
         }
         ensurePlacementOrderInitialized();
         ensureConsoleNameInitialized();
+        if (fadeTicks>0 && --fadeTicks%4==0) broadcastSpeakerSettingsToClients();
 
         if (songLibraryRestorePending && world instanceof ServerWorld serverWorld
                 && !serverWorld.getPlayers().isEmpty()) {
             ensureSongLibraryRestored();
+        } else if (!songLibraryRestorePending && world instanceof ServerWorld serverWorld
+                && (serverWorld.getTime() + pos.asLong()) % 20 == 0
+                && lastLibraryRevision != WorldMusicLibraryService.get(serverWorld).getRevision()) {
+            restoreSongsFromWorldLibrary();
         }
+
+        com.example.stagelink.ShowDirectory.tick(this);
 
         // 如果正在播放，更新进度
         if (isPlaying) {
@@ -355,7 +419,41 @@ public class MusicConsoleBlockEntity extends BlockEntity
 
     // ==================== 播放控制 ====================
 
+    /**
+     * Start or locate a saved song against the show anchor. A missing entry never falls
+     * through to a different queue item. Replaying a show does not duplicate the song.
+     */
+    public boolean locateShowSong(String id, int offset, long when, boolean play) {
+        playRequestGeneration.advance();
+        if (getSongInfo(id) == null) return false;
+        prepareMusicIntent();
+        syncQueueMirror();
+        int index = playQueue.indexOf(id);
+        if (index < 0) {
+            if (playbackQueue.append(id) == null) return false;
+            syncQueueMirror();
+            index = playQueue.indexOf(id);
+        }
+        if (!loadSongFromQueue(index,true)) return false;
+        if (totalDuration > 0 && offset >= totalDuration) {
+            stopPlayback();
+            return true;
+        }
+        playProgress = offset;
+        if (play) startPlayback(when);
+        else {
+            if (isPlaying) pausePlayback();
+            seekPlayback(offset);
+            SongListUpdatePacket.broadcast(this);
+        }
+        return true;
+    }
+
     public void startPlayback() {
+        startPlayback(0);
+    }
+
+    private void startPlayback(long anchor) {
         if (audioOutputMode == AudioOutputMode.SCREEN) {
             applyStageScreenToNearbyScreens();
         }
@@ -371,7 +469,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
         long scheduleLeadMs = computeScheduleLeadMs(speakers.size(), playProgress);
 
         long now = System.currentTimeMillis();
-        long globalStartTime = now + scheduleLeadMs;
+        long globalStartTime = anchor > 0 ? anchor : now + scheduleLeadMs;
         isPlaying = true;
         screenAutoResumePending = false;
         playbackStartTime = globalStartTime - playProgress;
@@ -897,37 +995,9 @@ public class MusicConsoleBlockEntity extends BlockEntity
         }
 
         List<WebScreenBlockEntity> candidates = new ArrayList<>();
-        int minChunkX = pos.getX() >> 4;
-        int maxChunkX = minChunkX;
-        int minChunkZ = pos.getZ() >> 4;
-        int maxChunkZ = minChunkZ;
-        for (MusicConsoleBlockEntity console : loadedConsolesForBinding()) {
-            if (console == null || console.getPos() == null) {
-                continue;
-            }
-            minChunkX = Math.min(minChunkX, console.getPos().getX() >> 4);
-            maxChunkX = Math.max(maxChunkX, console.getPos().getX() >> 4);
-            minChunkZ = Math.min(minChunkZ, console.getPos().getZ() >> 4);
-            maxChunkZ = Math.max(maxChunkZ, console.getPos().getZ() >> 4);
-        }
-        int padChunks = 16;
-        for (int chunkX = minChunkX - padChunks; chunkX <= maxChunkX + padChunks; chunkX++) {
-            for (int chunkZ = minChunkZ - padChunks; chunkZ <= maxChunkZ + padChunks; chunkZ++) {
-                if (!world.isChunkLoaded(chunkX, chunkZ)) {
-                    continue;
-                }
-
-                var chunk = LoadedWorldAccess.getChunk(world, chunkX, chunkZ);
-                if (chunk == null) {
-                    continue;
-                }
-                for (var blockEntity : chunk.getBlockEntities().values()) {
-                    if (!(blockEntity instanceof WebScreenBlockEntity screen) || screen.isRemoved()) {
-                        continue;
-                    }
-                    candidates.add(screen);
-                }
-            }
+        for (BlockPos location : ScreenClusterRegistry.loaded(world)) {
+            var screen = LoadedWorldAccess.getBlockEntity(world, location, WebScreenBlockEntity.class);
+            if (screen != null && !screen.isRemoved()) candidates.add(screen);
         }
 
         if (candidates.isEmpty()) {
@@ -1278,7 +1348,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
     }
 
     private int computeShapedVolume(SpeakerBlockEntity speaker) {
-        float consoleVolume = masterVolume / 100.0f;
+        float consoleVolume = outputVolume() / 100.0f;
         float speakerVolume = speaker.getVolume() / 100.0f;
         float shaped = consoleVolume * speakerVolume * speaker.getComputedVolumeScale();
         return Math.max(0, Math.min(100, Math.round(shaped * 100.0f)));
@@ -1289,6 +1359,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
             return "netease";
         }
 
+        if (com.example.stagelink.Asset.valid(playUrl)) return "asset";
         String normalized = playUrl.trim().toLowerCase(Locale.ROOT);
         if (normalized.startsWith("http://") || normalized.startsWith("https://")) {
             return "netease";
@@ -1435,13 +1506,16 @@ public class MusicConsoleBlockEntity extends BlockEntity
         playbackStartTime = 0;
         playbackTimelineStartTime = 0;
 
+        if (com.example.stagelink.ShowDirectory.controlsMusic(this)) {
+            stopPlayback();
+            return;
+        }
         QueueEntry next = playbackQueue.onTrackCompleted();
         syncQueueMirror();
         if (next != null) {
             playFromQueue(currentQueueIndex);
         } else {
-            syncPlayStateToAllSpeakers();
-            markDirty();
+            stopPlayback();
         }
     }
 
@@ -1658,99 +1732,59 @@ public class MusicConsoleBlockEntity extends BlockEntity
             return;
         }
 
-        NeteaseMusicAPI.SongInfo removedInfo = songInfoCache.get(songId);
+        removeImportedSongs(java.util.Set.of(songId));
+    }
 
-        boolean changed = false;
-        if (importedSongs.remove(songId)) {
-            changed = true;
+    public void removeImportedSongs(java.util.Set<String> ids) {
+        boolean stop = playbackQueue.current() != null && ids.contains(playbackQueue.current().songId());
+        if (playbackQueue.removeSongs(ids)) syncQueueMirror();
+        if (stop) {
+            stopPlayback();
+            currentAudioSource = "";
+            sourceUrl = "";
+            totalDuration = 0;
         }
-        if (playlistSongIds.remove(songId)) {
-            changed = true;
+        for (String id : ids) {
+            var song = songInfoCache.get(id);
+            removeSongFromWorldLibrary(id);
+            if (song != null) AudioPlayer.deleteCachedSongFiles(id, song.playUrl);
         }
-        // 从所有命名歌单中移除，避免“列表还在、点删除无反应”
-        for (Map.Entry<String, Playlist> entry : new ArrayList<>(playlists.entrySet())) {
-            Playlist pl = entry.getValue();
-            if (pl == null || pl.trackSongIds() == null) {
-                continue;
-            }
-            if (pl.trackSongIds().remove(songId)) {
-                changed = true;
-                playlists.put(entry.getKey(), new Playlist(pl.playlistId(), pl.name(), pl.source(), pl.trackSongIds()));
-            }
-        }
-        if (songInfoCache.remove(songId) != null) {
-            changed = true;
-        }
-
-        String currentSongId = null;
-        if (currentQueueIndex >= 0 && currentQueueIndex < playQueue.size()) {
-            currentSongId = playQueue.get(currentQueueIndex);
-        }
-
-        if (playQueue.contains(songId)) {
-            changed = true;
-
-            boolean removedCurrentSong = Objects.equals(currentSongId, songId);
-            int oldCurrentIndex = currentQueueIndex;
-            List<String> remainingQueue = new ArrayList<>();
-            for (String queuedId : playQueue) {
-                if (!Objects.equals(queuedId, songId)) {
-                    remainingQueue.add(queuedId);
-                }
-            }
-            int nextIndex = remainingQueue.isEmpty()
-                    ? 0
-                    : Math.max(0, Math.min(oldCurrentIndex, remainingQueue.size() - 1));
-            playbackQueue.replaceContext(remainingQueue, nextIndex);
-            syncQueueMirror();
-            if (removedCurrentSong) {
-                stopPlayback();
-                if (playQueue.isEmpty()) {
-                    currentQueueIndex = -1;
-                    currentAudioSource = "";
-                    sourceUrl = "";
-                    totalDuration = 0;
-                } else {
-                    currentQueueIndex = Math.min(currentQueueIndex, playQueue.size() - 1);
-                }
-            } else if (currentQueueIndex >= playQueue.size()) {
-                currentQueueIndex = playQueue.size() - 1;
-            }
-        }
-
-        if (!changed) {
-            return;
-        }
-
-        int removedCacheFiles = AudioPlayer.deleteCachedSongFiles(songId,
-                removedInfo != null ? removedInfo.playUrl : null);
-        if (removedCacheFiles > 0) {
-            LOGGER.info("[MusicConsole] 删除歌曲时清理缓存文件: " + removedCacheFiles + " 个");
-        }
-
-        removeSongFromWorldLibrary(songId);
+        refreshFromWorldLibrary();
         markDirty();
         syncToClients();
         SongListUpdatePacket.broadcast(this);
     }
 
-    /**
-     * 搜索/外源一键播放：写入曲库（若尚无）并立即作为下一首开播。
-     * 行为接近普通音乐网站：搜到即可听，不必先手动「导入」。
-     */
     public void playSongNow(NeteaseMusicAPI.SongInfo song) {
-        if (song == null || song.id == null || song.id.isBlank()) {
-            return;
-        }
+        if (song == null || song.id == null || song.id.isBlank()) return;
         addImportedSong(song, false);
+        insertOnlineSong(WorldSong.fromSongInfo(song), true);
+    }
 
-        // 搜索直达播放先建立单曲上下文；新界面会用 PLAY_CONTEXT 下发完整结果列表。
-        playbackQueue.replaceContext(List.of(song.id), 0);
-        syncQueueMirror();
-        markDirty();
-        syncToClients();
-        SongListUpdatePacket.broadcast(this);
-        playFromQueueAsync(0, null);
+    public void insertOnlineSong(WorldSong song, boolean play) {
+        if (!song.isValid()) return;
+        QueueEntry entry = playbackQueue.insertNext(song.id());
+        if (entry == null) return;
+        songInfoCache.put(song.id(), song.toSongInfo());
+        persistSongToWorldCatalog(song.toSongInfo(), false);
+        if (play) jumpToEntry(entry.entryId(), playbackQueue.revision());
+        else onQueueMutated();
+    }
+
+    public boolean jumpToEntry(long id, long revision) {
+        if (playbackQueue.jump(id, revision) == null) return false;
+        prepareMusicIntent();
+        onQueueMutated();
+        playFromQueueAsync(currentQueueIndex, null);
+        return true;
+    }
+
+    public void appendCatalogSongs(List<WorldSong> songs) {
+        for (var song : songs) {
+            if (playbackQueue.append(song.id()) == null) break;
+            songInfoCache.put(song.id(), song.toSongInfo());
+        }
+        onQueueMutated();
     }
 
     public void renameImportedSong(String songId, String newName) {
@@ -1900,9 +1934,11 @@ public class MusicConsoleBlockEntity extends BlockEntity
         if (player != null && world instanceof ServerWorld requestWorld) {
             final ServerPlayerEntity serverPlayer = (ServerPlayerEntity) player;
             final long worldSessionToken = worldSessionGeneration.capture();
+            if (!com.example.network.ConsoleAccessControl.allow(serverPlayer, "playlist", 3000)) return;
             final long importRequestToken = playlistImportGeneration.advance();
             serverPlayer.sendMessage(Text.literal("§7[MiningQwQ] 正在解析网易云歌单..."), false);
-            CompletableFuture.runAsync(() -> {
+            try {
+                MEDIA_WORKERS.execute(() -> {
                 try {
                     NeteasePlaylistClient.PlaylistImportData data = NeteasePlaylistClient.resolvePlaylist(input);
                     requestWorld.getServer().execute(() -> {
@@ -1948,7 +1984,10 @@ public class MusicConsoleBlockEntity extends BlockEntity
                         }
                     });
                 }
-            });
+                });
+            } catch (java.util.concurrent.RejectedExecutionException busy) {
+                serverPlayer.sendMessage(Text.literal("歌单任务繁忙，请稍后再试"), false);
+            }
         }
     }
 
@@ -2082,11 +2121,8 @@ public class MusicConsoleBlockEntity extends BlockEntity
         if (world == null || world.isClient() || !(world instanceof ServerWorld serverWorld)) {
             return;
         }
+        if (stageAudioUrlPlayerSet || stageScreenUrl.isBlank() || !Objects.equals(stageScreenUrl,url)) return;
         String shareable = url != null ? url.trim() : "";
-        if (!shareable.isEmpty() && !StageLyricsUrls.isLyricsUrl(shareable)
-                && !Objects.equals(stageScreenUrl, shareable)) {
-            setStageScreenUrl(shareable);
-        }
         String reportedUrl = !shareable.isEmpty() ? shareable : (stageScreenUrl != null ? stageScreenUrl : "");
         double reportedPosition = Math.max(0.0, positionSec);
         long now = System.currentTimeMillis();
@@ -2111,6 +2147,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
 
     @Nullable
     private StagePlaybackSyncPacket currentStagePlaybackPacket() {
+        if (stageAudioUrlPlayerSet || stageScreenUrl.isBlank()) return null;
         String url = stagePlaybackUrl != null && !stagePlaybackUrl.isBlank()
                 ? stagePlaybackUrl
                 : stageScreenUrl;
@@ -2377,10 +2414,11 @@ public class MusicConsoleBlockEntity extends BlockEntity
 
     public void setMasterVolume(int volume) {
         int clamped = Math.max(0, Math.min(100, volume));
-        if (masterVolume == clamped) {
+        if (masterVolume == clamped && fadeTicks==0) {
             return;
         }
 
+        fadeTicks=0;
         masterVolume = clamped;
 
         if (world != null && !world.isClient()) {
@@ -2509,6 +2547,14 @@ public class MusicConsoleBlockEntity extends BlockEntity
         return currentQueueIndex;
     }
 
+    public List<BlockPos> speakerLandmarks() {
+        return getAutoConnectedSpeakers().stream().map(s->s.getPos()).limit(512).toList();
+    }
+
+    public List<BlockPos> screenLandmarks() {
+        return getManagedWebScreens().stream().filter(s->s.isClusterOrigin()).map(s->s.getPos()).limit(512).toList();
+    }
+
     public int getTotalSpeakerCount() {
         return getAutoConnectedSpeakers().size();
     }
@@ -2536,11 +2582,15 @@ public class MusicConsoleBlockEntity extends BlockEntity
      */
     public boolean prepareMusicIntent() {
         boolean switched = audioOutputMode != AudioOutputMode.MUSIC;
+        if (switched && isPlaying) stopPlayback();
         audioOutputMode = AudioOutputMode.MUSIC;
         screenAutoResumePending = false;
         if (!switched) {
             return false;
         }
+        stageAudioUrl="";
+        stageAudioUrlPlayerSet=false;
+        applyStageScreenToNearbyScreens();
 
         isPlaying = false;
         currentAudioSource = "";
@@ -2556,6 +2606,10 @@ public class MusicConsoleBlockEntity extends BlockEntity
 
     public String getStageScreenUrl() {
         return stageScreenUrl;
+    }
+
+    public String independentStageAudio() {
+        return stageAudioUrlPlayerSet && audioOutputMode==AudioOutputMode.SCREEN ? stageAudioUrl : "";
     }
 
     public String getStageAudioUrl() {
@@ -2612,6 +2666,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
         if (world == null || world.isClient()) {
             return;
         }
+        if (audioOutputMode==AudioOutputMode.SCREEN) pushStage("", "");
         String marker = StageLyricsUrls.MARKER_URL;
         // 强制写入并推屏（即使 URL 已是标记也要再广播，便于重点）
         if (!Objects.equals(stageScreenUrl, marker)) {
@@ -2645,6 +2700,14 @@ public class MusicConsoleBlockEntity extends BlockEntity
         }
     }
 
+    private static final java.util.concurrent.ThreadPoolExecutor MEDIA_WORKERS =
+            new java.util.concurrent.ThreadPoolExecutor(3, 3, 30, java.util.concurrent.TimeUnit.SECONDS,
+                    new java.util.concurrent.ArrayBlockingQueue<>(24),
+                    Thread.ofPlatform().daemon().name("MiningQwQ-Media-", 0).factory());
+    private final GenerationGate lyricsRequest = new GenerationGate();
+    private long lastLyricsRequest;
+    private String requestedLyricsId = "";
+
     private void refreshStageLyricsBodyAsync() {
         if (world == null || world.isClient() || !(world instanceof ServerWorld serverWorld)) {
             return;
@@ -2659,9 +2722,17 @@ public class MusicConsoleBlockEntity extends BlockEntity
         final String songId = song.songId;
         final String title = song.title;
         final String artist = song.artist;
-        CompletableFuture.supplyAsync(() -> NeteaseMusicAPI.fetchLyricBundle(songId, title, artist))
+        long now = System.nanoTime();
+        if (songId.equals(requestedLyricsId) && now - lastLyricsRequest < 5_000_000_000L) return;
+        requestedLyricsId = songId;
+        lastLyricsRequest = now;
+        long request = lyricsRequest.advance();
+        long session = worldSessionGeneration.capture();
+        try {
+            CompletableFuture.supplyAsync(() -> NeteaseMusicAPI.fetchLyricBundle(songId, title, artist), MEDIA_WORKERS)
                 .thenAccept(bundle -> serverWorld.getServer().execute(() -> {
-                    if (!isStageLyricsMode() || bundle == null) {
+                    if (!canApplyAsyncResult(serverWorld, session, lyricsRequest, request)
+                            || !isStageLyricsMode() || bundle == null) {
                         return;
                     }
                     ResolvedStageSong current = resolveCurrentStageSong();
@@ -2676,6 +2747,9 @@ public class MusicConsoleBlockEntity extends BlockEntity
                         StageLyricsSyncPacket.broadcast(serverWorld, packet);
                     }
                 }));
+        } catch (java.util.concurrent.RejectedExecutionException busy) {
+            requestedLyricsId = "";
+        }
     }
 
     @Nullable
@@ -2786,6 +2860,33 @@ public class MusicConsoleBlockEntity extends BlockEntity
         markDirty();
     }
 
+    /** Validate both fields before changing the active source or any screen. */
+    public boolean pushStage(String page, String audio) {
+        String url=sanitizeStageScreenUrl(page), track=sanitizeStageAudioUrl(audio);
+        if (!page.isBlank() && url.isBlank() || !audio.isBlank() && track.isBlank()
+                || !track.isEmpty() && url.isEmpty()) return false;
+        boolean independent=!track.isEmpty();
+        boolean changed=independent != (audioOutputMode==AudioOutputMode.SCREEN)
+                || independent && !track.equals(stageAudioUrl);
+        if (changed && isPlaying) stopPlayback();
+        if (changed) {
+            currentAudioSource=sourceUrl="";
+            playProgress=totalDuration=0;
+            screenAutoResumePending=false;
+        }
+        stagePlaybackReportedAtMs=0;
+        stagePlaybackUrl="";
+        stageScreenUrl=url;
+        stageAudioUrl=track;
+        stageAudioUrlPlayerSet=independent;
+        audioOutputMode=independent ? AudioOutputMode.SCREEN : AudioOutputMode.MUSIC;
+        if (independent && !isPlaying) startPlayback();
+        else applyStageScreenToNearbyScreens();
+        markDirty();
+        syncToClients();
+        return true;
+    }
+
     public void setStageAudioUrl(String audioUrl) {
         String sanitized = sanitizeStageAudioUrl(audioUrl);
         if (Objects.equals(stageAudioUrl, sanitized)) {
@@ -2817,14 +2918,13 @@ public class MusicConsoleBlockEntity extends BlockEntity
 
         String targetUrl = sanitizeStageScreenUrl(stageScreenUrl);
         ScreenDisplayMode mode = getScreenDisplayMode();
-        // 舞台网页默认允许出声（B 站等）。不再因「音乐模式」锁死静音——
-        // 旧逻辑会注入 MutationObserver 把 video.muted 一直拉回 true，页面上无法取消。
-        boolean muteWeb = false;
+        boolean muteWeb = audioOutputMode==AudioOutputMode.SCREEN && stageAudioUrlPlayerSet;
         int pushed = 0;
         for (WebScreenBlockEntity screen : getManagedWebScreens()) {
             if (!screen.isClusterOrigin()) {
                 continue;
             }
+            screen.assignStage(pos);
             screen.setUrlAndSync(targetUrl);
             screen.setDisplayMode(mode);
             screen.setMuteWebAudio(muteWeb);
@@ -2870,63 +2970,26 @@ public class MusicConsoleBlockEntity extends BlockEntity
     }
 
     private String sanitizeStageScreenUrl(String value) {
-        if (value == null) {
-            return "";
-        }
-
-        String trimmed = value.trim();
-        if (trimmed.isEmpty()) {
-            return "";
-        }
-
-        if (trimmed.length() > MAX_STAGE_URL_LENGTH) {
-            trimmed = trimmed.substring(0, MAX_STAGE_URL_LENGTH);
-        }
-
-        String lower = trimmed.toLowerCase(Locale.ROOT);
-        if (lower.startsWith("javascript:")) {
-            return "";
-        }
-        if (StageAudioResolver.isEphemeralVideoCdnUrl(trimmed)) {
-            return "";
-        }
-
-        // 允许 mqlyrics:// 短协议；其余无 scheme 的补 https
-        if (!trimmed.contains("://") && !lower.startsWith("about:") && !lower.startsWith("data:")
-                && !StageLyricsUrls.isLyricsUrl(trimmed)) {
-            trimmed = "https://" + trimmed;
-        }
-
-        return trimmed;
+        String url = SafeUrlPolicy.screen(value, MAX_STAGE_URL_LENGTH, true);
+        return StageAudioResolver.isEphemeralVideoCdnUrl(url) ? "" : url;
     }
 
     private String sanitizeStageAudioUrl(String value) {
-        if (value == null) {
-            return "";
-        }
+        String url = SafeUrlPolicy.screen(value, MAX_STAGE_URL_LENGTH, false);
+        return StageAudioResolver.isEphemeralVideoCdnUrl(url) ? "" : url;
+    }
 
-        String trimmed = value.trim();
-        if (trimmed.isEmpty()) {
-            return "";
-        }
+    public void renameConsole(String value) {
+        String name = value.strip();
+        if (name.isEmpty() || name.length() > 32 || name.chars().anyMatch(Character::isISOControl)) return;
+        consoleDisplayName = name;
+        markDirty();
+        syncToClients();
+    }
 
-        if (trimmed.length() > MAX_STAGE_URL_LENGTH) {
-            trimmed = trimmed.substring(0, MAX_STAGE_URL_LENGTH);
-        }
-
-        String lower = trimmed.toLowerCase(Locale.ROOT);
-        if (lower.startsWith("javascript:")) {
-            return "";
-        }
-        if (StageAudioResolver.isEphemeralVideoCdnUrl(trimmed)) {
-            return "";
-        }
-
-        if (trimmed.contains("://") || new java.io.File(trimmed).isAbsolute()) {
-            return trimmed;
-        }
-
-        return "https://" + trimmed;
+    public java.util.function.Predicate<BlockPos> lampOwnership() {
+        var consoles = loadedConsolesForBinding();
+        return lamp -> pickDeviceOwner(lamp, consoles, true) == this;
     }
 
     public String getConsoleDisplayName() {
@@ -2958,7 +3021,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
     }
 
     public boolean canPlayerUse(PlayerEntity player) {
-        return player.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 128.0 * 128.0;
+        return player != null && !isRemoved() && player.getWorld() == world && player.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 128.0 * 128.0;
     }
 
     private void syncToClients() {
@@ -3020,6 +3083,10 @@ public class MusicConsoleBlockEntity extends BlockEntity
         savePlaylists(nbt);
         nbt.putString("CurrentPlaylistId", currentPlaylistId != null ? currentPlaylistId : "");
         // 长会话炸档关键放大点：SongInfoCache 随曲库膨胀（实测 163 首约 30KB+），
+        nbt.putInt("MicLevels",micLevels);
+        nbt.putInt("MicDucking",ducking.id);
+        timeline.save(nbt::putString);
+        scenes.write(nbt::putString);
         // 每次切歌/ESC autosave 都把整表写进 region。曲目详情已进入世界级音乐资料库，
         // 盘上只保留 ID 列表；读档后由 restoreSongsFromPersistentLibrary 填回。
         // 仍写出空列表，避免旧读档逻辑对缺失键行为不一致。
@@ -3090,8 +3157,12 @@ public class MusicConsoleBlockEntity extends BlockEntity
             playProgress = Math.max(0, playProgress);
         }
 
+        if (nbt.contains("MicLevels")) micLevels=nbt.getInt("MicLevels");
+        ducking=MicDucking.fromId(nbt.getInt("MicDucking"));
+        scenes.load(key -> nbt.getString(key));
         // 仅在服务端读档时执行冷启动复位；客户端网络同步不能清掉播放态。
         boolean shouldSanitizeStartupState = (world == null || !world.isClient());
+        if (shouldSanitizeStartupState) timeline.load(key -> nbt.getString(key));
         if (shouldSanitizeStartupState && isPlaying) {
             isPlaying = false;
             playbackStartTime = 0L;
@@ -3221,6 +3292,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
             worldState.mergeLegacyConsole(migrationKey, legacySongs, importedSongs, legacyPlaylists);
         }
 
+        lastLibraryRevision = worldState.getRevision();
         boolean changed = false;
         LinkedHashMap<String, NeteaseMusicAPI.SongInfo> restoredCache = new LinkedHashMap<>();
         for (WorldSong song : worldState.songsSnapshot().values()) {
@@ -3360,6 +3432,8 @@ public class MusicConsoleBlockEntity extends BlockEntity
         NbtCompound nbt = createNbt(registryLookup);
         // writeNbt 为存盘安全会把播放态清零；客户端 chunk/更新包必须拿到真实运行态，
         // 否则播放页永远显示「暂无歌曲 / 待机」。
+        nbt.remove(ShowTimeline.KEY);
+        for (int slot=0;slot<4;slot++) nbt.remove("ShowLook"+slot);
         nbt.putBoolean("IsPlaying", isPlaying);
         nbt.putInt("PlayProgress", Math.max(0, playProgress));
         nbt.putInt("TotalDuration", Math.max(0, totalDuration));
@@ -3368,7 +3442,7 @@ public class MusicConsoleBlockEntity extends BlockEntity
         nbt.putBoolean("IsLoadingSong", isLoadingSong);
         nbt.putString("LoadingSongName", loadingSongName != null ? loadingSongName : "");
         nbt.putString("CurrentAudioSource", currentAudioSource != null ? currentAudioSource : "");
-        nbt.putString("SourceUrl", sourceUrl != null ? sourceUrl : "");
+        nbt.putString("SourceUrl", "local".equalsIgnoreCase(currentAudioSource) || sourceUrl == null ? "" : sourceUrl);
         nbt.putInt("CurrentQueueIndex", currentQueueIndex);
         return nbt;
     }

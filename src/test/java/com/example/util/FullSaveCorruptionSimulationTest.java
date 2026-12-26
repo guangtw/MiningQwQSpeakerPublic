@@ -349,7 +349,8 @@ public class FullSaveCorruptionSimulationTest {
             assertTrue(zf.getEntry("miningqwq.mixins.json") != null);
             assertTrue(zf.getEntry("com/example/mixin/UtilTimeSafetyMixin.class") != null);
             assertTrue(zf.getEntry("com/example/mixin/MinecraftServerSaveMixin.class") != null);
-            assertTrue(zf.getEntry("com/example/mixin/IntegratedServerSaveFlushMixin.class") != null);
+            assertEquals(System.getProperty("miningqwq.editionRoot") == null,
+                    zf.getEntry("com/example/mixin/IntegratedServerSaveFlushMixin.class") != null);
             assertTrue(zf.getEntry("com/example/util/SafeTimeSource.class") != null);
             assertTrue(zf.getEntry("com/example/util/SaveSafety.class") != null);
         }

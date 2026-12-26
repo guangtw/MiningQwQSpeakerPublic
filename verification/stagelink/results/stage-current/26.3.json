@@ -1,0 +1,197 @@
+{
+  "version": "26.3",
+  "tests": 465,
+  "relayTimeline": {
+    "version": "26.3",
+    "jar": "MiningQwQ-1.0.1-alpha.6-mc26.3-public.jar",
+    "rinku": "rinku-ndYZwoFD.jar",
+    "jarSha256": "98586ffc5e00655fc188a67749f2b2ba91a7c9706351c0fc3915c3a58872fbac",
+    "source": "show",
+    "relay": true,
+    "turn": false,
+    "live": true,
+    "consent": true,
+    "projected": true,
+    "soundOnly": true,
+    "resumed": true,
+    "audioSeat": true,
+    "program": true,
+    "scoreMusic": true,
+    "audiencePlaying": true,
+    "seekMix": true,
+    "audienceSeek": true,
+    "videoSeek": true,
+    "audienceRewind": true,
+    "videoRewind": true,
+    "videoContinue": true,
+    "showDone": true,
+    "pageDone": true,
+    "restored": true,
+    "cleanWorld": true,
+    "browserExit": 0,
+    "exit": [
+      0,
+      0
+    ],
+    "colourSamples": {
+      "wall": [
+        16,
+        18,
+        16,
+        18,
+        18,
+        18
+      ],
+      "motion": [
+        18,
+        18,
+        18,
+        18,
+        18,
+        18
+      ],
+      "pause": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "resume": [
+        18,
+        18,
+        18,
+        18,
+        18,
+        17
+      ]
+    }
+  },
+  "microphone": {
+    "version": "26.3",
+    "jar": "MiningQwQ-1.0.1-alpha.6-mc26.3-public.jar",
+    "rinku": "rinku-ndYZwoFD.jar",
+    "jarSha256": "fe8ba6d5f2d9573a064b36d51fbf50a22329088011849157993fcc3977f34d71",
+    "gallery": true,
+    "shortcuta": true,
+    "shortcutb": true,
+    "granta": true,
+    "grantb": true,
+    "speech": true,
+    "noLoop": true,
+    "spotB": true,
+    "meterLive": true,
+    "duet": true,
+    "spotA": true,
+    "muted": true,
+    "unmuted": true,
+    "singing": true,
+    "noDuck": true,
+    "restoredDuck": true,
+    "sendingLamp": true,
+    "revokeda": true,
+    "revokedb": true,
+    "musicOnly": true,
+    "exit": [
+      0,
+      0,
+      0
+    ]
+  },
+  "transmitterPixels": {
+    "live": 162,
+    "off": 0
+  },
+  "iris": {
+    "version": "26.3",
+    "jar": "MiningQwQ-1.0.1-alpha.6-mc26.3-public.jar",
+    "rinku": "rinku-ndYZwoFD.jar",
+    "jarSha256": "722a3b0fc924aee1ceba461f42d30e96b3c98e9c82d8c2ebd15111fcab2f8efb",
+    "shader": "ComplementaryReimagined_r5.7.1.zip",
+    "graphics": [
+      "iris-fabric-1.11.7+mc26.3.jar",
+      "sodium-fabric-0.9.2+mc26.3.jar"
+    ],
+    "granta": true,
+    "grantb": true,
+    "speech": true,
+    "noLoop": true,
+    "spotB": true,
+    "meterLive": true,
+    "duet": true,
+    "spotA": true,
+    "muted": true,
+    "unmuted": true,
+    "revokeda": true,
+    "revokedb": true,
+    "musicOnly": true,
+    "irisActive": "ac",
+    "exit": [
+      0,
+      0,
+      0
+    ]
+  },
+  "restart": {
+    "version": "26.3",
+    "jar": "MiningQwQ-1.0.1-alpha.6-mc26.3-public.jar",
+    "rinku": "rinku-ndYZwoFD.jar",
+    "jarSha256": "722a3b0fc924aee1ceba461f42d30e96b3c98e9c82d8c2ebd15111fcab2f8efb",
+    "source": "file",
+    "relay": false,
+    "turn": false,
+    "live": true,
+    "consent": true,
+    "offerLost": true,
+    "recovery": true,
+    "projected": true,
+    "renewed": true,
+    "restoredIce": true,
+    "soundOnly": true,
+    "resumed": true,
+    "audioSeat": true,
+    "pageDone": true,
+    "restored": true,
+    "cleanWorld": true,
+    "browserExit": 0,
+    "exit": [
+      0,
+      0
+    ],
+    "colourSamples": {
+      "wall": [
+        18,
+        18,
+        18,
+        18,
+        18,
+        16
+      ],
+      "motion": [
+        17,
+        17,
+        17,
+        18,
+        18,
+        18
+      ],
+      "pause": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "resume": [
+        17,
+        16,
+        17,
+        18,
+        18,
+        18
+      ]
+    }
+  }
+}

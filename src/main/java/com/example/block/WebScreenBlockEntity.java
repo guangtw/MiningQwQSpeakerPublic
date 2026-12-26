@@ -1,5 +1,6 @@
 package com.example.block;
 
+import com.example.util.SafeUrlPolicy;
 import com.example.util.LoadedWorldAccess;
 import de.keksuccino.rinku.RinkuBrowser;
 import com.example.MiningQwQMod;
@@ -83,6 +84,17 @@ public class WebScreenBlockEntity extends BlockEntity {
     private ScreenDisplayMode displayMode = ScreenDisplayMode.CINEMA;
     /** 默认不强制静音：B 站等视频需要网页出声；音乐模式推流时再由控制台设 true */
     private boolean muteWebAudio = false;
+    private BlockPos stageOwner;
+    public BlockPos stageOwner() { return stageOwner; }
+    public void assignStage(BlockPos owner) {
+        if (Objects.equals(owner, stageOwner)) return;
+        stageOwner=owner;
+        markDirty();
+        if (world!=null && !world.isClient()) world.updateListeners(pos,getCachedState(),getCachedState(),2);
+    }
+    private void routeAudio() {
+        com.example.audio.StageCefAudioBridge.get().route(stageOwner,muteWebAudio);
+    }
 
     /** 客户端展示状态（不持久化）。 */
     public enum ClientDisplayState {
@@ -166,32 +178,7 @@ public class WebScreenBlockEntity extends BlockEntity {
     }
 
     public String sanitizeUrl(String value) {
-        if (value == null) {
-            return "";
-        }
-
-        String trimmed = value.trim();
-        if (trimmed.isEmpty()) {
-            return "";
-        }
-
-        if (trimmed.length() > MAX_URL_LENGTH) {
-            trimmed = trimmed.substring(0, MAX_URL_LENGTH);
-        }
-
-        String lower = trimmed.toLowerCase();
-        if (lower.startsWith("javascript:")) {
-            return "";
-        }
-
-        if (!trimmed.contains("://") && !lower.startsWith("about:") && !lower.startsWith("data:")
-                && !com.example.util.StageLyricsUrls.isLyricsUrl(trimmed)) {
-            trimmed = "https://" + trimmed;
-        }
-
-        // 不再强制改写 B 站首页为 m 站：m 站首页卡片墙在 OSR 里点击极差；
-        // 用户可用「B站搜索」或完整视频 URL（/video/BV…）获得更好操控。
-        return trimmed;
+        return SafeUrlPolicy.screen(value, MAX_URL_LENGTH, true);
     }
 
     // ================== 集群数据 ==================
@@ -407,6 +394,7 @@ public class WebScreenBlockEntity extends BlockEntity {
             }
 
             // 巨幕只投屏：attach，绝不因存档 URL 与站内跳转不一致而 loadURL 刷新
+            if (!StageBrowserHub.isAlive()) routeAudio();
             browser = StageBrowserHub.attachForDisplay(desired);
             if (browser == null) {
                 clientDisplayState = ClientDisplayState.FAILED;
@@ -821,7 +809,7 @@ public class WebScreenBlockEntity extends BlockEntity {
         }
 
         try {
-            browser.executeJavaScript(StageAudioResolver.buildProbeScript(pos), clientLoadedUrl != null ? clientLoadedUrl : "", 0);
+            browser.executeJavaScript(com.example.client.ScreenMediaProbeClient.probe(pos), clientLoadedUrl != null ? clientLoadedUrl : "", 0);
         } catch (Throwable ignored) {
         }
 
@@ -908,6 +896,7 @@ public class WebScreenBlockEntity extends BlockEntity {
             nbt.putInt("ClusterFacingIdx", clusterFacing.getId());
         }
         nbt.putString("DisplayMode", getDisplayMode().name());
+        if (stageOwner!=null) nbt.putLong("StageOwner",stageOwner.asLong());
         nbt.putBoolean("MuteWebAudio", muteWebAudio);
     }
 
@@ -944,9 +933,16 @@ public class WebScreenBlockEntity extends BlockEntity {
         }
 
         displayMode = ScreenDisplayMode.fromString(nbt.contains("DisplayMode") ? nbt.getString("DisplayMode") : "");
-        // 始终允许网页出声。旧档 MuteWebAudio=true 会配合 MutationObserver 把音量锁死，
-        // 用户在 B 站 UI 无法取消静音——因此忽略存档中的强制静音位。
-        muteWebAudio = false;
+        BlockPos previousOwner=stageOwner;
+        boolean wasMuted=muteWebAudio;
+        stageOwner=nbt.contains("StageOwner") ? BlockPos.fromLong(nbt.getLong("StageOwner")) : null;
+        muteWebAudio=stageOwner!=null && nbt.getBoolean("MuteWebAudio");
+        if (world!=null && world.isClient() && isClusterOrigin()
+                && (!Objects.equals(previousOwner,stageOwner) || wasMuted!=muteWebAudio || !Objects.equals(previousUrl,url))) {
+            if (!url.isEmpty()) routeAudio();
+            else if (!previousUrl.isEmpty() && StageBrowserHub.urlEquals(previousUrl,StageBrowserHub.currentUrlOr("")))
+                com.example.audio.StageCefAudioBridge.get().stopAll();
+        }
 
         if (world != null && world.isClient() && !isClusterOrigin()) {
             closeClientBrowser();
@@ -995,6 +991,7 @@ public class WebScreenBlockEntity extends BlockEntity {
         if (world != null && world.isClient()) {
             closeClientBrowser();
         }
+        ScreenClusterRegistry.track(world, pos, false);
         super.markRemoved();
     }
 
@@ -1013,6 +1010,7 @@ public class WebScreenBlockEntity extends BlockEntity {
     @Override
     public void setWorld(World world) {
         super.setWorld(world);
+        ScreenClusterRegistry.track(world, pos, true);
         if (world == null || !world.isClient() || !url.isEmpty()) {
             return;
         }

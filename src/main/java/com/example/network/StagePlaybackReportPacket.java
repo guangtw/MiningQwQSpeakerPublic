@@ -47,7 +47,7 @@ public record StagePlaybackReportPacket(
     public static StagePlaybackReportPacket read(PacketByteBuf buf) {
         return new StagePlaybackReportPacket(
                 buf.readBlockPos(),
-                buf.readString(),
+                buf.readString(4096),
                 buf.readBoolean(),
                 buf.readDouble());
     }
@@ -69,7 +69,8 @@ public record StagePlaybackReportPacket(
                 }
                 MusicConsoleBlockEntity console = LoadedWorldAccess.getBlockEntity(
                         world, packet.consolePos(), MusicConsoleBlockEntity.class);
-                if (console == null || console.isRemoved()) {
+                if (!ConsoleAccessControl.canControlConsole(player, console) || !Double.isFinite(packet.positionSec())
+                        || !ConsoleAccessControl.allow(player, "clock", 100)) {
                     return;
                 }
                 String url = LiveWebUrlSync.canonicalWatchPageUrl(packet.url());

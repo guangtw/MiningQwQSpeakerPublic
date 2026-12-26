@@ -1,33 +1,16 @@
 --- a/main/com/example/screen/StagePreviewScreen.java
 +++ b/main/com/example/screen/StagePreviewScreen.java
-@@ -42,4 +42,6 @@
+@@ -47,6 +47,8 @@
+     public void navigationError(String message) { feedback(message); }
      private String status = "连接舞台浏览器…";
      private RinkuBrowser browser;
 +    private final java.util.Map<Integer, KeyEvent> pressedKeys = new java.util.LinkedHashMap<>();
 +    private boolean composing;
      private int browserPixelW = StageBrowserHub.STAGE_WIDTH;
      private int browserPixelH = StageBrowserHub.STAGE_HEIGHT;
-@@ -96,8 +98,8 @@
-         int barY = 8;
-         int navW = 18;
--        int btnW = 72;
-+        int btnW = Math.clamp((width - 184) / 3, 28, 72);
-         // ◀ ▶ ↻ 导航键占位，其余给地址栏与操作按钮
-         int fieldX = PAD + navW * 3 + 10;
--        int fieldW = Math.max(100, width - fieldX - btnW * 3 - 36);
-+        int fieldW = Math.max(1, width - PAD - fieldX - btnW * 3 - 20 - 3 * 4);
+     private int viewX0;
+@@ -305,7 +307,14 @@
  
-         addRenderableWidget(Button.builder(Component.literal("◀"), b -> historyBack())
-@@ -260,8 +262,4 @@
-         syncPixelSize();
-         recomputeViewRect();
--        // 仅在焦点丢失时补上，避免 mouseMoved 每帧刷 setFocus
--        if (browser != null && !StageBrowserHub.isInteractiveFocus()) {
--            StageBrowserHub.setInteractiveFocus(true);
--        }
-     }
- 
-@@ -298,5 +296,12 @@
      @Override
      public void resize(int width, int height) {
 +        boolean editing = urlField != null && urlField.isFocused();
@@ -40,13 +23,17 @@
 +        }
          recomputeViewRect();
      }
-@@ -443,4 +448,5 @@
+ 
+@@ -450,6 +459,7 @@
+                 int[] p = mapToBrowserPixel(mouseX, mouseY);
                  liveUrlSync.arm(System.currentTimeMillis());
                  StageCefAudioBridge.get().recordUserGesture();
 +                setFocused(null);
                  focusBrowser();
                  browser.sendMouseMove(p[0], p[1]);
-@@ -451,8 +457,4 @@
+                 CefMouseBridge.press(browser, p[0], p[1], button);
+@@ -458,10 +468,6 @@
+                 mouseDownAtMs = System.currentTimeMillis();
                  mouseDownPx = p[0];
                  mouseDownPy = p[1];
 -                if (urlField != null) {
@@ -55,7 +42,9 @@
 -                setFocused(null);
                  String btnName = button == 0 ? "左" : button == 1 ? "右" : button == 2 ? "中" : String.valueOf(button);
                  status = "远程 " + browserPixelW + "×" + browserPixelH
-@@ -463,4 +465,8 @@
+                         + " · " + btnName + "键 (" + p[0] + "," + p[1] + ")";
+@@ -470,6 +476,10 @@
+                 feedback("点击失败: " + t.getClass().getSimpleName());
                  MiningQwQMod.LOGGER.debug("[StageRemote] click press failed: {}", t.toString());
              }
 +        }
@@ -64,7 +53,9 @@
 +            StageBrowserHub.setInteractiveFocus(false);
          }
          return super.mouseClicked(event, doubleClick);
-@@ -544,21 +550,12 @@
+     }
+@@ -551,14 +561,13 @@
+                 StageCefAudioBridge.get().recordUserGesture();
                  focusBrowser();
                  browser.sendMouseMove(p[0], p[1]);
 -                double wheelY = verticalAmount;
@@ -82,17 +73,10 @@
 +                    // Rinku exposes a single native wheel axis. Chromium routes Shift+wheel horizontally.
 +                    browser.sendMouseWheel(p[0], p[1], -horizontalAmount, modifiers | org.lwjgl.sdl.SDLKeycode.SDL_KMOD_SHIFT);
                  }
--                double jsDy = -verticalAmount * 80.0;
--                String js = "(function(){try{window.scrollBy({top:" + jsDy + ",left:0,behavior:'auto'});"
--                        + "var el=document.elementFromPoint(" + p[0] + "," + p[1] + ");"
--                        + "while(el){var s=getComputedStyle(el);"
--                        + "if((s.overflowY==='auto'||s.overflowY==='scroll')&&el.scrollHeight>el.clientHeight){"
--                        + "el.scrollBy(0," + jsDy + ");break;}el=el.parentElement;}"
--                        + "}catch(e){}})();";
--                browser.executeJavaScript(js, browser.getURL() != null ? browser.getURL() : "", 0);
                  return true;
              } catch (Throwable t) {
-@@ -586,9 +583,4 @@
+@@ -585,11 +594,6 @@
+             if (getFocused() != null && getFocused().keyPressed(event)) {
                  return true;
              }
 -        }
@@ -102,13 +86,17 @@
 -            return true;
          }
  
-@@ -601,4 +593,5 @@
+         ensureBrowserRef();
+@@ -600,6 +604,7 @@
+                 liveUrlSync.arm(System.currentTimeMillis());
                  focusBrowser();
                  browser.sendKeyPress(event);
 +                pressedKeys.put(event.key(), event);
                  return true;
              } catch (Throwable t) {
-@@ -621,5 +614,7 @@
+                 MiningQwQMod.LOGGER.debug("[StageRemote] keyPress: {}", t.toString());
+@@ -620,7 +625,9 @@
+         ensureBrowserRef();
          if (browser != null) {
              try {
 -                browser.sendKeyRelease(event);
@@ -117,7 +105,9 @@
 +                }
                  return true;
              } catch (Throwable ignored) {
-@@ -640,10 +635,43 @@
+             }
+@@ -639,12 +646,45 @@
+                 StageCefAudioBridge.get().recordUserGesture();
                  liveUrlSync.arm(System.currentTimeMillis());
                  focusBrowser();
 +                cancelComposition();
@@ -162,162 +152,36 @@
 +        pressedKeys.clear();
      }
  
-@@ -656,5 +684,5 @@
+     @Override
+@@ -655,7 +695,7 @@
+         if ((urlField == null || !urlField.isFocused()) && now - lastFocusNudgeMs >= FOCUS_NUDGE_MS) {
              lastFocusNudgeMs = now;
              ensureBrowserRef();
 -            if (browser != null) {
 +            if (browser != null && (urlField == null || !urlField.isFocused())) {
                  focusBrowser();
              }
-@@ -699,4 +727,5 @@
+         }
+@@ -706,6 +746,7 @@
+     @Override
      public void onClose() {
          // 不断开舞台浏览器 — 巨幕继续播放；但必须交还焦点/鼠标
 +        releaseBrowserInput();
          forceMouseReleaseIfDown();
          CefMouseBridge.clearButtonMask(StageBrowserHub.peek());
-@@ -719,4 +748,5 @@
+         StageBrowserHub.setInteractiveFocus(false);
+@@ -727,6 +768,7 @@
      @Override
      public void removed() {
+         com.example.client.StagePlaybackDirector.arm(null);
 +        releaseBrowserInput();
          forceMouseReleaseIfDown();
          CefMouseBridge.clearButtonMask(StageBrowserHub.peek());
---- a/main/com/example/client/StageBrowserHub.java
-+++ b/main/com/example/client/StageBrowserHub.java
-@@ -69,4 +69,27 @@
-     }
- 
-+    /** The stage belongs to the world, while the Rinku profile owns persistent website logins. */
-+    public static void closeWorldSession() {
-+        RinkuBrowser previous;
-+        synchronized (StageBrowserHub.class) {
-+            previous = browser;
-+            browser = null;
-+            loadedUrl = "";
-+            interactiveFocus = false;
-+            lastVisibilityNudgeMs = 0L;
-+        }
-+        if (previous != null) {
-+            try {
-+                try {
-+                    previous.setFocus(false);
-+                } finally {
-+                    previous.close();
-+                }
-+            } catch (RuntimeException ex) {
-+                MiningQwQMod.LOGGER.warn("[StageBrowser] Could not close world browser", ex);
-+            }
-+        }
-+    }
-+
-     public static synchronized int getPixelWidth() {
-         return pixelW;
-@@ -166,5 +189,5 @@
-                 @Override
-                 public void onLoadEnd(org.cef.browser.CefBrowser b, org.cef.browser.CefFrame frame, int httpStatusCode) {
--                    if (frame != null && frame.isMain() && b instanceof RinkuBrowser mb) {
-+                    if (frame != null && frame.isMain() && b instanceof RinkuBrowser mb && mb == peek()) {
-                         injectPopupGuard(mb);
-                         String url = frame.getURL();
---- a/main/com/example/audio/StageCefAudioBridge.java
-+++ b/main/com/example/audio/StageCefAudioBridge.java
-@@ -178,4 +178,5 @@
- 
-     public void stopAll() {
-+        captureBrowser.set(null);
-         streamLive.set(false);
-         gestureGate.clear();
-@@ -318,5 +319,5 @@
-     public void onAudioStreamStopped(CefBrowser browser) {
-         RinkuBrowser stage = StageBrowserHub.peek();
--        if (stage != null && browser != stage) {
-+        if (stage == null || browser != stage || !captureBrowser.compareAndSet(browser, null)) {
-             return;
-         }
-@@ -332,4 +333,6 @@
-     @Override
-     public void onAudioStreamError(CefBrowser browser, String message) {
-+        if (browser == null || browser != StageBrowserHub.peek()
-+                || !captureBrowser.compareAndSet(browser, null)) return;
-         MiningQwQMod.LOGGER.warn("[StageCefAudio] stream error: {}", message);
-         streamLive.set(false);
---- a/main/com/example/client/ClientModInitializer.java
-+++ b/main/com/example/client/ClientModInitializer.java
-@@ -105,4 +105,5 @@
-                     }
-                     StagePlaybackPresenter.cancelNavigationClock();
-+                    StageBrowserHub.closeWorldSession();
-                     // 音频清理移到独立 daemon 线程：渲染线程绝不在断开清理中阻塞
-                     // （历史炸档：渲染线程在 stopAll→endSession 等 pipeline 监视器，音频线程持锁卡在
---- a/main/com/example/screen/NeteaseQrLoginScreen.java
-+++ b/main/com/example/screen/NeteaseQrLoginScreen.java
-@@ -52,4 +52,5 @@
-     private final AtomicBoolean checkInFlight = new AtomicBoolean(false);
-     private CompletableFuture<?> activeTask;
-+    private int sessionRequest;
- 
-     public NeteaseQrLoginScreen(Screen parent) {
-@@ -76,5 +77,6 @@
-         addRenderableWidget(backBtn);
- 
--        if (unikey == null && !success) {
-+        refreshBtn.active = activeTask == null || activeTask.isDone();
-+        if (unikey == null && !success && activeTask == null) {
-             startSession();
-         }
-@@ -86,4 +88,5 @@
- 
-     private void startSession() {
-+        int request = ++sessionRequest;
-         success = false;
-         unikey = null;
-@@ -105,5 +108,5 @@
-             }
-             client.execute(() -> {
--                if (closed) {
-+                if (closed || sessionRequest != request) {
-                     return;
-                 }
-@@ -151,6 +154,6 @@
-         texture = new DynamicTexture(() -> "MiningQwQ QR code", image);
-         // 最近邻采样：二维码是像素块，线性过滤会像「高斯糊」
-+        Minecraft.getInstance().getTextureManager().register(QR_TEXTURE_ID, texture);
-         boundTextureId = QR_TEXTURE_ID;
--        Minecraft.getInstance().getTextureManager().register(boundTextureId, texture);
-     }
- 
-@@ -161,6 +164,5 @@
-             } catch (Exception ignored) {
-             }
--        }
--        if (texture != null) {
-+        } else if (texture != null) {
-             try {
-                 texture.close();
---- a/main/com/example/screen/MusicConsoleScreen.java
-+++ b/main/com/example/screen/MusicConsoleScreen.java
-@@ -256,4 +256,9 @@
-         // 音乐平台默认落在曲库，打开后立即看到自己的内容。
-         this.currentPage = UiPage.LIBRARY;
-+    }
-+
-+    @Override
-+    public void resize(int width, int height) {
-+        ScreenDrafts.resize(this, () -> super.resize(width, height));
-     }
- 
---- a/main/com/example/screen/NeteaseSourceSettingsScreen.java
-+++ b/main/com/example/screen/NeteaseSourceSettingsScreen.java
-@@ -42,2 +42,7 @@
-         this.rejectTrial = config.isRejectTrialInAccountMode();
-+    }
-+
-+    @Override
-+    public void resize(int width, int height) {
-+        ScreenDrafts.resize(this, () -> super.resize(width, height));
-     }
+         StageBrowserHub.setInteractiveFocus(false);
 --- a/main/com/example/screen/WebDesktopScreen.java
 +++ b/main/com/example/screen/WebDesktopScreen.java
-@@ -39,4 +39,9 @@
+@@ -39,6 +39,11 @@
+         this.initialUrl = initialUrl == null ? "" : initialUrl;
          this.clusterW = Math.max(1, clusterW);
          this.clusterH = Math.max(1, clusterH);
 +    }
@@ -327,3 +191,4 @@
 +        ScreenDrafts.resize(this, () -> super.resize(width, height));
      }
  
+     @Override

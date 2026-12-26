@@ -44,6 +44,7 @@ public record RequestSongListPacket(BlockPos consolePos) implements CustomPayloa
 
         ServerPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) -> {
             context.server().execute(() -> {
+                if (!ConsoleAccessControl.allow(context.player(), "RequestSongListPacket", 500)) return;
                 var world = context.player().getServerWorld();
                 var be = LoadedWorldAccess.getBlockEntity(world, packet.consolePos());
                 if (!(be instanceof MusicConsoleBlockEntity console)) {

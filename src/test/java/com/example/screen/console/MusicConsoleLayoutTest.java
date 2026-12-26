@@ -17,11 +17,12 @@ public class MusicConsoleLayoutTest {
     }
 
     @Test
-    public void compactWindowCollapsesNavigationLabelsAndDrawer() {
+    public void compactWindowKeepsOverlayAndFullWidthContent() {
         MusicConsoleLayout layout = MusicConsoleLayout.calculate(560, 340, true);
 
         assertTrue(layout.compact());
-        assertEquals(56, layout.sidebarWidth());
-        assertEquals(0, layout.queueDrawerWidth());
+        assertTrue(layout.headerHeight() <= 40);
+        assertTrue(layout.queueDrawerWidth() >= 190);
+        assertTrue(layout.windowWidth() <= 560);
     }
 }

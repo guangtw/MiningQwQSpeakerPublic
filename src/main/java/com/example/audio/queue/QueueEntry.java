@@ -6,7 +6,7 @@ public record QueueEntry(long entryId, String songId) {
         if (entryId <= 0L) {
             throw new IllegalArgumentException("entryId must be positive");
         }
-        songId = songId == null ? "" : songId.trim();
+        songId = com.example.data.CatalogFields.id(songId);
         if (songId.isBlank()) {
             throw new IllegalArgumentException("songId is required");
         }

@@ -28,6 +28,7 @@ public class WebDesktopScreen extends Screen {
     private final Screen parent;
 
     private TextFieldWidget urlField;
+    private String pending;
     private String statusLine = "就绪";
 
     public WebDesktopScreen(Screen parent, BlockPos targetOriginPos, String initialUrl, int clusterW, int clusterH) {
@@ -43,12 +44,13 @@ public class WebDesktopScreen extends Screen {
     protected void init() {
         int panelWidth = Math.min(420, width - 24);
         int panelX = (width - panelWidth) / 2;
-        int panelY = Math.max(20, height / 2 - 100);
+        int panelY = Math.max(2, (height-168)/2);
         int contentW = panelWidth - 24;
 
+        String draft=urlField==null ? initialUrl : urlField.getText();
         urlField = new TextFieldWidget(textRenderer, panelX + 12, panelY + 42, contentW, 18, Text.literal("地址"));
         urlField.setMaxLength(2048);
-        urlField.setText(initialUrl);
+        urlField.setText(draft);
         urlField.setPlaceholder(Text.literal("https://…  或交给控制台「舞台」页推送"));
         addDrawableChild(urlField);
 
@@ -91,7 +93,21 @@ public class WebDesktopScreen extends Screen {
             submitUrl("", "已清空（显示占位）");
         }).position(panelX + 12 + half + gap, y).size(half, 18).build());
 
-        y += 26;
+        y += 22;
+        var screen=LoadedWorldAccess.getBlockEntity(client.world,targetOriginPos,com.example.block.WebScreenBlockEntity.class);
+        BlockPos owner=screen==null ? null : screen.stageOwner();
+        addDrawableChild(ButtonWidget.builder(Text.literal(owner==null ? "切换模式" : "控制台舞台"),b->{
+            if (owner==null) SetWebScreenUrlPacket.toggleMode(targetOriginPos);
+            else MusicConsoleScreen.openStage(owner,targetOriginPos,false);
+        }).position(panelX+12,y).size(btnW,18).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("远程操控"),b->{
+            String u=ConsoleInput.web(urlField.getText());
+            if (u.isEmpty()) {statusLine="请先填写网址";return;}
+            client.setScreen(new StagePreviewScreen(this,u,value->{
+                urlField.setText(value);submitUrl(value,"确认上屏");
+            },owner));
+        }).position(panelX+12+btnW+gap,y).size(btnW,18).build());
+
         addDrawableChild(ButtonWidget.builder(Text.literal("关闭"), b -> close())
                 .position(panelX + panelWidth - 84, y)
                 .size(72, 18)
@@ -101,8 +117,11 @@ public class WebDesktopScreen extends Screen {
     }
 
     private void submitUrl(String rawUrl, String status) {
-        SetWebScreenUrlPacket.send(targetOriginPos, rawUrl != null ? rawUrl : "");
-        statusLine = status != null ? status : "";
+        String url=rawUrl.isBlank() ? "" : ConsoleInput.web(rawUrl);
+        if (!rawUrl.isBlank() && url.isEmpty()) {statusLine="网址无效，请检查地址或白名单";return;}
+        SetWebScreenUrlPacket.send(targetOriginPos,url);
+        statusLine="等待服务器同步";
+        pending=url;
     }
 
     @Override
@@ -115,13 +134,13 @@ public class WebDesktopScreen extends Screen {
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
         ConsoleTheme.fillScrim(context, width, height);
 
         int panelWidth = Math.min(420, width - 24);
         int panelHeight = 168;
         int panelX = (width - panelWidth) / 2;
-        int panelY = Math.max(20, height / 2 - 100);
+        int panelY = Math.max(2, (height-168)/2);
 
         ConsoleTheme.window(context, panelX, panelY, panelWidth, panelHeight);
 
@@ -130,14 +149,17 @@ public class WebDesktopScreen extends Screen {
                 + targetOriginPos.getX() + "," + targetOriginPos.getY() + "," + targetOriginPos.getZ() + "]";
         context.drawText(textRenderer, Text.literal(cluster), panelX + 12, panelY + 24, ConsoleTheme.TEXT_DIM, false);
 
-        context.drawText(textRenderer, Text.literal("状态: " + statusLine),
-                panelX + 12, panelY + 118, ConsoleTheme.ACCENT, false);
-        context.drawText(textRenderer, Text.literal("主路径：音乐控制台 → 舞台页 → 推送到巨幕"),
-                panelX + 12, panelY + 132, ConsoleTheme.TEXT_MUTED, false);
-        context.drawText(textRenderer, Text.literal("潜行+右键：网页交互（需 CONCERT 模式）"),
-                panelX + 12, panelY + 144, ConsoleTheme.TEXT_MUTED, false);
-
-        super.render(context, mouseX, mouseY, delta);
+        var screen=LoadedWorldAccess.getBlockEntity(client.world,targetOriginPos,com.example.block.WebScreenBlockEntity.class);
+        if (screen!=null) {
+            if (pending!=null && pending.equals(screen.getUrl())) {
+                pending=null;
+                statusLine=screen.getUrl().isEmpty() ? "已清空" : "地址已同步";
+            }
+            String label=(screen.stageOwner()==null ? "独立巨幕" : "控制台 "+screen.stageOwner().toShortString())+
+                    (screen.getDisplayMode().allowsInteraction() ? "  ·  演出 · 可操作" : "  ·  影院 · 只看");
+            context.drawText(textRenderer,Text.literal(textRenderer.trimToWidth(label,panelWidth-24)),panelX+12,panelY+137,ConsoleTheme.TEXT_DIM,false);
+        }
+        context.drawText(textRenderer,Text.literal(statusLine),panelX+12,panelY+151,ConsoleTheme.ACCENT,false);
     }
 
     @Override

@@ -1,0 +1,11 @@
+--- a/main/com/example/stagelink/StorageDirectory.java
++++ b/main/com/example/stagelink/StorageDirectory.java
+@@ -17,6 +17,6 @@
+ 
+     static boolean operator(ServerPlayer p) {
+-        var server=p.serverLevel().getServer();
+-        return server.isSingleplayerOwner(p.getGameProfile()) || server.getPlayerList().isOp(p.getGameProfile());
++        var server=p.level().getServer();
++        return server.isSingleplayerOwner(p.nameAndId()) || server.getPlayerList().isOp(p.nameAndId());
+     }
+ 

@@ -37,8 +37,21 @@ public final class FractionalDelay {
 
     public float process(float in) {
         buf[writePos] = sanitize(in);
-        // read at least 1 sample behind write to avoid reading the just-written sample
-        float d = Math.max(1f, delaySamples);
+        float value = read(delaySamples);
+        writePos = (writePos + 1) & mask;
+        return value;
+    }
+
+    /** Two fixed taps prevent a pitch sweep when the room changes around a sustained note. */
+    float crossfade(float input, float next, float mix) {
+        buf[writePos] = sanitize(input);
+        float a = read(delaySamples), b = read(Math.min(mask - 4f, next));
+        writePos = (writePos + 1) & mask;
+        return a + mix * (b - a);
+    }
+
+    private float read(float samples) {
+        float d = Math.max(1f, samples);
         float readPos = writePos - d;
         int cap = mask + 1;
         while (readPos < 0f) {
@@ -62,7 +75,6 @@ public final class FractionalDelay {
         float c3 = 0.5f * (y2 - ym1) + 1.5f * (y0 - y1);
         float y = ((c3 * frac + c2) * frac + c1) * frac + c0;
 
-        writePos = (writePos + 1) & mask;
         return sanitize(y);
     }
 

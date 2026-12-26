@@ -1,0 +1,10 @@
+{
+  "model": {
+    "type": "minecraft:special",
+    "base": "miningqwq:block/stage_lamp",
+    "model": {
+      "type": "miningqwq:field",
+      "mesh": "block/stage_lamp"
+    }
+  }
+}

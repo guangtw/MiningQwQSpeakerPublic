@@ -1,0 +1,10 @@
+// Supply -PstageLinkClasspath=<absolute file> for verification/stagelink/concert.py.
+allprojects {
+    afterEvaluate {
+        tasks.register('stageLinkClasspath') {
+            doLast {
+                new File(project.property('stageLinkClasspath')).setText(sourceSets.main.runtimeClasspath.asPath, 'UTF-8')
+            }
+        }
+    }
+}

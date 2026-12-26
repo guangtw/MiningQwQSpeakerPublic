@@ -29,6 +29,7 @@ public final class ConsolePlaybackQueue {
         history.clear();
         if (songIds != null) {
             for (String songId : songIds) {
+                if (entries.size() >= 4096) break;
                 addEntry(songId, entries.size());
             }
         }
@@ -41,6 +42,7 @@ public final class ConsolePlaybackQueue {
 
     public QueueEntry insertNext(String songId) {
         int index = currentIndex >= 0 ? currentIndex + 1 : 0;
+        if (entries.size() >= 4096) return null;
         QueueEntry entry = addEntry(songId, index);
         if (currentIndex < 0) {
             currentIndex = 0;
@@ -50,6 +52,7 @@ public final class ConsolePlaybackQueue {
     }
 
     public QueueEntry append(String songId) {
+        if (entries.size() >= 4096) return null;
         QueueEntry entry = addEntry(songId, entries.size());
         if (currentIndex < 0) {
             currentIndex = 0;
@@ -60,6 +63,7 @@ public final class ConsolePlaybackQueue {
 
     public QueueEntry insertAt(String songId, int index) {
         int bounded = Math.max(0, Math.min(index, entries.size()));
+        if (entries.size() >= 4096) return null;
         QueueEntry entry = addEntry(songId, bounded);
         if (currentIndex < 0) {
             currentIndex = 0;
@@ -80,6 +84,21 @@ public final class ConsolePlaybackQueue {
             changed();
         }
         return current();
+    }
+
+    public QueueEntry jump(long entryId, long expectedRevision) {
+        return expectedRevision == revision ? selectIndex(indexOf(entryId)) : null;
+    }
+
+    public boolean removeSongs(java.util.Set<String> ids) {
+        int before = currentIndex;
+        for (int i = 0; i < before; i++) {
+            if (ids.contains(entries.get(i).songId())) currentIndex--;
+        }
+        if (!entries.removeIf(entry -> ids.contains(entry.songId()))) return false;
+        currentIndex = Math.min(currentIndex, entries.size() - 1);
+        changed();
+        return true;
     }
 
     public boolean moveEntry(long entryId, int targetIndex, long expectedRevision) {
@@ -153,7 +172,7 @@ public final class ConsolePlaybackQueue {
         if (entries.isEmpty() || currentIndex < 0) {
             return null;
         }
-        if (mode == PlaybackMode.SHUFFLE && !history.isEmpty()) {
+        while (mode == PlaybackMode.SHUFFLE && !history.isEmpty()) {
             long previousId = history.remove(history.size() - 1);
             int index = indexOf(previousId);
             if (index >= 0) {
@@ -248,7 +267,7 @@ public final class ConsolePlaybackQueue {
         ConsolePlaybackQueue queue = new ConsolePlaybackQueue(randomSeed);
         NbtList entryList = nbt.getList("Entries", NbtElement.COMPOUND_TYPE);
         long maxId = 0L;
-        for (int i = 0; i < entryList.size(); i++) {
+        for (int i = 0; i < Math.min(4096, entryList.size()); i++) {
             NbtCompound encoded = entryList.getCompound(i);
             long id = encoded.getLong("EntryId");
             String songId = encoded.getString("SongId");
@@ -264,7 +283,7 @@ public final class ConsolePlaybackQueue {
         queue.revision = Math.max(0L, nbt.getLong("Revision"));
         queue.mode = PlaybackMode.fromString(nbt.getString("Mode"), PlaybackMode.REPEAT_ALL);
         NbtList historyList = nbt.getList("History", NbtElement.STRING_TYPE);
-        for (int i = 0; i < historyList.size(); i++) {
+        for (int i = Math.max(0, historyList.size() - 256); i < historyList.size(); i++) {
             try {
                 long id = Long.parseLong(historyList.getString(i));
                 if (queue.indexOf(id) >= 0) {
@@ -294,6 +313,7 @@ public final class ConsolePlaybackQueue {
     private void rememberCurrent() {
         QueueEntry current = current();
         if (current != null) {
+            if (history.size() >= 256) history.remove(0);
             history.add(current.entryId());
         }
     }

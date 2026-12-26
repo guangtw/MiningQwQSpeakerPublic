@@ -1,5 +1,6 @@
 package com.example.client;
 
+import com.example.util.SafeUrlPolicy;
 import de.keksuccino.rinku.Rinku;
 import de.keksuccino.rinku.RinkuBrowser;
 import com.example.MiningQwQMod;
@@ -17,8 +18,19 @@ public final class StageBrowserHub {
     public static final int STAGE_HEIGHT = 1080;
     public static final float STAGE_ASPECT = STAGE_WIDTH / (float) STAGE_HEIGHT;
 
-    private static RinkuBrowser browser;
+    private static volatile RinkuBrowser browser;
     private static String loadedUrl = "";
+    private static long navigationTicket;
+    private static String pending = "";
+    private static String rejected = "";
+    private static long retryAfter;
+    private static final java.util.concurrent.ThreadPoolExecutor DNS = new java.util.concurrent.ThreadPoolExecutor(
+            1, 1, 30, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.ArrayBlockingQueue<>(1),
+            job -> {
+                Thread thread = new Thread(job, "MiningQwQ-StageDNS");
+                thread.setDaemon(true);
+                return thread;
+            }, new java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy());
     private static int pixelW = STAGE_WIDTH;
     private static int pixelH = STAGE_HEIGHT;
     private static long lastVisibilityNudgeMs = 0L;
@@ -64,9 +76,36 @@ public final class StageBrowserHub {
     }
 
     @Nullable
-    public static synchronized RinkuBrowser peek() {
+    public static RinkuBrowser peek() {
         return browser;
     }
+
+    /** The stage belongs to the world, while the Rinku profile owns persistent website logins. */
+    public static void closeWorldSession() {
+        RinkuBrowser previous;
+        synchronized (StageBrowserHub.class) {
+            navigationTicket++;
+            pending = rejected = "";
+            DNS.getQueue().clear();
+            previous = browser;
+            browser = null;
+            loadedUrl = "";
+            interactiveFocus = false;
+            lastVisibilityNudgeMs = 0L;
+        }
+        if (previous != null) {
+            try {
+                try {
+                    previous.setFocus(false);
+                } finally {
+                    previous.close();
+                }
+            } catch (RuntimeException ex) {
+                MiningQwQMod.LOGGER.warn("[StageBrowser] Could not close world browser", ex);
+            }
+        }
+    }
+
 
     public static synchronized int getPixelWidth() {
         return pixelW;
@@ -98,7 +137,8 @@ public final class StageBrowserHub {
             if (seed.isEmpty()) {
                 return null;
             }
-            return createBrowser(seed, desiredWidth(), desiredHeight());
+            if (pending.isEmpty()) navigate(seed);
+            return browser;
         } catch (Throwable t) {
             MiningQwQMod.LOGGER.warn("[StageBrowser] attach failed: {}", t.toString());
             return browser;
@@ -108,9 +148,56 @@ public final class StageBrowserHub {
     /** 控制台 / 远程操控明确导航（推流、地址栏「前往」）。唯一允许 loadURL 的入口。 */
     public static synchronized void navigate(@Nullable String url) {
         String target = normalizeUrl(url);
-        if (target.isEmpty()) {
+        if (target.isEmpty() || target.equals(pending)) return;
+        if (target.equals(rejected) && System.nanoTime() - retryAfter < 0) return;
+        long ticket = ++navigationTicket;
+        pending = "";
+        if ("about:blank".equals(target)) {
+            openChecked(target);
             return;
         }
+        if (browser != null && urlEquals(loadedUrl, target)) return;
+        pending = target;
+        DNS.execute(() -> {
+            String reason;
+            try {
+                SafeUrlPolicy.resolve(target);
+                reason = null;
+            } catch (java.net.UnknownHostException failure) {
+                reason = "域名解析失败，请检查地址或代理设置";
+            } catch (java.io.IOException failure) {
+                reason = failure.getMessage() == null ? "地址被网络策略拦截" : failure.getMessage();
+            } catch (RuntimeException failure) {
+                reason = "网页地址不可用";
+            }
+            String error = reason;
+            net.minecraft.client.MinecraftClient.getInstance().execute(() -> {
+                synchronized (StageBrowserHub.class) {
+                    if (ticket != navigationTicket) return;
+                    pending = "";
+                    if (error == null) openChecked(target);
+                    else {
+                        var client = net.minecraft.client.MinecraftClient.getInstance();
+                        if (client.player != null) client.player.sendMessage(net.minecraft.text.Text.literal(error), false);
+                        if (client.currentScreen instanceof com.example.screen.StagePreviewScreen preview)
+                            preview.navigationError(error);
+                        rejected = target;
+                        retryAfter = System.nanoTime() + 10_000_000_000L;
+                    }
+                }
+            });
+        });
+    }
+
+    // Only the local lyric renderer supplies this content. Never accept a URL from a packet here.
+    static synchronized void showLyrics(byte[] document, java.nio.file.Path generated) {
+        navigationTicket++;
+        pending = "";
+        String data = "data:text/html;charset=utf-8;base64," + java.util.Base64.getEncoder().encodeToString(document);
+        openChecked(data.length() < 380_000 ? data : generated.toAbsolutePath().toUri() + "?t=" + navigationTicket);
+    }
+
+    private static void openChecked(String target) {
         try {
             if (browser == null) {
                 createBrowser(target, desiredWidth(), desiredHeight());
@@ -131,7 +218,7 @@ public final class StageBrowserHub {
             StagePlaybackPresenter.cancelNavigationClock();
             browser.loadURL(target);
             loadedUrl = target;
-            MiningQwQMod.LOGGER.info("[StageBrowser] navigate (console authority) {}", trim(target, 80));
+            MiningQwQMod.LOGGER.debug("[StageBrowser] navigated");
             nudgeVisible(true);
         } catch (Throwable t) {
             MiningQwQMod.LOGGER.warn("[StageBrowser] navigate failed: {}", t.toString());
@@ -165,7 +252,7 @@ public final class StageBrowserHub {
 
                 @Override
                 public void onLoadEnd(org.cef.browser.CefBrowser b, org.cef.browser.CefFrame frame, int httpStatusCode) {
-                    if (frame != null && frame.isMain() && b instanceof RinkuBrowser mb) {
+                    if (frame != null && frame.isMain() && b instanceof RinkuBrowser mb && mb == peek()) {
                         injectPopupGuard(mb);
                         String url = frame.getURL();
                         net.minecraft.client.MinecraftClient.getInstance().execute(
@@ -225,7 +312,7 @@ public final class StageBrowserHub {
         loadedUrl = target;
         pixelW = w;
         pixelH = h;
-        MiningQwQMod.LOGGER.info("[StageBrowser] created {}x{} {}", w, h, trim(target, 80));
+        MiningQwQMod.LOGGER.info("[StageBrowser] created {}x{}", w, h);
         installPopupGuard();
         if (!com.example.audio.StageCefAudioBridge.get().isStreamLive()) {
             releaseForcedMute(browser);
@@ -363,16 +450,10 @@ public final class StageBrowserHub {
         if (raw == null || raw.isBlank()) {
             return "";
         }
-        String t = raw.trim();
-        // 歌词短协议不能进 CEF；种子页用 about:blank，内容由 StageLyricsPresenter 注入
-        if (com.example.util.StageLyricsUrls.isLyricsUrl(t)) {
-            return com.example.util.StageLyricsUrls.cefSeedUrl();
-        }
-        String lower = t.toLowerCase(java.util.Locale.ROOT);
-        if (!t.contains("://") && !lower.startsWith("about:") && !lower.startsWith("data:")) {
-            t = "https://" + t;
-        }
-        return t;
+        raw = raw.trim();
+        if ("about:blank".equals(raw)) return raw;
+        String safe = SafeUrlPolicy.screen(raw, 4096, true);
+        return com.example.util.StageLyricsUrls.isLyricsUrl(safe) ? "about:blank" : safe;
     }
 
     public static boolean urlEquals(@Nullable String a, @Nullable String b) {

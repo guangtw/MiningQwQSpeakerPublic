@@ -1,0 +1,161 @@
+    Object originalBridge;
+    UUID originalSeat;
+    long firstTry;
+    final boolean reconnect=Files.exists(dir.resolve("reconnect"));
+    int filmTicks, inviteTicks, projectedTicks, pauseTicks, audioTicks;
+    void film(MinecraftClient c) throws Exception {
+        var film=StageClient.screening();
+        if(film==null) return;
+        if (age%40==0) {
+            for (String endpoint : new String[]{"source","viewer"}) {
+                Object bridge=field(film,endpoint).get(film);
+                if(bridge==null) continue;
+                if(endpoint.equals("viewer")) {
+                    Object audio=field(bridge,"audio").get(bridge);
+                    System.out.println("[FILM-AUDIO] pcm="+(field(audio,"lastPcm").getLong(audio)!=0)+" routed="+(field(audio,"handle").get(audio)!=null));
+                }
+                System.out.println("[FILM-PROBE] "+endpoint+" "+field(bridge,"phase").get(bridge)+" polled="+(field(bridge,"lastRequest").getLong(bridge)!=0)+
+                        " toPage="+((java.util.Queue<?>)field(bridge,"toPage").get(bridge)).size()+
+                        " toGame="+((java.util.Queue<?>)field(bridge,"toGame").get(bridge)).size());
+            }
+        }
+        if(show && !owner) show(c);
+        if (owner) {
+            var s=c.getServer();
+            if(s==null) return;
+            if(++filmTicks==5) s.execute(()->{
+                for(String line:new String[]{"setblock 2 64 4 air","setblock -2 64 4 miningqwq:surround_speaker",
+                        "fill -1 65 5 5 68 5 miningqwq:web_screen[facing=north]",
+                        "fill -3 70 -3 7 70 6 minecraft:light[level=15]","time set noon",
+                        "tp StageQAa 5.8 64 2.7 180 0","tp StageQAb 2.5 65 -1.1 0 -4"})
+                    s.getCommandManager().executeWithPrefix(s.getCommandSource(),line);
+            });
+            if(show && filmTicks==8) s.execute(()->{
+                for(String line:new String[]{"setblock 6 69 4 miningqwq:scaffold","setblock 6 68 4 miningqwq:stage_lamp[lit=true]",
+                        "setblock 1 64 0 miningqwq:mic_receiver","setblock 3 64 0 miningqwq:mic_mixer"})
+                    s.getCommandManager().executeWithPrefix(s.getCommandSource(),line);
+            });
+            if(filmTicks==38) s.execute(()->{
+                var w=s.getOverworld();
+                for (var p : w.getPlayers()) if (p.getName().getString().equals("StageQAa"))
+                    p.openHandledScreen((MusicConsoleBlockEntity)w.getBlockEntity(desk));
+            });
+            if(!(c.currentScreen instanceof com.example.screen.MusicConsoleScreen)) return;
+            if(done.add("panel")) {
+                var screen=c.currentScreen;
+                var page=field(screen,"page");
+                page.set(screen,Enum.valueOf((Class)page.getType(),"STAGE"));
+                field(screen,"projecting").setBoolean(screen,true);
+            }
+            if(filmTicks==45 || filmTicks==51) {
+                var page=field(c.currentScreen,"page");
+                page.set(c.currentScreen,Enum.valueOf((Class)page.getType(),filmTicks==45?"SETTINGS":"STAGE"));
+                field(c.currentScreen,"networkPage").setBoolean(c.currentScreen,filmTicks==45);
+            }
+            if(filmTicks==49) shot(c,"network");
+            if(filmTicks>52 && done.add("launch")) {
+                shot(c,"film-desk");
+                var request=film.getClass().getDeclaredMethod("requestHost",BlockPos.class,int.class,java.util.function.Consumer.class);
+                request.setAccessible(true);
+                boolean relay=Boolean.getBoolean("probe.relay");
+                if(relay && film.relayCapacity()!=100) throw new IllegalStateException("server relay not detected");
+                request.invoke(film,desk,relay?100:2,(java.util.function.Consumer<java.net.URI>)uri->{
+                    try { Files.writeString(dir.resolve("host.url"),uri.toASCIIString());record("hostReady"); }
+                    catch(Exception e) { throw new IllegalStateException(e); }
+                });
+            }
+            if(show && filmTicks>=60) show(c);
+            if(filmTicks%60==0) System.out.println("[FILM-QA] host "+film.status()+" "+film.describe(desk));
+            if(Files.exists(dir.resolve("restored")) && !film.hosting(desk) && done.add("restoredCheck"))
+                s.execute(()->{
+                    var console=(MusicConsoleBlockEntity)s.getOverworld().getBlockEntity(desk);
+                    if(console.getStageScreenUrl().isBlank() && console.getManagedScreenOriginCount()==1)
+                        record("cleanWorld");
+                });
+            return;
+        }
+        if(c.currentScreen!=null && c.currentScreen.getClass().getSimpleName().equals("ScreeningInvite")) {
+            if(++inviteTicks==12 && projectedTicks==0) {
+                if (field(c.currentScreen,"recovery").getBoolean(c.currentScreen)) {
+                    long waited=System.nanoTime()-firstTry;
+                    System.out.println("[FILM-QA] diagnosis after "+waited/1000000+" ms");
+                    shot(c,"film-recovery");
+                    check("recovery",reconnect && !film.watching() && waited>8_000_000_000L && waited<13_000_000_000L &&
+                        field(c.currentScreen,"choice").getInt(c.currentScreen)==1);
+                } else {
+                    shot(c,"film-invite");
+                    check("consent", !film.watching() && !StageClient.enabled());
+                }
+            }
+            if(inviteTicks==18) {
+                var screen=c.currentScreen;
+                var finish=screen.getClass().getDeclaredMethod("finish",int.class);
+                finish.setAccessible(true);
+                if (reconnect && done.add("firstAttempt")) {
+                    firstTry=System.nanoTime();
+                    record("stall");
+                }
+                finish.invoke(screen,projectedTicks>=41 ? 0 : 2);
+                inviteTicks=0;
+            }
+        }
+        var engine=com.example.audio.soundfield.SoundfieldEngine.get();
+        var bank=field(engine,"bank").get(engine);
+        var read=bank.getClass().getDeclaredMethod("read");
+        read.setAccessible(true);
+        var snap=read.invoke(bank);
+        boolean cabinet=snap!=null && java.lang.reflect.Array.getLength(field(snap,"radiators").get(snap))>0;
+        boolean sound=film.level()>2 && film.delayMs()>=35 && cabinet && !StageClient.enabled();
+        var meter=com.example.audio.StageEnvelope.read(desk.asLong());
+        if(age%40==0) System.out.println("[FILM-QA] "+film.status()+" / "+film.describe(desk)+" level="+film.level()+
+                " delay="+film.delayMs()+" speaker="+cabinet+" meter="+meter+" projected="+projectedTicks);
+        var b=film.display();
+        if (reconnect && projectedTicks>=9 && !done.contains("restoredIce")) {
+            if (done.add("startIce")) {
+                originalBridge=field(film,"viewer").get(film);
+                originalSeat=(UUID)field(film,"seat").get(film);
+                // Feed the exact event sent by viewer.js after two seconds of lost connectivity.
+                var event=Class.forName("com.example.stagelink.ScreeningBridge$Event").getDeclaredConstructors()[0];
+                event.setAccessible(true);
+                ((Queue)field(originalBridge,"toGame").get(originalBridge)).add(event.newInstance("restart","",""));
+            }
+            if (!Files.exists(dir.resolve("renewed"))) return;
+            check("restoredIce",originalSeat.equals(field(film,"seat").get(film)) &&
+                originalBridge==field(film,"viewer").get(film) && field(film,"connected").getBoolean(film) && sound && b!=null);
+            if(!done.contains("restoredIce")) return;
+        }
+        if(sound && meter>.02 && b!=null && b.getRenderer()!=null && b.getRenderer().getTextureID()>0) {
+            projectedTicks++;
+            if(projectedTicks==9) {
+                if(Boolean.getBoolean("probe.relay")!=film.status().contains("服主转播")) throw new AssertionError(film.status());
+                if(Boolean.getBoolean("probe.turn") && !film.status().contains("TURN")) throw new AssertionError(film.status());
+                check("expectedRoute",true);
+                var cells=new HashSet<Integer>();
+                for (int x=-1;x<=5;x++) for (int y=65;y<=68;y++) {
+                    var tile=(com.example.block.WebScreenBlockEntity)c.world.getBlockEntity(new BlockPos(x,y,5));
+                    if(tile!=null && tile.getClusterW()==7 && tile.getClusterH()==4
+                            && tile.getCellX()==5-x && tile.getCellY()==y-65)
+                        cells.add(tile.getCellY()*7+tile.getCellX());
+                }
+                System.out.println("[FILM-QA] correct tiles="+cells.size());
+                shot(c,"film-wall");
+                check("projected",cells.size()==28);
+            }
+            if(projectedTicks==15) { StageClient.consent(true); StageClient.consent(false); }
+            if(projectedTicks==27) { shot(c,"film-motion");film.toggleSaving(); }
+            if(projectedTicks==41) { shot(c,"film-resume");record("resumed"); }
+        }
+        if(projectedTicks>=27 && film.saving() && field(film,"paused").getBoolean(film) && sound && ++pauseTicks==18) {
+            shot(c,"film-pause");
+            record("soundOnly");
+            film.toggleSaving();
+        }
+        if(projectedTicks>=48 && done.add("solo")) film.watch(desk);
+        if(done.contains("solo") && film.watching() && sound && b==null && field(film,"wanted").getInt(film)==0
+                && field(film,"connected").getBoolean(film) && !field(film,"paused").getBoolean(film) && ++audioTicks==20)
+            check("audioSeat",true);
+        if(done.contains("restored")) return;
+        if(projectedTicks>=41 && !film.watching() && film.find(desk)==null && film.level()==0 && !cabinet) {
+            shot(c,"film-end");check("restored",true);
+        }
+    }

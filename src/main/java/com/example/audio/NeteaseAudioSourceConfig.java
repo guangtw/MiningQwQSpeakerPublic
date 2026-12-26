@@ -189,8 +189,15 @@ public final class NeteaseAudioSourceConfig {
             disk.sealCookieForDisk();
             disk.legacyCookiePlain = "";
             disk.cookie = "";
-            Files.writeString(configPath, GSON.toJson(disk), StandardCharsets.UTF_8);
-            hardenFilePermissions(configPath);
+            Path pending = Files.createTempFile(parent, "netease-config-", ".tmp");
+            try {
+                hardenFilePermissions(pending);
+                Files.writeString(pending, GSON.toJson(disk), StandardCharsets.UTF_8);
+                Files.move(pending, configPath, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } finally {
+                Files.deleteIfExists(pending);
+            }
         } catch (IOException e) {
             MiningQwQMod.LOGGER.error("[NeteaseSource] Failed to write config: {}", e.getMessage());
         }
@@ -199,7 +206,7 @@ public final class NeteaseAudioSourceConfig {
     /**
      * 尽量将配置文件权限收紧为仅当前用户可读写。
      */
-    static void hardenFilePermissions(Path path) {
+    public static void hardenFilePermissions(Path path) {
         lastPermissionHardenFailed = false;
         if (path == null || !Files.isRegularFile(path)) {
             return;
@@ -218,18 +225,16 @@ public final class NeteaseAudioSourceConfig {
         }
         if (!ok) {
             try {
-                var file = path.toFile();
-                //noinspection ResultOfMethodCallIgnored
-                boolean a = file.setReadable(false, false);
-                //noinspection ResultOfMethodCallIgnored
-                boolean b = file.setWritable(false, false);
-                //noinspection ResultOfMethodCallIgnored
-                boolean c = file.setExecutable(false, false);
-                //noinspection ResultOfMethodCallIgnored
-                boolean d = file.setReadable(true, true);
-                //noinspection ResultOfMethodCallIgnored
-                boolean e = file.setWritable(true, true);
-                ok = a && b && c && d && e;
+                var view = Files.getFileAttributeView(path, java.nio.file.attribute.AclFileAttributeView.class);
+                if (view != null) {
+                    var user = path.getFileSystem().getUserPrincipalLookupService()
+                            .lookupPrincipalByName(System.getProperty("user.name"));
+                    var acl = java.nio.file.attribute.AclEntry.newBuilder()
+                            .setType(java.nio.file.attribute.AclEntryType.ALLOW).setPrincipal(user)
+                            .setPermissions(EnumSet.allOf(java.nio.file.attribute.AclEntryPermission.class)).build();
+                    view.setAcl(java.util.List.of(acl));
+                    ok = true;
+                }
             } catch (Exception ex) {
                 MiningQwQMod.LOGGER.warn("[NeteaseSource] 无法收紧配置文件权限: {}", ex.getMessage());
                 lastPermissionHardenFailed = true;
@@ -265,6 +270,7 @@ public final class NeteaseAudioSourceConfig {
     private void sealCookieForDisk() {
         String plain = cookie != null ? cookie.trim() : "";
         if (plain.isBlank()) {
+            if (NeteaseCookieCrypto.isEncryptedBlob(cookieEnc)) return;
             this.cookieEnc = "";
             this.legacyCookiePlain = "";
             this.cookie = "";
@@ -286,7 +292,7 @@ public final class NeteaseAudioSourceConfig {
         return (legacyCookiePlain != null && !legacyCookiePlain.isBlank())
                 || (cookie != null && !cookie.isBlank()
                 && (cookieEnc == null || cookieEnc.isBlank()
-                || !NeteaseCookieCrypto.isEncryptedBlob(cookieEnc)));
+                || cookieEnc.startsWith("v1:") || !NeteaseCookieCrypto.isEncryptedBlob(cookieEnc)));
     }
 
     public NeteaseSourceMode getMode() {
@@ -330,6 +336,7 @@ public final class NeteaseAudioSourceConfig {
     public void setCookie(String cookie) {
         this.cookie = cookie != null ? cookie.trim() : "";
         // 变更 Cookie 后清直链缓存与熔断，避免旧会话污染
+        com.example.audio.netease.EmbeddedNeteaseClient.resetQualityFailures();
         NeteaseAccountGuard.clearUrlCache();
         NeteaseAccountGuard.resetCircuit();
         if (this.cookie.isBlank()) {

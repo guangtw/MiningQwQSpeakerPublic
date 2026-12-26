@@ -106,10 +106,27 @@ public final class FieldMesh implements ResourceManagerReloadListener {
     }
 
     void releaseGpuBuffers() {
-        IrisCabinetRenderer.release();
+        FieldRenderers.releaseWorldBuffers();
         for (var mesh : meshes.values()) mesh.surface.close();
     }
     private Map<String, Mesh> meshes = Map.of();
+    private Map<String, MicHardware<Quad>> controls = Map.of();
+    private Quad transmitter;
+
+    boolean hasControls(String id) { return controls.containsKey(id); }
+
+    /** Raise the emissive copy fractionally above the unlit glass, once at reload. */
+    private static Quad indicator(Quad face) {
+        float[] v = face.vertices.clone();
+        float y = face.light == null ? 0 : face.light.ny;
+        float z = face.light == null ? -1 : face.light.nz;
+        for (int i=0; i<12; i+=3) {
+            v[i+1] += y * .00084f;
+            v[i+2] += z * .00084f;
+        }
+        return new Quad(v, face.rgb, face.side, face.light);
+    }
+
 
     private static float[] wireBounds(List<Quad> wires) {
         if (wires.isEmpty()) return new float[0];
@@ -192,17 +209,28 @@ public final class FieldMesh implements ResourceManagerReloadListener {
     public void onResourceManagerReload(ResourceManager manager) {
         Map<String, Mesh> loaded = new HashMap<>();
         Map<String, CabinetDriverParts> driverParts = new HashMap<>();
+        Map<String, MicHardware.Parts<Quad>> panels = new HashMap<>();
+        Map<String, MicHardware<Quad>> hardware = new HashMap<>();
+        List<Quad> lenses = new ArrayList<>(1);
         var resources = manager.listResources("field_meshes",
                 id -> id.getNamespace().equals("miningqwq") && id.getPath().endsWith(".json"));
         resources.forEach((id, resource) -> {
             List<Quad> solid = new ArrayList<>(), wires = new ArrayList<>();
+            int headStart=-1;
             var parts = new CabinetDriverParts();
+            String path = id.getPath();
+            String name = path.substring("field_meshes/".length(), path.length()-5);
+            var panel = MicHardware.panel(name) && manager.getResourceStack(id).size()==1 ? new MicHardware.Parts<Quad>() : null;
+            if (panel != null) panels.put(name, panel);
+            boolean handset = name.equals("block/stage_microphone") && manager.getResourceStack(id).size()==1;
             try (Reader reader = resource.openAsReader()) {
                 for (JsonElement entry : JsonParser.parseReader(reader).getAsJsonArray()) {
                     JsonObject box = entry.getAsJsonObject();
                     String partName = box.get("name").getAsString();
+                    if (partName.equals("recessed baffle") && headStart<0) headStart=solid.size();
                     var faces = partName.startsWith("cloth ") ? wires : solid;
                     if (faces == solid) parts.mark(partName, solid.size());
+                    if (panel != null) panel.box(partName);
                     JsonArray lo = box.getAsJsonArray("from");
                     JsonArray hi = box.getAsJsonArray("to");
                     int color = Integer.parseInt(box.get("rgb").getAsString(),16);
@@ -240,14 +268,20 @@ public final class FieldMesh implements ResourceManagerReloadListener {
                             frame.transform(vertices);
                             faceLight = FaceLight.from(frame.normal(side));
                         }
-                        faces.add(new Quad(vertices, color, side, faceLight));
+                        var quad = new Quad(vertices, color, side, faceLight);
+                        if (panel != null) panel.face(quad, side==Side.NORTH);
+                        if (handset && "transmit lens".equals(partName) && side==Side.NORTH) lenses.add(indicator(quad));
+                        faces.add(quad);
                     }
                 }
             } catch (IOException | RuntimeException e) {
                 throw new IllegalArgumentException("Invalid MQ / FIELD mesh " + id, e);
             }
-            String path = id.getPath();
-            String name = path.substring("field_meshes/".length(), path.length()-5);
+            if (headStart>0 && name.endsWith("/stage_lamp")) {
+                List<Quad> bracket=List.copyOf(solid.subList(0,headStart));
+                loaded.put("mount/"+name, new Mesh(bracket,List.of(),wireBounds(List.of()),wireBounds(bracket)));
+                solid=solid.subList(headStart,solid.size());
+            }
             List<Quad> faces = List.copyOf(solid);
             if (isCabinet(name) && manager.getResourceStack(id).size() == 1) driverParts.put(name, parts);
             loaded.put(name, new Mesh(faces, List.copyOf(wires), wireBounds(wires), wireBounds(faces)));
@@ -264,6 +298,18 @@ public final class FieldMesh implements ResourceManagerReloadListener {
                     new Mesh(faces, fine.wires, fine.wireBounds, fine.bounds));
         }
         releaseGpuBuffers();
+        for (var panel : panels.entrySet()) {
+            for (var prefix : List.of("", "mid/")) {
+                String id = prefix + panel.getKey();
+                Mesh model = loaded.get(id);
+                if (model == null) continue;
+                var layout = panel.getValue().assemble(id, model.solid, (key, quads) ->
+                        loaded.put(key, new Mesh(quads, List.of(), wireBounds(List.of()), wireBounds(quads))), FieldMesh::indicator);
+                if (layout != null) hardware.put(id, layout);
+            }
+        }
+        transmitter = lenses.size()==1 ? lenses.getFirst() : null;
+        controls = Map.copyOf(hardware);
         meshes = Map.copyOf(loaded);
     }
 
@@ -282,7 +328,34 @@ public final class FieldMesh implements ResourceManagerReloadListener {
     }
 
     private static boolean isCabinet(String id) {
-        return id.endsWith("_speaker") || id.endsWith("/subwoofer") || id.endsWith("/tweeter");
+        return CabinetDetail.hasDetailLevels(id);
+    }
+
+    void submitTransmitter(PoseStack matrices, SubmitNodeCollector collector) {
+        var lens=transmitter;
+        if (lens!=null) collector.submitCustomGeometry(matrices, FieldSurfaces.opaqueMesh(), (pose, out) ->
+                emit(lens,pose,out,0x58ff9f,new Vector3f(),new Vector3f()));
+    }
+
+    void submitControls(String id, com.example.stagelink.MicMeter state, PoseStack matrices,
+                        SubmitNodeCollector collector, float[] diffuse, float illumination, float direct,
+                        CameraRenderState camera) {
+        var panel = controls.get(id);
+        if (panel == null) {
+            submit(id, matrices, collector, diffuse, illumination, direct, camera);
+            return;
+        }
+        panel.draw(state, (key, y, z) -> {
+            matrices.pushPose();
+            matrices.translate(0f, y, z);
+            submit(key, matrices, collector, diffuse, illumination, direct, camera);
+            matrices.popPose();
+        });
+        if (panel.illuminated(state)) collector.submitCustomGeometry(matrices, FieldSurfaces.opaqueMesh(), (pose, out) -> {
+            var position = new Vector3f();
+            var normal = new Vector3f();
+            panel.lights(state, (q, rgb) -> emit(q, pose, out, rgb, position, normal));
+        });
     }
 
     Mesh selectMesh(String id) {
@@ -297,7 +370,7 @@ public final class FieldMesh implements ResourceManagerReloadListener {
         if (mesh == null) return;
         var white = FieldSurfaces.WHITE;
         boolean pack = camera != null && WireCoverage.SHADER_PACK.getAsBoolean();
-        if (pack && isCabinet(id) && mesh.vertexCount() > 0 && IrisCabinetRenderer.trySubmit(collector, mesh,
+        if (pack && (isCabinet(id) || id.endsWith("/stage_lamp")) && mesh.vertexCount() > 0 && IrisCabinetRenderer.trySubmit(collector, mesh,
                 mesh.vertexCount(), matrices.last().pose(), diffuse, illumination, direct,
                 mesh::uploadFaceLighting, mesh::emitLocal)) return;
         boolean useWorldGeometry = camera != null && !pack;

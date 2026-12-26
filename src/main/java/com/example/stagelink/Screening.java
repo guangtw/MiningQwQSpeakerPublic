@@ -1,0 +1,76 @@
+package com.example.stagelink;
+
+import net.minecraft.util.math.BlockPos;
+
+import java.util.*;
+import java.util.stream.Collectors;
+
+/** Bounded signaling fields. Room identifiers and routing metadata never enter world saves. */
+final class Screening {
+    static final int CAPACITY = 8, LIMIT = 360;
+    static final UUID ZERO = new UUID(0, 0);
+    static final int[] KBPS = {48, 450, 1500, 2500, 4000};
+    static final String[] QUALITY = {"仅声音", "480p · 15", "720p · 30", "1080p · 30", "1080p · 60"};
+
+    static int quality(String raw) {
+        return raw.length() == 1 && raw.charAt(0) >= '0' && raw.charAt(0) <= '4' ? raw.charAt(0) - '0' : -1;
+    }
+
+    record Notice(BlockPos console, String host, int quality, int viewers, int cap, boolean sound) {
+        Notice(BlockPos pos,String host,int quality,int viewers,int cap) { this(pos,host,quality,viewers,cap,true); }
+        boolean relay() { return cap>CAPACITY; }
+        String trustKey() { return host+(relay() ? "#relay" : "#direct"); }
+        int choice(int want) {
+            if (want == 0 && sound) return 0;
+            return relay() ? quality : Math.clamp(want,1,quality);
+        }
+        int[] options() {
+            if (relay()) return sound ? new int[]{0,quality} : new int[]{quality};
+            return java.util.stream.IntStream.rangeClosed(sound?0:1,quality).toArray();
+        }
+        String privacy() {
+            return relay() ? "服主转播服务可接收音画。切后台暂停画面。" : "可能直连并互见 IP。走远或切后台暂停画面。";
+        }
+        String encode() { return console.asLong()+"|"+host+"|"+quality+"|"+viewers+"|"+cap+(sound?"":"|silent"); }
+
+        static Notice read(String raw) {
+            var f = raw.split("\\|", -1);
+            if (!(f.length == 5 || f.length == 6 && "silent".equals(f[5])) || !f[1].matches("[a-zA-Z0-9_]{1,16}")) throw new IllegalArgumentException();
+            var result = new Notice(BlockPos.fromLong(Long.parseLong(f[0])),f[1],Integer.parseInt(f[2]),
+                    Integer.parseInt(f[3]),Integer.parseInt(f[4]),f.length==5);
+            if (result.quality < 1 || result.quality > 4 || result.viewers < 0 || result.viewers > result.cap
+                    || result.cap < 1 || result.cap > 100) throw new IllegalArgumentException();
+            return result;
+        }
+    }
+
+    record Patch(BlockPos console, int volume, Set<BlockPos> screens, Set<BlockPos> speakers) {
+        Patch {
+            if (volume < 0 || volume > 100 || screens.size() > LIMIT || speakers.size() > LIMIT)
+                throw new IllegalArgumentException();
+            screens = Set.copyOf(screens);
+            speakers = Set.copyOf(speakers);
+        }
+        private static String positions(Set<BlockPos> points) {
+            return points.stream().mapToLong(BlockPos::asLong).sorted().mapToObj(Long::toString)
+                    .collect(Collectors.joining(","));
+        }
+
+        private static Set<BlockPos> parse(String text) {
+            if (text.isEmpty()) return Set.of();
+            var tokens = text.split(",", -1);
+            if (tokens.length > LIMIT) throw new IllegalArgumentException();
+            var result = new HashSet<BlockPos>();
+            for (var token : tokens) result.add(BlockPos.fromLong(Long.parseLong(token)));
+            return result;
+        }
+
+        String encode() { return console.asLong()+"|"+volume+"|"+positions(screens)+"|"+positions(speakers); }
+
+        static Patch read(String raw) {
+            var f = raw.split("\\|", -1);
+            if (f.length != 4) throw new IllegalArgumentException();
+            return new Patch(BlockPos.fromLong(Long.parseLong(f[0])),Integer.parseInt(f[1]),parse(f[2]),parse(f[3]));
+        }
+    }
+}

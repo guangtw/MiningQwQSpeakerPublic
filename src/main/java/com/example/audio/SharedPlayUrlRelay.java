@@ -32,6 +32,8 @@ public final class SharedPlayUrlRelay {
         String key = songId.trim();
         Entry entry = new Entry(key, url.trim(), level != null ? level : "", br,
                 safeExpireAt(nowMs));
+        entries.values().removeIf(v -> !v.validAt(nowMs));
+        if (entries.size() >= 256) entries.keySet().stream().findFirst().ifPresent(entries::remove);
         entries.put(key, entry);
         return entry;
     }

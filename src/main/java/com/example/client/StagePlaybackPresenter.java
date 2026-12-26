@@ -49,6 +49,7 @@ public final class StagePlaybackPresenter {
         if (navigating) {
             StageBrowserHub.navigate(url);
         }
+        StageCefAudioBridge.get().route(packet.consolePos(), false);
         StageCefAudioBridge.get().authorizeServerDirectedPlayback();
         RinkuBrowser browser = StageBrowserHub.peek();
         if (browser == null) {
@@ -75,6 +76,7 @@ public final class StagePlaybackPresenter {
         cancelNavigationClock();
         if (MinecraftClient.getInstance().world != null && !StageBrowserHub.isInteractiveFocus()
                 && StageBrowserHub.urlEquals(browser.getURL(), frameUrl)) {
+            if (packet.playing()) StageCefAudioBridge.get().authorizeServerDirectedPlayback();
             applyReport(packet);
         }
     }

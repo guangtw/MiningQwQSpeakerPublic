@@ -1,0 +1,10 @@
+{
+  "model": {
+    "type": "minecraft:special",
+    "base": "miningqwq:block/mic_receiver",
+    "model": {
+      "type": "miningqwq:field",
+      "mesh": "block/mic_receiver"
+    }
+  }
+}

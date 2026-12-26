@@ -1,0 +1,31 @@
+{
+  "version": "26.3",
+  "jar": "MiningQwQ-1.0.1-alpha.6-mc26.3-public.jar",
+  "rinku": "rinku-ndYZwoFD.jar",
+  "jarSha256": "6ab8d6de7fdd502a9feeac110aa22d42290ee4de2776b9bdee4e9fa8126ae48d",
+  "declinedClean": true,
+  "exact": true,
+  "prefetchBeforeAdvance": true,
+  "route": "\u672c\u5730\u76f4\u8fde",
+  "formatMs": [
+    "mp3 1056",
+    "ogg 1000",
+    "aac 1003",
+    "m4a 1003",
+    "flac 1000"
+  ],
+  "estimatedSkewMs": 14.0,
+  "ownerStarts": [
+    "150",
+    "150"
+  ],
+  "guestStarts": [
+    "5527",
+    "150"
+  ],
+  "noPart": true,
+  "exit": [
+    0,
+    0
+  ]
+}

@@ -74,6 +74,50 @@ final class ConcertFieldRenderer {
             subNormTarget = sameRoleNorm(subwoofers);
         }
 
+        // All cabinets in this field share one programme. Sum gains coherently, while a
+        // distant or muted cabinet should neither steal bass nor turn down the nearest pair.
+        boolean initialized;
+        void balance(VoiceDsp[] voices, int[] slots, int count) {
+            float mainSum = 0, subSum = 0, highSum = 0, mainPeak = 0, subPeak = 0, highPeak = 0;
+            for (int i = 0; i < count; i++) {
+                VoiceDsp v = voices[slots[i]];
+                if (v.targetActive == 0) continue;
+                float g = v.targetGain;
+                if (v.role == RadiatorRole.SUBWOOFER) {
+                    subSum += g;
+                    subPeak = Math.max(subPeak, g);
+                } else if (v.role == RadiatorRole.TWEETER) {
+                    highSum += g;
+                    highPeak = Math.max(highPeak, g);
+                } else {
+                    mainSum += g;
+                    mainPeak = Math.max(mainPeak, g);
+                }
+            }
+            lineTarget = surTarget = coherentScale(mainSum, mainPeak);
+            subNormTarget = coherentScale(subSum, subPeak);
+            twNormTarget = coherentScale(highSum, highPeak);
+            float reference = Math.max(0.001f, mainSum * lineTarget);
+            subTarget = Math.min(1f, subSum * subNormTarget * 1.15f / reference);
+            twTarget = Math.min(1f, highSum * twNormTarget * 1.5f / reference);
+            if (!initialized && count > 0) {
+                // Start with the correct normalization even for 32 speakers starting on the same downbeat.
+                lineNorm.reset(lineTarget);
+                surNorm.reset(surTarget);
+                twNorm.reset(twNormTarget);
+                subNorm.reset(subNormTarget);
+                sub.reset(subTarget);
+                tw.reset(twTarget);
+                initialized = true;
+            }
+        }
+
+        private static float coherentScale(float sum, float peak) {
+            if (peak < 1e-6f) return 1f;
+            float count = sum / peak;
+            return Math.min(1f, (1f + 0.95f * (1f - (float)Math.exp(-(count - 1f)))) / count);
+        }
+
         void advance() {
             subValue = sub.process(subTarget);
             twValue = tw.process(twTarget);
@@ -97,6 +141,7 @@ final class ConcertFieldRenderer {
     private final FractionalDelay earlyTapL = new FractionalDelay(1 << 14);
     private final FractionalDelay earlyTapR = new FractionalDelay(1 << 14);
     /** 湿声总线空气吸收：多极点，真实洞穴 HF 更快消失 */
+    private final LinkwitzRileyCrossover.Biquad roomBassCut = new LinkwitzRileyCrossover.Biquad();
     private final CascadeLowpass wetAirLp = new CascadeLowpass(2);
     /**
      * 离散路径专用：early/slap 入线前再砍高频。
@@ -109,6 +154,8 @@ final class ConcertFieldRenderer {
     private final LinkwitzRileyCrossover.Biquad slapHfShelf = new LinkwitzRileyCrossover.Biquad();
     private final float[] linkedTmp = new float[2];
     private final float[] decoded = new float[2];
+    private float previousDirectL, previousDirectR, heldL, heldR, continuity;
+    private boolean missingInput;
     private final OnePoleSmoother echoDepthSmooth = new OnePoleSmoother(0f, 44100f, 180f);
     private final OnePoleSmoother distantWallDepthSmooth = new OnePoleSmoother(0f, 44100f, 220f);
     private final OnePoleSmoother earlyGainSmooth = new OnePoleSmoother(0f, 44100f, 180f);
@@ -138,6 +185,7 @@ final class ConcertFieldRenderer {
     private float sampleRate = 44100f;
     private int channelsIn = 2;
     private boolean outdoorDry;
+    private boolean roomInitialized;
     private volatile float lastWetSmoothed;
     private volatile float lastDiscreteReflectionDepth;
     private volatile float lastDirectRms;
@@ -180,6 +228,7 @@ final class ConcertFieldRenderer {
         densSmooth.setTau(this.sampleRate, 400f);
         hfSmooth.setTau(this.sampleRate, 400f);
         wetSmooth.setTau(this.sampleRate, 380f);
+        roomBassCut.setHighpass(this.sampleRate, 78f, 0.707f);
         wetAirLp.setCutoff(this.sampleRate, 3200f);
         earlyLp.setCutoff(this.sampleRate, 1800f);
         slapPreLp.setCutoff(this.sampleRate, 1400f);
@@ -196,6 +245,7 @@ final class ConcertFieldRenderer {
      */
     public synchronized void clearWetReverbState() {
         try {
+            roomInitialized = false;
             fdn.clear();
         } catch (Throwable ignored) {
         }
@@ -217,6 +267,9 @@ final class ConcertFieldRenderer {
         for (VoiceDsp voice : voices)
             if (voice != null)
                 voice.wallEcho.clear();
+        previousDirectL = previousDirectR = continuity = 0;
+        missingInput = false;
+        roomBassCut.reset();
         wetAirLp.reset();
         earlyLp.reset();
         slapPreLp.reset();
@@ -268,10 +321,11 @@ final class ConcertFieldRenderer {
                     voices[slot].configure(sampleRate, config);
                 }
                 voices[slot].resetSoft();
+                if (lastRoomSnapshot.tracedEnergy) voices[slot].reverbSendSmooth.reset(p.reverbSend);
             }
             VoiceDsp voice = voices[slot];
             voice.targetActive = 1;
-            voice.bindSlow(p, sampleRate, config, outdoorDry);
+            voice.bindSlow(p, sampleRate, config, outdoorDry, lastRoomSnapshot.tracedEnergy);
             if (liveListener)
                 voice.updateLiveGeometry(listener, p, sampleRate, config);
             else
@@ -299,18 +353,37 @@ final class ConcertFieldRenderer {
                 voices[v].wallEcho.prepare(voices[v].wallPaths, listener, safeFrames);
             }
         }
-        float field = RoomSemantics.diffuseFieldSupport(lastRoomSnapshot);
-        float wetAmt = Math.max(0f, lastWetSmoothed);
-        float earlyBase = MathHelper.clamp(earlyGainSmooth.get(), 0.05f, 2.0f);
-        float earlyG = earlyBase * (0.045f + 0.075f * wetAmt);
-        float fdnBoost = RoomSemantics.lateReverbOutputGain(lastRoomSnapshot, wetAmt);
-        float slapMix = DiscreteReflectionBalance.slapMix(wetAmt);
-        // Once measured early paths are available, keep the synthetic wall clusters as a quiet
-        // residual. Let their scattered energy seed the diffuse field instead of repeating the beat.
-        float measuredCoverage = measuredWallBlend.processBlock(field * measuredRoomGain / Math.max(1e-6f, totalRoomGain), safeFrames);
-        float distantWallMix = DiscreteReflectionBalance.distantWallMix(wetAmt) * (1f - 0.78f*measuredCoverage);
-        slapMix *= 1f - 0.65f * measuredCoverage;
-        directionalEarly.prepare(lastRoomSnapshot, liveListener ? listener.yawDeg : 0f, sampleRate, safeFrames);
+        if (config.naturalTuning) roleMix.balance(voices, boundSlots, boundCount);
+        boolean measured = config.naturalTuning && lastRoomSnapshot.tracedEnergy;
+        float field = measured ? lastRoomSnapshot.lateRefGain : RoomSemantics.diffuseFieldSupport(lastRoomSnapshot);
+        // Traced paths already include propagation and wall loss. Only compatibility
+        // inputs without a trace use the procedural early, slap and distant-wall layers.
+        float earlyG=0, slapMix=0, distantWallMix=0, measuredCoverage=0, fdnBoost=1.55f;
+        if (!measured) {
+            float wetAmt = Math.max(0f, lastWetSmoothed);
+            float earlyBase = MathHelper.clamp(earlyGainSmooth.get(), 0.05f, 2.0f);
+            earlyG = earlyBase * (0.045f + 0.075f * wetAmt);
+            fdnBoost = RoomSemantics.lateReverbOutputGain(lastRoomSnapshot, wetAmt);
+            slapMix = DiscreteReflectionBalance.slapMix(wetAmt);
+            if (config.naturalTuning) {
+                // Preserve measured wall times and directions. Keep the synthetic delayed repeat behind them.
+                float openness = RoomSemantics.outdoorDryness(lastRoomSnapshot);
+                float roomSupport = 1f - 0.75f * openness;
+                earlyG *= roomSupport;
+                fdnBoost *= (0.94f - 0.23f * field) * roomSupport;
+                slapMix *= (0.50f + 0.24f * field) * roomSupport;
+            }
+            // Once measured early paths are available, keep the synthetic wall clusters as a quiet
+            // residual. Let their scattered energy seed the diffuse field instead of repeating the beat.
+            measuredCoverage = measuredWallBlend.processBlock(field * measuredRoomGain / Math.max(1e-6f, totalRoomGain), safeFrames);
+            distantWallMix = DiscreteReflectionBalance.distantWallMix(wetAmt) * (1f - 0.78f*measuredCoverage);
+            slapMix *= 1f - 0.65f * measuredCoverage;
+            if (config.naturalTuning) {
+                earlyG *= 1f - 0.55f * measuredCoverage;
+                distantWallMix *= 0.78f;
+            }
+            directionalEarly.prepare(lastRoomSnapshot, liveListener ? listener.yawDeg : 0f, sampleRate, safeFrames);
+        }
         float directionalWeight = 0f;
         for (float energy : lastRoomSnapshot.wallEnergy) directionalWeight += energy;
         float diffuseEarly = 1f - 0.70f * Math.min(1f, directionalWeight);
@@ -336,7 +409,7 @@ final class ConcertFieldRenderer {
                 int v = boundSlots[slot];
                 VoiceDsp dsp = voices[v];
                 float active = dsp.activeSmooth.process(dsp.targetActive);
-                if (active < 1e-4f || dsp.targetActive == 0f || !hasSample) {
+                if (active < 1e-4f || (!config.naturalTuning && dsp.targetActive == 0f) || !hasSample) {
                     dsp.gainSmooth.process(0f);
                     dsp.feedIdle();
                     // A dropout stops excitation. Already travelling reflections still arrive on time.
@@ -357,7 +430,7 @@ final class ConcertFieldRenderer {
                 float inL = decoded[0];
                 float inR = decoded[1];
                 float mono = dsp.pickStereoFeed(inL, inR);
-                mono = dsp.band.process(mono);
+                mono = dsp.processBand(mono, subBlend, twBlend);
 
                 float en = switch (dsp.role) {
                     case LINE_ARRAY -> roleMix.lineValue;
@@ -419,11 +492,14 @@ final class ConcertFieldRenderer {
                     float roomTarget = dsp.targetRoomGain * active * roleBus;
                     float roomGain = dsp.roomGainSmooth.process(roomTarget);
                     float roomWeight = roomGain * RoomFieldModel.enhancedSend(send) * effectiveDiffuse;
+                    if (config.naturalTuning) roomWeight *= (float) Math.sqrt(en);
                     // 高音单元带着 presence/air 架，整段进 wet 会把齿音/镲片原样送进 delay
                     if (tw) {
                         roomWeight *= 0.28f;
                     }
-                    dsp.wallEcho.process(delayedProgram * roomGain * en, wallLR);
+                    float reflection = delayedProgram * roomGain * en;
+                    if (config.naturalTuning && tw) reflection *= 0.45f;
+                    dsp.wallEcho.process(reflection, wallLR);
                     wallL += wallLR[0];
                     wallR += wallLR[1];
                     // A separated source excites this room through its measured partition.
@@ -466,38 +542,61 @@ final class ConcertFieldRenderer {
 
             // —— 软件混响：先 HF 架 + 空气，再 early / slap / FDN ——
             // 镲片/齿音后的「亮闪」= 离散 delay 保留了 5–8k 瞬态，不是单靠 depth
-            float lfe = lfeBusLimiter.process(lfeMono);
+            float lfe = config.naturalTuning ? lfeMono : lfeBusLimiter.processLegacy(lfeMono);
             float wetShelved = wetHfShelf.process(dryMono);
             float wetIn = wetAirLp.process(wetShelved);
             wetMono[i] = wetIn;
             roomExcitationEnergy += wetIn * (double) wetIn;
 
             // early：更暗、更弱 — 短 delay 对 sibilance 同样像「第二条嘶」
-            float earlyIn = earlyLp.process(wetShelved);
-            directionalEarly.process(earlyIn, earlyLR);
-            float eL = (earlyTapL.process(earlyIn) * diffuseEarly + earlyLR[0]) * earlyG;
-            float eR = (earlyTapR.process(earlyIn) * diffuseEarly * 1.04f + earlyLR[1]) * earlyG;
+            float eL = 0, eR = 0, slapL = 0, slapR = 0, scatteredWall = 0;
+            if (!measured) {
+                float earlyIn = earlyLp.process(wetShelved);
+                directionalEarly.process(earlyIn, earlyLR);
+                eL = (earlyTapL.process(earlyIn) * diffuseEarly + earlyLR[0]) * earlyG;
+                eR = (earlyTapR.process(earlyIn) * diffuseEarly * 1.04f + earlyLR[1]) * earlyG;
 
-            // slap：入线已多极点 + 内部再砍；总线只给「墙体感」
-            float slapShelved = slapHfShelf.process(slapMono);
-            float slapIn = slapPreLp.process(slapShelved);
-            slapEcho.process(slapIn, slapLR);
-            float slapL = slapLR[0] * slapMix;
-            float slapR = slapLR[1] * slapMix;
-            slapEnergy += 0.5 * (slapL * (double) slapL + slapR * (double) slapR);
+                // slap：入线已多极点 + 内部再砍；总线只给「墙体感」
+                float slapShelved = slapHfShelf.process(slapMono);
+                float slapIn = slapPreLp.process(slapShelved);
+                slapEcho.process(slapIn, slapLR);
+                slapL = slapLR[0] * slapMix;
+                slapR = slapLR[1] * slapMix;
+                slapEnergy += 0.5 * (slapL * (double) slapL + slapR * (double) slapR);
 
-            // 远墙层有自己的渐暗滤波，不能再串 slap 预低通，否则会形成 6/8 极过度滤波。
-            distantWalls.process(wetShelved, distantWallLR);
+                // 远墙层有自己的渐暗滤波，不能再串 slap 预低通，否则会形成 6/8 极过度滤波。
+                distantWalls.process(wetShelved, distantWallLR);
 
-            // Discrete slap keeps its own dark chain. The diffuse field retains mid/high energy at
-            // onset, with frequency-dependent losses taking effect on each feedback traversal.
-            float scatteredWall = measuredCoverage * 0.15f * (distantWallLR[0] + distantWallLR[1]);
-            fdn.process(wetIn + field * 0.67f * (dryMono - wetIn) + subRoom + scatteredWall, reverbLR);
+                // Discrete slap keeps its own dark chain. The diffuse field retains mid/high energy at
+                // onset, with frequency-dependent losses taking effect on each feedback traversal.
+                scatteredWall = measuredCoverage * 0.15f * (distantWallLR[0] + distantWallLR[1]);
+            }
+            float diffuse = wetIn + field * 0.67f * (dryMono - wetIn) + subRoom + scatteredWall;
+            fdn.process(config.naturalTuning ? roomBassCut.process(diffuse) : diffuse, reverbLR);
             // 晚混响主体：FDN 内部已做体积稀释，输出端只补长 RT 大空间的可闻包围感
             float wL = reverbLR[0] * fdnBoost;
             float wR = reverbLR[1] * fdnBoost;
 
             mainBusLimiter.process(sumL, sumR, linkedTmp);
+            if (config.naturalTuning) {
+                // No new programme after dropout. Bridge the last sample for 3 ms without gating the room tail.
+                boolean gap = !hasSample;
+                if (missingInput != gap) {
+                    heldL = previousDirectL;
+                    heldR = previousDirectR;
+                    missingInput = gap;
+                    continuity = 1f;
+                }
+                if (continuity > 0f) {
+                    float a = continuity;
+                    linkedTmp[0] = (linkedTmp[0] + lfe) * (1f-a) + heldL * a;
+                    linkedTmp[1] = (linkedTmp[1] + lfe) * (1f-a) + heldR * a;
+                    lfe = 0f;
+                    continuity = Math.max(0f, continuity - 1f / (0.003f * sampleRate));
+                }
+                previousDirectL = linkedTmp[0] + lfe;
+                previousDirectR = linkedTmp[1] + lfe;
+            }
             directEnergy += 0.5 * (linkedTmp[0] * (double) linkedTmp[0]
                     + linkedTmp[1] * (double) linkedTmp[1]);
             lateRoomL[i] = distantWallLR[0] * distantWallMix + wL;
@@ -512,17 +611,20 @@ final class ConcertFieldRenderer {
         lastRoomExcitationRms = (float) Math.sqrt(roomExcitationEnergy / Math.max(1, safeFrames));
         lastLateRoomRms = (float) Math.sqrt(lateRoomEnergy / Math.max(1, safeFrames));
         lastSlapRms = (float) Math.sqrt(slapEnergy / Math.max(1, safeFrames));
-        float presenceTarget = RoomFieldModel.latePresenceRatio(room);
-        lastRoomPresenceGain = roomPresence.update(
-                lastDirectRms, lastLateRoomRms, presenceTarget, safeFrames, sampleRate);
+        lastRoomPresenceGain = 1f;
+        if (!measured) {
+            float presenceTarget = RoomFieldModel.latePresenceRatio(room);
+            lastRoomPresenceGain = roomPresence.update(
+                    lastDirectRms, lastLateRoomRms, presenceTarget, safeFrames, sampleRate);
 
-        // In a large enclosure the room transfer should also hold during gaps between notes.
-        // Reduce the old level-follower's programme-dependent change to the decay envelope.
-        lastRoomPresenceGain += field * (1.15f - lastRoomPresenceGain);
+            // In a large enclosure the room transfer should also hold during gaps between notes.
+            // Reduce the old level-follower's programme-dependent change to the decay envelope.
+            lastRoomPresenceGain += field * (1.15f - lastRoomPresenceGain);
+        }
         for (int i = 0; i < safeFrames; i++) {
             mixL[i] += lateRoomL[i] * lastRoomPresenceGain;
             mixR[i] += lateRoomR[i] * lastRoomPresenceGain;
-            wetMono[i] *= Math.max(0.08f, lastWetSmoothed);
+            wetMono[i] *= measured ? lastWetSmoothed : Math.max(0.08f, lastWetSmoothed);
         }
     }
 
@@ -557,6 +659,27 @@ final class ConcertFieldRenderer {
         lastRoomSnapshot = room;
         int n = Math.max(1, frames);
 
+        boolean measured = config.naturalTuning && room.tracedEnergy;
+        if (measured && !roomInitialized) {
+            hfSmooth.reset(room.hfGain);
+            wetSmooth.reset(config.wetMixCap * room.lateRefGain);
+            rtSmooth.reset(room.rt60);
+            earlyDelaySmooth.reset(room.lateRefDelaySec);
+        }
+        roomInitialized = true;
+        fdn.useMeasuredDecay(measured);
+        if (measured) {
+            float high = hfSmooth.processBlock(room.hfGain, n);
+            wetAirLp.setCutoff(sampleRate, 1600f + 5500f * high);
+            wetHfShelf.setHighshelf(sampleRate, Math.min(4000f, sampleRate * 0.4f), 0.75f, -9f * (1f - high));
+            lastWetSmoothed = wetSmooth.processBlock(config.wetMixCap * room.lateRefGain, n);
+            lastDiscreteReflectionDepth = room.earlyRefGain;
+            float pre = earlyDelaySmooth.processBlock(room.lateRefDelaySec, n);
+            fdn.setTracedTreble(room.lateTrebleSurvival);
+            fdn.setRoomParams(rtSmooth.processBlock(room.rt60, n), lastWetSmoothed, pre,
+                    room.density, room.diffusion, high, room.meanFreePath);
+            return;
+        }
         float dryN = RoomSemantics.outdoorDryness(room);
         // 软件混响路径：湿比略抬，保证洞内尾巴可闻
         float wetTarget = RoomSemantics.wetTarget(room, config.wetMixCap);
@@ -744,7 +867,17 @@ final class ConcertFieldRenderer {
         FractionalDelay itdDelayL, itdDelayR;
         final OnePoleLowpass roomTransmission = new OnePoleLowpass();
         final OnePoleLowpass headLow = new OnePoleLowpass();
-        final RoleBandProcessor band = new RoleBandProcessor();
+        RoleBandProcessor band = new RoleBandProcessor();
+        RoleBandProcessor previousBand;
+        int fadeLeft, fadeLength;
+
+        float processBand(float sample, float subBlend, float twBlend) {
+            float next = band.process(sample);
+            if (fadeLeft == 0) return next;
+            previousBand.setCompanionBlend(subBlend, twBlend);
+            float old = previousBand.process(sample);
+            return next + (old - next) * (fadeLeft-- / (float) fadeLength);
+        }
         final SpecularEchoes wallEcho = new SpecularEchoes();
         List<WallReturnSolver.Return> wallPaths = List.of();
         final WallTransmissionFilter wallFilter = new WallTransmissionFilter();
@@ -835,7 +968,14 @@ final class ConcertFieldRenderer {
             wallDiffuseSmooth.setMaxDeltaPerSample(0.00006f);
 
             wallFilter.configure(sr);
-            band.configure(sr, RadiatorRole.SURROUND, subHz, twHz, SoundProfile.FULL);
+            if (cfg.naturalTuning) {
+                previousBand = new RoleBandProcessor();
+                fadeLength = Math.round(0.025f * sr);
+                activeSmooth.setTau(sr, 28f);
+                gainSmooth.setTau(sr, 65f);
+                roomGainSmooth.setTau(sr, 80f);
+            }
+            band.configure(sr, RadiatorRole.SURROUND, subHz, twHz, SoundProfile.FULL, cfg.naturalTuning);
             bandRole = RadiatorRole.SURROUND;
             bandProfile = SoundProfile.FULL;
         }
@@ -848,6 +988,7 @@ final class ConcertFieldRenderer {
             wallEcho.clear();
             wallPaths = List.of();
             if (itdDelayR != null) itdDelayR.clear();
+            fadeLeft = 0;
             band.reset();
             wallFilter.reset();
             targetActive = 0f;
@@ -877,6 +1018,7 @@ final class ConcertFieldRenderer {
             wallEcho.clear();
             wallPaths = List.of();
             if (itdDelayR != null) itdDelayR.clear();
+            fadeLeft = 0;
             band.reset();
             wallFilter.reset();
             gainSmooth.reset(0f);
@@ -895,13 +1037,20 @@ final class ConcertFieldRenderer {
             radSmooth = 1f;
         }
 
-        void bindSlow(ParameterBank.RadiatorParams p, float sr, SoundfieldConfig cfg, boolean outdoor) {
+        void bindSlow(ParameterBank.RadiatorParams p, float sr, SoundfieldConfig cfg, boolean outdoor, boolean traced) {
             RadiatorRole newRole = p.role != null ? p.role : RadiatorRole.SURROUND;
             SoundProfile newProfile = p.profile != null ? p.profile : SoundProfile.FULL;
             if (newRole != role || newRole != bandRole || newProfile != bandProfile) {
                 role = newRole;
                 bandProfile = newProfile;
-                band.configure(sr, role, subHz, twHz, newProfile);
+                if (cfg.naturalTuning) {
+                    RoleBandProcessor spare = previousBand;
+                    previousBand = band;
+                    band = spare;
+                    band.reset();
+                    fadeLeft = activeSmooth.get() > 0.01f ? fadeLength : 0;
+                }
+                band.configure(sr, role, subHz, twHz, newProfile, cfg.naturalTuning);
                 bandRole = role;
             }
             channelMode = p.channelMode != null ? p.channelMode : SpeakerChannelMode.BOTH;
@@ -924,15 +1073,20 @@ final class ConcertFieldRenderer {
             targetWallDiffuseScale = finiteClamp(p.occludedDiffuseScale, 0.08f, 1f, 1f);
 
             // 湿送以 ParameterBank 为准（已含 outdoorDryness 缩放），禁止 outdoor 硬置 0
-            float send = Math.max(0.06f, Math.min(1f, p.reverbSend > 0.02f ? p.reverbSend : 0.55f));
+            float send = traced ? finiteClamp(p.reverbSend, 0, 1, 0)
+                    : Math.max(0.06f, Math.min(1f, p.reverbSend > 0.02f ? p.reverbSend : 0.55f));
             if (role == RadiatorRole.SUBWOOFER) {
                 send *= 0.22f;
             } else if (role == RadiatorRole.LINE_ARRAY) {
                 send = Math.min(1f, send * 1.08f);
             }
             // 真开阔再略收一点，但仍保留路径耦合尾巴
-            if (outdoor) {
+            if (outdoor && !cfg.naturalTuning) {
                 send = Math.max(0.06f, send * 0.85f);
+            }
+            if (cfg.naturalTuning) {
+                if (newProfile == SoundProfile.VOCAL) send *= 0.82f;
+                if (newProfile == SoundProfile.AMBIENT) send = Math.min(1f, send * 1.22f);
             }
             targetReverbSend = send;
 

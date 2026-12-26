@@ -144,15 +144,16 @@ public class ClientConcertAudioManager {
      * @param pitch              音高调整
      * @param profile            音效配置
      */
-    public void playSpeaker(BlockPos consolePos, BlockPos speakerPos, String audioSource, String sourceUrl,
+    public synchronized void playSpeaker(BlockPos consolePos, BlockPos speakerPos, String audioSource, String sourceUrl,
             long scheduledStartTime, long timelineStartTime,
             long packetSentTime, long packetReceivedAtMs,
             long syncEpoch, int syncGroupSize,
             int volume, float pitch, int range, SoundProfile profile, SpeakerChannelMode channelMode) {
+        if ("local".equalsIgnoreCase(audioSource) && !MinecraftClient.getInstance().isInSingleplayer()) return;
         long normalizedEpoch = Math.max(1L, syncEpoch);
         int normalizedGroupSize = Math.max(1, syncGroupSize);
         BlockPos previousConsoleOwner = speakerOwnerConsoles.get(speakerPos);
-        if (consolePos != null && previousConsoleOwner != null && !previousConsoleOwner.equals(consolePos)) {
+        if (consolePos != null && previousConsoleOwner != null && !STAGE_WEB_SESSION_KEY.equals(previousConsoleOwner) && !previousConsoleOwner.equals(consolePos)) {
             speakerSyncEpochs.remove(speakerPos);
             speakerSourceArbiters.remove(speakerPos);
         }
@@ -274,13 +275,15 @@ public class ClientConcertAudioManager {
                 localTimelineStartMs,
                 expectedGroupSize,
                 ended -> {
-                    consoleSessions.remove(sessionKey, ended);
-                    for (Map.Entry<BlockPos, ConcertPlaybackSession> e : new ConcurrentHashMap<>(speakerSessions)
-                            .entrySet()) {
-                        if (e.getValue() == ended) {
-                            speakerSessions.remove(e.getKey(), ended);
-                            speakerSpatialStates.remove(e.getKey());
-                            speakerOwnerConsoles.remove(e.getKey());
+                    synchronized (this) {
+                        consoleSessions.remove(sessionKey, ended);
+                        for (Map.Entry<BlockPos, ConcertPlaybackSession> e : new ConcurrentHashMap<>(speakerSessions)
+                                .entrySet()) {
+                            if (e.getValue() == ended && speakerSessions.remove(e.getKey(), ended)) {
+                                SoundfieldEngine.get().removeRadiator(e.getKey());
+                                speakerSpatialStates.remove(e.getKey());
+                                speakerOwnerConsoles.remove(e.getKey());
+                            }
                         }
                     }
                 });
@@ -311,6 +314,8 @@ public class ClientConcertAudioManager {
                 packetReceivedLocalMs,
                 localOneWayLatencyCompMs);
 
+        Long measured = com.example.stagelink.StageClient.clockOffset();
+        if (measured != null) estimatedOffset = measured;
         if (epochKey == null || epochKey.epoch <= 0L || epochKey.timelineStartServerMs <= 0L) {
             return estimatedOffset;
         }
@@ -412,11 +417,13 @@ public class ClientConcertAudioManager {
     /**
      * 停止所有音箱的播放
      */
-    public void stopAll() {
+    public synchronized void stopAll() {
         LOGGER.info("[ClientConcertAudioManager] 停止所有共享会话，音箱数=" + speakerSessions.size()
                 + "，会话数=" + consoleSessions.size());
 
+        activeWorld = null;
         stageWebSession = null;
+        StageEnvelope.routeWeb(null,null);
         for (ConcertPlaybackSession session : new ConcurrentHashMap<>(consoleSessions).values()) {
             session.stop();
         }
@@ -458,9 +465,19 @@ public class ClientConcertAudioManager {
     /**
      * 客户端每 tick：刷新辐射体并触发声场传播调度。
      */
+    private Object activeWorld;
+
     public void clientTick() {
+        var currentWorld = MinecraftClient.getInstance().world;
+        if (currentWorld != activeWorld) {
+            if (activeWorld != null) {
+                stopAll();
+                StageCefAudioBridge.get().stopAll();
+            }
+            activeWorld = currentWorld;
+        }
         // 无共享会话时不刷新辐射体 / 不调度声场（进档空白期零开销）
-        if (speakerSessions.isEmpty() && consoleSessions.isEmpty()) {
+        if (speakerSessions.isEmpty() && consoleSessions.isEmpty() && micOnly.isEmpty()) {
             return;
         }
         refreshActiveRadiatorsFromWorld();
@@ -471,13 +488,41 @@ public class ClientConcertAudioManager {
      * 渲染帧：更新听者姿态（位置/朝向）。
      */
     public void renderTick() {
-        if (speakerSessions.isEmpty() && consoleSessions.isEmpty()) {
+        if (speakerSessions.isEmpty() && consoleSessions.isEmpty() && micOnly.isEmpty()) {
             return;
         }
         SoundfieldEngine.get().renderTick();
     }
 
+    private java.util.Set<BlockPos> micOnly=java.util.Set.of();
+
+    // Called on the client thread. A microphone never takes over a music session.
+    public BlockPos micOwner(BlockPos desk,java.util.Set<BlockPos> boxes) {
+        for (var pos:boxes) if (STAGE_WEB_SESSION_KEY.equals(speakerOwnerConsoles.get(pos))) return STAGE_WEB_SESSION_KEY;
+        return desk;
+    }
+
+    public void patchMicrophones(java.util.Map<BlockPos,BlockPos> patch) {
+        var world=MinecraftClient.getInstance().world;
+        var current=new java.util.HashSet<BlockPos>();
+        if(world!=null) patch.forEach((pos,desk)->{
+            if(speakerSessions.containsKey(pos)) return;
+            if(!(LoadedWorldAccess.getBlockEntity(world,pos) instanceof SpeakerBlockEntity s)) return;
+            if(s.getConsolePos()!=null && !desk.equals(s.getConsolePos())) return;
+            var state=new SpeakerSpatialState(s.getVolume(),s.getRange(),s.getSoundProfile(),s.getChannelMode());
+            pushRadiatorToSoundfield(pos,state,desk);
+            current.add(pos);
+        });
+        for(var old:micOnly) if(!current.contains(old) && !speakerSessions.containsKey(old))
+            SoundfieldEngine.get().removeRadiator(old);
+        micOnly=current;
+    }
+
     private void pushRadiatorToSoundfield(BlockPos speakerPos, SpeakerSpatialState spatial) {
+        pushRadiatorToSoundfield(speakerPos,spatial,speakerOwnerConsoles.get(speakerPos));
+    }
+
+    private void pushRadiatorToSoundfield(BlockPos speakerPos, SpeakerSpatialState spatial,BlockPos owner) {
         if (speakerPos == null || spatial == null) {
             return;
         }
@@ -526,7 +571,7 @@ public class ClientConcertAudioManager {
                 spatial.range,
                 delayMs,
                 spatial.channelMode,
-                spatial.profile, speakerOwnerConsoles.get(speakerPos), arrayLayer);
+                spatial.profile, owner, arrayLayer);
     }
 
     private void refreshActiveRadiatorsFromWorld() {
@@ -543,7 +588,7 @@ public class ClientConcertAudioManager {
     /**
      * 舞台网页 CEF 流开始：挂入与音乐相同的 ConcertPlaybackSession 链路。
      */
-    public synchronized void startStageWebAudio(int sampleRate) {
+    public synchronized void startStageWebAudio(int sampleRate, BlockPos owner) {
         stopStageWebAudio();
 
         MinecraftClient client = MinecraftClient.getInstance();
@@ -554,6 +599,7 @@ public class ClientConcertAudioManager {
 
         List<SpeakerBlockEntity> speakers = scanClientSpeakers(
                 client.world, client.player.getBlockPos(), STAGE_WEB_SCAN_RANGE);
+        speakers.removeIf(s -> !java.util.Objects.equals(owner,s.getConsolePos()));
         if (speakers.isEmpty()) {
             LOGGER.info("[ClientConcertAudioManager] STAGE WEB：附近无音箱");
             return;
@@ -569,19 +615,22 @@ public class ClientConcertAudioManager {
                 group,
                 sr,
                 ended -> {
-                    if (stageWebSession == ended) {
-                        stageWebSession = null;
-                    }
-                    consoleSessions.remove(STAGE_WEB_SESSION_KEY, ended);
-                    for (Map.Entry<BlockPos, ConcertPlaybackSession> e
-                            : new ConcurrentHashMap<>(speakerSessions).entrySet()) {
-                        if (e.getValue() == ended) {
-                            speakerSessions.remove(e.getKey(), ended);
-                            speakerSpatialStates.remove(e.getKey());
-                            speakerOwnerConsoles.remove(e.getKey());
-                            AudioSourceArbiter arbiter = speakerSourceArbiters.get(e.getKey());
-                            if (arbiter != null) {
-                                arbiter.clearStageIfOwned();
+                    synchronized (this) {
+                        if (stageWebSession == ended) {
+                            stageWebSession = null;
+                            StageEnvelope.routeWeb(null,null);
+                        }
+                        consoleSessions.remove(STAGE_WEB_SESSION_KEY, ended);
+                        for (Map.Entry<BlockPos, ConcertPlaybackSession> e
+                                : new ConcurrentHashMap<>(speakerSessions).entrySet()) {
+                            if (e.getValue() == ended && speakerSessions.remove(e.getKey(), ended)) {
+                                SoundfieldEngine.get().removeRadiator(e.getKey());
+                                speakerSpatialStates.remove(e.getKey());
+                                speakerOwnerConsoles.remove(e.getKey());
+                                AudioSourceArbiter arbiter = speakerSourceArbiters.get(e.getKey());
+                                if (arbiter != null) {
+                                    arbiter.clearStageIfOwned();
+                                }
                             }
                         }
                     }
@@ -589,6 +638,7 @@ public class ClientConcertAudioManager {
 
         consoleSessions.put(STAGE_WEB_SESSION_KEY, session);
         stageWebSession = session;
+        StageEnvelope.routeWeb(owner==null ? null : owner.asLong(), STAGE_WEB_SESSION_KEY.asLong());
 
         long now = System.currentTimeMillis();
         for (SpeakerBlockEntity speaker : speakers) {
@@ -631,6 +681,7 @@ public class ClientConcertAudioManager {
     public synchronized void stopStageWebAudio() {
         ConcertPlaybackSession session = stageWebSession;
         stageWebSession = null;
+        StageEnvelope.routeWeb(null,null);
         if (session != null) {
             try {
                 session.stop();
@@ -819,18 +870,7 @@ public class ClientConcertAudioManager {
         }
 
         String nextUrl = nextSong.playUrl != null ? nextSong.playUrl.trim() : "";
-        if (nextUrl.isBlank() && nextSong.id != null && !nextSong.id.isBlank()) {
-            String refreshed = NeteasePlaylistClient.refreshSongUrl(nextSong.id);
-            if (refreshed != null && !refreshed.isBlank()) {
-                nextUrl = refreshed.trim();
-            }
-        }
-
-        if (nextUrl.isBlank()) {
-            return;
-        }
-
-        AudioPlayer.preCacheNeteaseSongAsync(nextSong.id, nextUrl);
+        if (!com.example.stagelink.Asset.valid(nextUrl)) AudioPlayer.preCacheNeteaseSongAsync(nextSong.id, nextUrl);
     }
 
     private int resolveCurrentQueueIndexForPrecache(MusicConsoleBlockEntity console, List<String> queue,

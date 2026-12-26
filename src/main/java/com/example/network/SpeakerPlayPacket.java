@@ -157,6 +157,8 @@ public record SpeakerPlayPacket(
         if (!isWithinDeliveryRadius(player, speakerPos) || !ServerPlayNetworking.canSend(player, PACKET_ID)) {
             return;
         }
+        if ("local".equalsIgnoreCase(audioSource) && (player.getServerWorld().getServer().isDedicated()
+                || !player.getServerWorld().getServer().isHost(player.getGameProfile()))) return;
         SpeakerPlayPacket packet = new SpeakerPlayPacket(
                 consolePos, speakerPos, audioSource, sourceUrl, scheduledStartTime, timelineStartTime,
                 System.currentTimeMillis(),
@@ -171,5 +173,6 @@ public record SpeakerPlayPacket(
         var listener = ConcertAudioManager.listenerFor(player);
         ServerPlayNetworking.send(player, packet);
         listener.record(speakerPos, consolePos, syncEpoch);
+        com.example.stagelink.StageDirectory.delivered(player,consolePos,speakerPos);
     }
 }

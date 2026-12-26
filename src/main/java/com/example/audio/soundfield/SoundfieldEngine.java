@@ -158,15 +158,34 @@ public final class SoundfieldEngine {
 
     public void clearRadiators() {
         radiators.clear();
+        bank.publish(null, new ParameterBank.RadiatorParams[0]);
     }
 
-    public synchronized SoundfieldMixCoordinator.Handle beginSession(BlockPos owner, float sampleRate) {
+    public SoundfieldMixCoordinator.Handle beginSession(BlockPos owner,float sampleRate) {
+        return begin(owner,sampleRate,Input.PROGRAM);
+    }
+
+    public SoundfieldMixCoordinator.Handle beginMicrophone(BlockPos owner) {
+        return begin(owner,48000,Input.VOICE);
+    }
+
+    public SoundfieldMixCoordinator.Handle beginScreening(BlockPos owner) {
+        return begin(owner,48000,Input.FILM);
+    }
+
+    private enum Input { PROGRAM, VOICE, FILM }
+
+    private synchronized SoundfieldMixCoordinator.Handle begin(BlockPos owner,float sampleRate,Input input) {
         if (mixCoordinator == null || mixCoordinator.activeCount() == 0) {
             float outputRate = SoundfieldPipeline.chooseOutputRate(sampleRate);
             int capacity = Math.max(2048, Math.round(outputRate * 0.25f));
             mixCoordinator = new SoundfieldMixCoordinator(outputRate, capacity);
         }
-        SoundfieldMixCoordinator.Handle handle = mixCoordinator.open(owner, sampleRate);
+        SoundfieldMixCoordinator.Handle handle = switch (input) {
+            case PROGRAM -> mixCoordinator.open(owner, sampleRate);
+            case VOICE -> mixCoordinator.openMicrophone(owner);
+            case FILM -> mixCoordinator.openScreening(owner);
+        };
         if (mixWorker == null || !mixWorker.isAlive()) {
             mixWorker = new Thread(this::runMixWorker, "SoundfieldOutput");
             mixWorker.setDaemon(true);
@@ -174,6 +193,12 @@ public final class SoundfieldEngine {
         }
         wakeMixer();
         return handle;
+    }
+
+    public int queuedMs(SoundfieldMixCoordinator.Handle handle) {
+        var mix = mixCoordinator;
+        int input = mix == null ? -1 : mix.pendingMs(handle);
+        return input < 0 ? -1 : input + pipeline.queuedMs();
     }
 
     public void endSession(SoundfieldMixCoordinator.Handle handle) {
@@ -185,6 +210,11 @@ public final class SoundfieldEngine {
     public void endAllSessions() {
         SoundfieldMixCoordinator mix = mixCoordinator;
         if (mix != null) mix.clear();
+        clearRadiators();
+        listener.valid = false;
+        smoothedRoom.valid = false;
+        lastRoomBlendMs = 0L;
+        pipeline.end();
         sessionOpen = false;
         clearRayDebug();
         wakeMixer();
@@ -482,13 +512,14 @@ public final class SoundfieldEngine {
 
         List<HitPoint> sourceHits = DirectPathSolver.sourcePaths(hits, 64);
         Vec3d ear = new Vec3d(lis.x, lis.y, lis.z);
-        float support = RoomSemantics.diffuseFieldSupport(roomForMix);
+        // A wall can reflect sound in open air. Its two visible legs determine the arrival.
+        float support = roomForMix.tracedEnergy ? 0.52f : RoomSemantics.diffuseFieldSupport(roomForMix);
         List<WallReturnSolver.Plane> planes = cap > 0 && probe != null && lis.valid && config.pathTraceEnabled && support > 0.01f
                 ? WallReturnSolver.discover(hits) : List.of();
-        boolean outdoor = RoomSemantics.isOutdoorDry(roomForMix);
-        float enclosure = RoomSemantics.enclosure(roomForMix);
+        boolean outdoor = !roomForMix.tracedEnergy && RoomSemantics.isOutdoorDry(roomForMix);
+        float enclosure = roomForMix.tracedEnergy ? 0 : RoomSemantics.enclosure(roomForMix);
         // 听者露天只缩放湿送，不硬置 0 → 洞口仍有泄漏尾巴
-        float sendScale = RoomSemantics.reverbSendScale(roomForMix);
+        float sendScale = roomForMix.tracedEnergy ? 0 : RoomSemantics.reverbSendScale(roomForMix);
 
         for (int i = 0; i < cap; i++) {
             MergedRadiator m = merged.get(i);
@@ -532,20 +563,25 @@ public final class SoundfieldEngine {
                 occlusionPath = arr.occlusionPath != null
                         ? arr.occlusionPath : OcclusionPath.clear();
                 p.wallThickness = occlusionPath.solidLength();
-                p.directHf = outdoor && arr.wallThickness < 0.2f ? 1f : arr.directHf;
-                float base = Math.max(0.45f, arr.reverbSend);
-                float coupled = Math.min(1f, base + 0.55f * enclosure);
-                // 路径仍看到反射场时抬一点（音箱在洞内、听者在洞口）
-                if (arr.reverbSend > 0.2f) {
-                    coupled = Math.max(coupled, arr.reverbSend * 0.85f + 0.25f * enclosure);
+                if (roomForMix.tracedEnergy) {
+                    p.directHf = arr.directHf;
+                    p.reverbSend = arr.tracedSend;
+                } else {
+                    p.directHf = outdoor && arr.wallThickness < 0.2f ? 1f : arr.directHf;
+                    float base = Math.max(0.45f, arr.reverbSend);
+                    float coupled = Math.min(1f, base + 0.55f * enclosure);
+                    // 路径仍看到反射场时抬一点（音箱在洞内、听者在洞口）
+                    if (arr.reverbSend > 0.2f) {
+                        coupled = Math.max(coupled, arr.reverbSend * 0.85f + 0.25f * enclosure);
+                    }
+                    // 远处听者的路径耦合仍可略抬；renderer 的独立房间总线不再继承直达距离衰减。
+                    float dist = Math.max(0.5f, arr.distance);
+                    float farLift = 1f + enclosure * Math.min(0.55f, Math.max(0f, (dist - 6f) / 28f));
+                    p.reverbSend = Math.min(1f, Math.max(0.10f, coupled * sendScale * farLift));
                 }
-                // 远处听者的路径耦合仍可略抬；renderer 的独立房间总线不再继承直达距离衰减。
-                float dist = Math.max(0.5f, arr.distance);
-                float farLift = 1f + enclosure * Math.min(0.55f, Math.max(0f, (dist - 6f) / 28f));
-                p.reverbSend = Math.min(1f, Math.max(0.10f, coupled * sendScale * farLift));
                 // 墙损耗只由下方材料分频目标表达，禁止再用宽带 wallGain 二次削低频。
                 p.wallGain = 1f;
-                if (outdoor || !occlusionPath.occluded()) {
+                if (!roomForMix.tracedEnergy && (outdoor || !occlusionPath.occluded())) {
                     p.directHf = Math.max(p.directHf, 0.92f);
                 }
                 p.directGain = arr.directGain;
@@ -650,9 +686,12 @@ public final class SoundfieldEngine {
             Vec3d origin = new Vec3d(source.worldX + 0.7 * face.getOffsetX(), source.worldY,
                     source.worldZ + 0.7 * face.getOffsetZ());
             BlockPos cell = BlockPos.ofFloored(origin);
-            if (!probe.world().isChunkLoaded(cell)
-                    || !probe.world().getBlockState(cell).getCollisionShape(probe.world(), cell).isEmpty())
+            try {
+                if (!probe.world().isChunkLoaded(cell)
+                        || !probe.world().getBlockState(cell).getCollisionShape(probe.world(), cell).isEmpty()) continue;
+            } catch (RuntimeException unavailableShape) {
                 continue;
+            }
             // Independent small ray fan at the cabinet. A listener-side pillar alone is
             // insufficient reason to substitute another room's decay or wall directions.
             var local = new ListenerPathTracer(config)
@@ -663,10 +702,19 @@ public final class SoundfieldEngine {
             float coupling = (float) (0.65 * blocked / total);
             var combined = new RoomEstimate();
             combined.copyFrom(listenerRoom);
+            if (combined.tracedEnergy && local.tracedEnergy) {
+                combined.lateRefGain += coupling * (local.lateRefGain - combined.lateRefGain);
+            }
             combined.rt60 += coupling * (local.rt60 - combined.rt60);
             combined.hfGain += coupling * (local.hfGain - combined.hfGain);
             combined.lateTrebleSurvival += coupling * (local.lateTrebleSurvival - combined.lateTrebleSurvival);
-            for (var p : group) p.coupledRoom = combined;
+            for (var p : group) {
+                p.coupledRoom = combined;
+                // A fully partitioned source can still excite its own enclosure. Transmission
+                // loss is applied once, in the renderer, to this separate path.
+                if (p.occluded && combined.tracedEnergy)
+                    p.reverbSend = Math.max(p.reverbSend, coupling * local.lateRefGain);
+            }
         }
     }
 

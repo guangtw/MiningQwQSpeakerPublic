@@ -14,9 +14,13 @@ public class ModPackets {
 
         // 歌曲管理包
         AddSongPacket.register();
+        com.example.stagelink.StageSignal.register();
         SongListUpdatePacket.register();
         WorldLibrarySnapshotPacket.register();
         ConsoleQueueStatePacket.register();
+        StageRigPacket.register();
+        StageArtPacket.register();
+        LampEditPacket.register();
         WorldLibraryRequestPacket.register();
         WorldLibraryCommandPacket.register();
         ConsoleQueueCommandPacket.register();

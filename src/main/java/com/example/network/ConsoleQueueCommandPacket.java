@@ -26,7 +26,12 @@ public record ConsoleQueueCommandPacket(
         int targetIndex,
         String songId,
         PlaybackMode mode,
-        List<WorldSong> contextSongs) implements CustomPayload {
+        List<WorldSong> contextSongs, List<Integer> indices) implements CustomPayload {
+    public ConsoleQueueCommandPacket(BlockPos pos, Action action, long revision, long entry, int index,
+                                     String songId, PlaybackMode mode, List<WorldSong> songs) {
+        this(pos, action, revision, entry, index, songId, mode, songs, List.of());
+    }
+
     public enum Action {
         PLAY_CONTEXT,
         PLAY_NEXT,
@@ -34,7 +39,11 @@ public record ConsoleQueueCommandPacket(
         MOVE_ENTRY,
         REMOVE_ENTRY,
         CLEAR_UP_NEXT,
-        SET_MODE
+        SET_MODE, JUMP, INSERT_NOW, INSERT_NEXT, FAVORITE_RESULT, PLAY_LIBRARY, APPEND_LIBRARY, DELETE_LIBRARY, REMOVE_FROM_LIST;
+
+        private boolean usesIndices() {
+            return this == PLAY_LIBRARY || this == APPEND_LIBRARY || this == DELETE_LIBRARY || this == REMOVE_FROM_LIST;
+        }
     }
 
     public static final int MAX_CONTEXT_SONGS = 4096;
@@ -50,6 +59,8 @@ public record ConsoleQueueCommandPacket(
         contextSongs = contextSongs == null
                 ? List.of()
                 : List.copyOf(contextSongs.subList(0, Math.min(MAX_CONTEXT_SONGS, contextSongs.size())));
+        indices = List.copyOf(indices);
+        if (indices.size() > MAX_CONTEXT_SONGS) throw new IllegalArgumentException("Too many tracks");
         if (action == Action.PLAY_CONTEXT) {
             targetIndex = contextSongs.isEmpty() ? 0 : Math.max(0, Math.min(targetIndex, contextSongs.size() - 1));
         }
@@ -68,6 +79,11 @@ public record ConsoleQueueCommandPacket(
         buf.writeInt(targetIndex);
         buf.writeString(songId, 256);
         buf.writeEnumConstant(mode);
+        if (action.usesIndices()) {
+            buf.writeInt(indices.size());
+            for (int index : indices) buf.writeInt(index);
+            return;
+        }
         buf.writeInt(contextSongs.size());
         for (WorldSong song : contextSongs) {
             WorldLibrarySnapshotPacket.writeSong(buf, song);
@@ -85,6 +101,12 @@ public record ConsoleQueueCommandPacket(
         int count = buf.readInt();
         if (count < 0 || count > MAX_CONTEXT_SONGS) {
             throw new IllegalArgumentException("Invalid context size: " + count);
+        }
+        if (action.usesIndices()) {
+            var ids = new ArrayList<Integer>(count);
+            for (int i=0; i<count; i++) ids.add(buf.readInt());
+            return new ConsoleQueueCommandPacket(pos, action, expectedRevision, entryId, targetIndex,
+                    songId, mode, List.of(), ids);
         }
         ArrayList<WorldSong> songs = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
@@ -105,8 +127,53 @@ public record ConsoleQueueCommandPacket(
                         return;
                     }
 
+                    if (!ConsoleAccessControl.allow(context.player(), "queue", 50)) return;
+                    for (var track : packet.contextSongs()) {
+                        if (!com.example.stagelink.Asset.acceptable(track.id(),track.playUrl(),track.duration())) return;
+                    }
                     boolean synchronizedState = true;
                     switch (packet.action()) {
+                        case JUMP -> synchronizedState = console.jumpToEntry(packet.entryId(), packet.expectedRevision());
+                        case INSERT_NEXT, INSERT_NOW, FAVORITE_RESULT -> {
+                            if (packet.contextSongs().size() != 1) return;
+                            var song = packet.contextSongs().getFirst();
+                            if (!song.isValid()) return;
+                            if (packet.action() == Action.FAVORITE_RESULT) {
+                                var state = com.example.data.WorldMusicLibraryService.get(world);
+                                state.upsertCatalogSong(song);
+                                state.setFavorite(song.id(), true);
+                                console.refreshFromWorldLibrary();
+                                WorldLibraryCommandPacket.broadcastSnapshot(console, state);
+                            } else console.insertOnlineSong(song, packet.action() == Action.INSERT_NOW);
+                        }
+                        case PLAY_LIBRARY, APPEND_LIBRARY, DELETE_LIBRARY, REMOVE_FROM_LIST -> {
+                            var state = com.example.data.WorldMusicLibraryService.get(world);
+                            var snapshot = WorldLibrarySnapshotPacket.fromState(packet.consolePos(), state);
+                            if (packet.expectedRevision() != snapshot.revision() || packet.indices().isEmpty()) {
+                                ServerPlayNetworking.send(context.player(), snapshot);
+                                return;
+                            }
+                            var songs = new ArrayList<WorldSong>();
+                            for (int i : packet.indices()) {
+                                if (i < 0 || i >= snapshot.songs().size()) return;
+                                songs.add(snapshot.songs().get(i));
+                            }
+                            if (packet.action()==Action.REMOVE_FROM_LIST) {
+                                var remove=songs.stream().map(WorldSong::id).collect(java.util.stream.Collectors.toSet());
+                                if(!state.removeFromPlaylist(packet.songId(),remove)) return;
+                                console.refreshFromWorldLibrary();
+                                WorldLibraryCommandPacket.broadcastSnapshot(console,state);
+                            } else if (packet.action() == Action.PLAY_LIBRARY) {
+                                console.prepareMusicIntent();
+                                console.replacePlaybackContext(songs, packet.targetIndex());
+                            } else if (packet.action() == Action.APPEND_LIBRARY) {
+                                console.appendCatalogSongs(songs);
+                            } else {
+                                console.removeImportedSongs(songs.stream().map(WorldSong::id)
+                                        .collect(java.util.stream.Collectors.toSet()));
+                                WorldLibraryCommandPacket.broadcastSnapshot(console, state);
+                            }
+                        }
                         case PLAY_CONTEXT -> console.replacePlaybackContext(packet.contextSongs(), packet.targetIndex());
                         case PLAY_NEXT -> console.queuePlayNext(packet.songId());
                         case ADD_TO_END -> console.queueAddToEnd(packet.songId());

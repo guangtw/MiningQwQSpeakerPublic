@@ -41,6 +41,50 @@
       "apply": { "model": "miningqwq:block/scaffold_sw" }
     },
     {
+      "when": { "shape": "nse" },
+      "apply": { "model": "miningqwq:block/scaffold_nse" }
+    },
+    {
+      "when": { "shape": "nsw" },
+      "apply": { "model": "miningqwq:block/scaffold_nsw" }
+    },
+    {
+      "when": { "shape": "new" },
+      "apply": { "model": "miningqwq:block/scaffold_new" }
+    },
+    {
+      "when": { "shape": "sew" },
+      "apply": { "model": "miningqwq:block/scaffold_sew" }
+    },
+    {
+      "when": { "shape": "nsew" },
+      "apply": { "model": "miningqwq:block/scaffold_nsew" }
+    },
+    {
+      "when": { "shape": "joint_n" },
+      "apply": { "model": "miningqwq:block/scaffold_joint_n" }
+    },
+    {
+      "when": { "shape": "joint_s" },
+      "apply": { "model": "miningqwq:block/scaffold_joint_s" }
+    },
+    {
+      "when": { "shape": "joint_e" },
+      "apply": { "model": "miningqwq:block/scaffold_joint_e" }
+    },
+    {
+      "when": { "shape": "joint_w" },
+      "apply": { "model": "miningqwq:block/scaffold_joint_w" }
+    },
+    {
+      "when": { "shape": "joint_ns" },
+      "apply": { "model": "miningqwq:block/scaffold_joint_ns" }
+    },
+    {
+      "when": { "shape": "joint_ew" },
+      "apply": { "model": "miningqwq:block/scaffold_joint_ew" }
+    },
+    {
       "when": { "hang": "true" },
       "apply": { "model": "miningqwq:block/scaffold_hang" }
     }

@@ -1,0 +1,45 @@
+"""Read actual in-game captures. Do not modify the screenshots."""
+from PIL import Image
+
+
+def bands(path):
+    # Camera is centred on a north-facing 7x4 wall. Allow the 16:10 tab's black bars,
+    # the crosshair and the moving ribbon in the FFmpeg fixture.
+    with Image.open(path) as shot:
+        w, h = shot.size
+        result = []
+        for i, primary in enumerate((4, 2, 6, 1, 5, 3)):
+            x = round(w * (.5 + (i - 2.5) * .075))
+            count = 0
+            for row in range(26, 44):
+                rgb = shot.getpixel((x, round(h * row / 100)))[:3]
+                value = sum(bit for bit, channel in zip((4, 2, 1), rgb) if channel > 100)
+                if value == primary:
+                    count += 1
+            result.append(count)
+    return result
+
+
+def verify(folder, version):
+    samples = {name: bands(folder / (version + '-film-' + name + '.png'))
+               for name in ('wall', 'motion', 'pause', 'resume')}
+    assert min(min(samples[k]) for k in ('wall', 'motion', 'resume')) >= 9, samples
+    assert sum(samples['pause']) < 5, samples
+    return samples
+
+
+def transmitter(folder, version):
+    """Count the mint lamp pixels on the handheld, excluding the HUD and other players."""
+    counts = {}
+    for state in ('live', 'off'):
+        with Image.open(folder / (version + '-hand-' + state + '.png')) as shot:
+            w, h = shot.size
+            count = 0
+            for y in range(round(.72*h), round(.80*h)):
+                for x in range(round(.17*w), round(.26*w)):
+                    r,g,b = shot.getpixel((x, y))[:3]
+                    if g > 190 and g > r+75 and g > b+48:
+                        count += 1
+            counts[state] = count
+    assert counts['live'] > counts['off'] + 10, counts
+    return counts

@@ -4,7 +4,6 @@ import com.example.MiningQwQMod;
 
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Pattern;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -24,7 +23,6 @@ public final class NeteaseAccountGuard {
     /** 音质阶梯最大尝试档数（含首选） */
     public static final int MAX_QUALITY_ATTEMPTS = 3;
 
-    private static final Pattern AUTH_CODE = Pattern.compile("\"code\"\\s*:\\s*(?:301|302|401|403)(?=\\s*(?:[,}]|$))");
     private static final Map<String, CachedUrl> URL_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, Long> LAST_RESOLVE_AT = new ConcurrentHashMap<>();
     private static final AtomicLong CIRCUIT_OPEN_UNTIL = new AtomicLong(0L);
@@ -65,6 +63,10 @@ public final class NeteaseAccountGuard {
         if (songId == null || songId.isBlank() || url == null || url.isBlank()) {
             return;
         }
+        if (URL_CACHE.size() >= 512) {
+            URL_CACHE.values().removeIf(entry -> !entry.valid());
+            if (URL_CACHE.size() >= 512) URL_CACHE.keySet().stream().findFirst().ifPresent(URL_CACHE::remove);
+        }
         URL_CACHE.put(cacheKey(songId, level), new CachedUrl(url, level, br, trial,
                 System.currentTimeMillis() + URL_CACHE_TTL_MS));
     }
@@ -79,6 +81,7 @@ public final class NeteaseAccountGuard {
 
     public static void clearUrlCache() {
         URL_CACHE.clear();
+        LAST_RESOLVE_AT.clear();
     }
 
     /**
@@ -104,7 +107,13 @@ public final class NeteaseAccountGuard {
 
     public static void markResolved(String songId) {
         if (songId != null && !songId.isBlank()) {
-            LAST_RESOLVE_AT.put(songId.trim(), System.currentTimeMillis());
+            long now = System.currentTimeMillis();
+            if (LAST_RESOLVE_AT.size() >= 512) {
+                LAST_RESOLVE_AT.values().removeIf(time -> now - time >= MIN_RESOLVE_INTERVAL_MS);
+                if (LAST_RESOLVE_AT.size() >= 512)
+                    LAST_RESOLVE_AT.keySet().stream().findFirst().ifPresent(LAST_RESOLVE_AT::remove);
+            }
+            LAST_RESOLVE_AT.put(songId.trim(), now);
         }
     }
 
@@ -151,10 +160,22 @@ public final class NeteaseAccountGuard {
             return false;
         }
         String m = bodyOrMessage.toLowerCase(Locale.ROOT);
-        return AUTH_CODE.matcher(m).find()
-                || m.contains("notlogin")
+        if (m.stripLeading().startsWith("{")) {
+            try {
+                var root = com.google.gson.JsonParser.parseString(m).getAsJsonObject();
+                if (root.has("code")) {
+                    int code = root.get("code").getAsInt();
+                    if (code == 301 || code == 302 || code == 401 || code == 403) return true;
+                }
+                var message = root.has("message") ? root.get("message") : root.get("msg");
+                m = message != null && message.isJsonPrimitive() ? message.getAsString() : "";
+            } catch (RuntimeException malformed) {
+                return false;
+            }
+        }
+        return m.contains("notlogin")
                 || m.contains("not login")
-                || m.contains("登录")
+                || m.contains("未登录") || m.contains("登录失效")
                 || m.contains("请先登录")
                 || m.contains("token") && m.contains("invalid");
     }

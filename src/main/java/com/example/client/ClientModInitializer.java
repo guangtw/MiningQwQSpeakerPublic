@@ -45,6 +45,36 @@ public class ClientModInitializer implements net.fabricmc.api.ClientModInitializ
 
     @Override
     public void onInitializeClient() {
+        net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player,world,hand,hit)->{
+            if (world.isClient() && !player.isSpectator()) {
+                var held=player.getStackInHand(hand);
+                var pos=hit.getBlockPos();
+                var block=world.getBlockState(pos).getBlock();
+                boolean mic=held.isOf(com.example.block.ModItems.MICROPHONE)
+                        || held.isEmpty() && player.getOffHandStack().isOf(com.example.block.ModItems.MICROPHONE);
+                if (mic && block instanceof com.example.block.MusicConsoleBlock ||
+                        (mic || held.isEmpty() && !player.isSneaking()) &&
+                        (block==com.example.block.ModBlocks.MIC_MIXER || block==com.example.block.ModBlocks.MIC_RECEIVER ||
+                                block==com.example.block.ModBlocks.MIC_STAND)) {
+                    com.example.screen.MusicConsoleScreen.openMicrophones(pos);
+                    return net.minecraft.util.ActionResult.FAIL;
+                }
+            }
+            if(world.isClient() && player.getStackInHand(hand).isOf(com.example.block.ModItems.REMOTE_CONTROLLER)) {
+                var pos=hit.getBlockPos();
+                var block=world.getBlockState(pos).getBlock();
+                if (block instanceof com.example.block.StageLampBlock) {
+                    com.example.screen.MusicConsoleScreen.openStage(pos,pos,true);
+                    return net.minecraft.util.ActionResult.FAIL;
+                }
+                if (player.isSneaking() && block instanceof com.example.block.MusicConsoleBlock) {
+                    RemoteConsolePickerScreen.pin(pos);
+                    player.sendMessage(net.minecraft.text.Text.literal("已置顶控制台 "+pos.toShortString()),true);
+                    return net.minecraft.util.ActionResult.FAIL;
+                }
+            }
+            return net.minecraft.util.ActionResult.PASS;
+        });
         try {
             NeteaseAudioSourceConfig.ensureLoaded();
             ClientPerformanceConfig.ensureLoaded();
@@ -58,6 +88,7 @@ public class ClientModInitializer implements net.fabricmc.api.ClientModInitializ
         registerWebScreenRenderer();
         LineArrayModelPlugin.register();
         registerClientPacketHandlers();
+        com.example.network.SharedPlayUrlPacket.registerClient();
 
         registerWorldRenderHook();
         // P1：声场调试 HUD + /mqsf 命令 + 射线世界叠加
@@ -90,63 +121,47 @@ public class ClientModInitializer implements net.fabricmc.api.ClientModInitializ
             }
         });
 
-        ClientPlayConnectionEvents.JOIN.register(
-                (handler, sender, client) -> client.execute(() -> {
-                    ClientConcertAudioManager.getInstance().stopAll();
-                    StageCefAudioBridge.get().tryRegister();
-                }));
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+            synchronized (this) {
+                activeConnection = handler;
+                ClientConcertAudioManager.getInstance().stopAll();
+            }
+            client.execute(() -> {
+                if (activeConnection != handler) return;
+                clearWorldPresentation();
+                StageCefAudioBridge.get().tryRegister();
+            });
+        });
 
-        ClientPlayConnectionEvents.DISCONNECT
-                .register((handler, client) -> {
-                    // 单机退档：在任何 stop/音频清理之前先禁止 BE 脏写，缩短半截档窗口
-                    // （见 docs/save-corruption-lessons.md §3.2 / §3.3）
-                    try {
-                        if (client != null && (client.isInSingleplayer() || client.getServer() != null)) {
-                            SaveSafety.suppressDirtyWrites(true);
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                    StagePlaybackPresenter.cancelNavigationClock();
-                    // 音频清理移到独立 daemon 线程：渲染线程绝不在断开清理中阻塞
-                    // （历史炸档：渲染线程在 stopAll→endSession 等 pipeline 监视器，音频线程持锁卡在
-                    //  SourceDataLine.write() → 画面冻结 → 强杀 → 半截档/空世界）。
-                    // 语义与原 client.execute 一致：音频立即停（sessionOpen 同步置 false），
-                    // GL 资源 release() 内部已按线程自动调度到渲染线程。
-                    Thread cleanup = new Thread(() -> {
-                        try {
-                            MiningQwQMod.LOGGER.info("[QuitGuard] cleanup start (audio on bg thread)");
-                            try {
-                                ClientConcertAudioManager.getInstance().stopAll();
-                                MiningQwQMod.LOGGER.info("[QuitGuard] stopAll done");
-                            } catch (Throwable t) {
-                                MiningQwQMod.LOGGER.info("[QuitGuard] stopAll failed: " + t);
-                            }
-                            try {
-                                SoundfieldEngine.get().endAllSessions();
-                                MiningQwQMod.LOGGER.info("[QuitGuard] endSession done");
-                            } catch (Throwable t) {
-                                MiningQwQMod.LOGGER.info("[QuitGuard] endSession failed: " + t);
-                            }
-                            try {
-                                StageCefAudioBridge.get().stopAll();
-                                MiningQwQMod.LOGGER.info("[QuitGuard] bridge.stopAll done");
-                            } catch (Throwable t) {
-                                MiningQwQMod.LOGGER.info("[QuitGuard] bridge.stopAll failed: " + t);
-                            }
-                            try {
-                                StagePresentationDelay.get().release();
-                                MiningQwQMod.LOGGER.info("[QuitGuard] release done");
-                            } catch (Throwable t) {
-                                MiningQwQMod.LOGGER.info("[QuitGuard] release failed: " + t);
-                            }
-                            MiningQwQMod.LOGGER.info("[QuitGuard] cleanup done");
-                        } catch (Throwable t) {
-                            MiningQwQMod.LOGGER.info("[QuitGuard] cleanup fatal: " + t);
-                        }
-                    }, "MiningQwQ-QuitCleanup");
-                    cleanup.setDaemon(true);
-                    cleanup.start();
-                });
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            synchronized (this) {
+                if (activeConnection != handler) return;
+                activeConnection = null;
+                if (client.isInSingleplayer() || client.getServer() != null) {
+                    SaveSafety.suppressDirtyWrites(true);
+                }
+                ClientConcertAudioManager.getInstance().stopAll();
+                StageCefAudioBridge.get().stopAll();
+                com.example.network.SharedPlayUrlPacket.disconnectClient();
+            }
+            client.execute(() -> {
+                if (activeConnection == null) clearWorldPresentation();
+            });
+        });
+    }
+
+    private volatile Object activeConnection;
+
+    private static void clearWorldPresentation() {
+        StagePlaybackDirector.arm(null);
+        StagePlaybackPresenter.cancelNavigationClock();
+        StageLyricsPresenter.clear();
+        ScreenMediaProbeClient.clear();
+        StageBrowserHub.closeWorldSession();
+        AlbumArtCache.getInstance().clear();
+        StageColors.clear();
+        StagePresentationDelay.get().release();
+        com.example.client.render.field.FieldRenderers.releaseWorldBuffers();
     }
 
     private void registerWebScreenRenderer() {
@@ -179,6 +194,9 @@ public class ClientModInitializer implements net.fabricmc.api.ClientModInitializ
     }
 
     private void registerClientPacketHandlers() {
+        com.example.stagelink.StageClient.register();
+        ClientPlayNetworking.registerGlobalReceiver(com.example.network.StageArtPacket.ID,(packet,context) ->
+                context.client().execute(() -> StageColors.track(packet.console().asLong(),packet.url())));
         ScreenInputPacket.registerClientHandler();
 
         ClientPlayNetworking.registerGlobalReceiver(SpeakerPlayPacket.PACKET_ID, (packet, context) -> {
@@ -293,6 +311,13 @@ public class ClientModInitializer implements net.fabricmc.api.ClientModInitializ
             });
         });
 
+        ClientPlayNetworking.registerGlobalReceiver(com.example.network.StageRigPacket.PACKET_ID, (packet, context) ->
+                context.client().execute(() -> {
+                    if (context.client().player != null
+                            && context.client().player.currentScreenHandler instanceof MusicConsoleScreenHandler handler
+                            && Objects.equals(packet.pos(), handler.getConsolePos())) handler.updateRig(packet);
+                }));
+
         ClientPlayNetworking.registerGlobalReceiver(ConsoleQueueStatePacket.PACKET_ID, (packet, context) -> {
             context.client().execute(() -> {
                 if (context.client().player != null
@@ -318,7 +343,7 @@ public class ClientModInitializer implements net.fabricmc.api.ClientModInitializ
 
         ClientPlayNetworking.registerGlobalReceiver(RemoteConsoleListPacket.PACKET_ID, (packet, context) -> {
             context.client()
-                    .execute(() -> context.client().setScreen(new RemoteConsolePickerScreen(packet.consoles())));
+                    .execute(() -> RemoteConsolePickerScreen.open(packet.consoles()));
         });
     }
 }

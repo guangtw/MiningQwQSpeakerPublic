@@ -30,6 +30,9 @@ public class SpeakerScreen extends HandledScreen<SpeakerScreenHandler> {
     private static final int COLOR_TEXT_DIM = ConsoleTheme.TEXT_DIM;
     private static final int COLOR_OK = ConsoleTheme.ACCENT;
 
+    private int unmuted=100;
+    private String pending;
+    private long commitAt;
     private int currentVolume = 100;
     private int currentRange = 32;
     private int currentDelay = 0;
@@ -68,8 +71,7 @@ public class SpeakerScreen extends HandledScreen<SpeakerScreenHandler> {
 
     @Override
     protected void init() {
-        super.init();
-        clearChildren();
+
         SpeakerType screenType = handler.getSpeakerType();
         boolean lineArray = isLineArrayType(screenType);
 
@@ -91,6 +93,8 @@ public class SpeakerScreen extends HandledScreen<SpeakerScreenHandler> {
         int guiH = Math.max(minGuiHeight, Math.min(targetGuiHeight, height - 8));
         this.backgroundWidth = guiW;
         this.backgroundHeight = guiH;
+        super.init();
+        clearChildren();
 
         int left = (width - guiW) / 2;
         int top = (height - guiH) / 2;
@@ -108,7 +112,7 @@ public class SpeakerScreen extends HandledScreen<SpeakerScreenHandler> {
 
             @Override
             protected void applyValue() {
-                applySettings("音量已更新");
+                previewSettings("音量已更新");
             }
         };
         addDrawableChild(volumeSlider);
@@ -123,7 +127,7 @@ public class SpeakerScreen extends HandledScreen<SpeakerScreenHandler> {
 
             @Override
             protected void applyValue() {
-                applySettings("覆盖范围已更新");
+                previewSettings("覆盖范围已更新");
             }
         };
         addDrawableChild(rangeSlider);
@@ -138,16 +142,22 @@ public class SpeakerScreen extends HandledScreen<SpeakerScreenHandler> {
 
             @Override
             protected void applyValue() {
-                applySettings("延迟已更新");
+                previewSettings("延迟已更新");
             }
         };
         addDrawableChild(delaySlider);
 
+        var owner=handler.owner();
+        var jump=addDrawableChild(ButtonWidget.builder(Text.literal("所属控制台 >"),b->{
+            flushSettings();
+            if(handler.owner()!=null) com.example.network.OpenRemoteConsolePacket.from(handler.owner(),handler.getSpeaker().getPos());
+        }).position(left+guiW-99,top+33).size(86,18).build());
+        jump.active=owner!=null;
         int modeButtonW = 66;
         int modeButtonGap = 6;
         int profileButtonW = Math.max(80, sliderW - modeButtonW - modeButtonGap);
-        int actionRowY = top + guiH - 64;
-        int footerRowY = top + guiH - 40;
+        int actionRowY = top + guiH - 66;
+        int footerRowY = top + guiH - 44;
 
         profileButton = ButtonWidget.builder(Text.literal("音色: " + getProfileLabel(currentProfile)), b -> {
             currentProfile = nextProfile(currentProfile, handler.getSpeakerType());
@@ -174,9 +184,24 @@ public class SpeakerScreen extends HandledScreen<SpeakerScreenHandler> {
             }
             init();
             applySettings("已恢复默认");
-        }).position(sliderX, footerRowY).size(86, 18).build());
+        }).position(sliderX, footerRowY).size(57, 18).build());
 
-        int doneW = 86;
+        int doneW = 48;
+        int middle=(sliderW-57-doneW-12)/2;
+        addDrawableChild(ButtonWidget.builder(Text.literal(currentVolume==0 ? "恢复" : "静音"),b->{
+            if (currentVolume>0) {unmuted=currentVolume;currentVolume=0;} else currentVolume=unmuted;
+            applySettings(currentVolume==0 ? "已静音" : "已恢复音量");
+            if(handler.hasSpeaker()) handler.getSpeaker().setVolume(currentVolume);
+            init();
+        }).position(sliderX+61,footerRowY).size(middle,18).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("试音"),b->{
+            if(!handler.hasSpeaker() || client.world==null) return;
+            var p=handler.getSpeaker().getPos();
+            client.world.playSound(p.getX()+.5,p.getY()+.5,p.getZ()+.5,
+                    net.minecraft.sound.SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(),
+                    net.minecraft.sound.SoundCategory.BLOCKS,currentVolume/100f,1f,false);
+            statusText=currentVolume==0 ? "音箱已静音" : "本机定位试音";statusTicks=30;
+        }).position(sliderX+65+middle,footerRowY).size(middle,18).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("完成"), b -> close())
                 .position(left + guiW - doneW - 12, footerRowY).size(doneW, 18).build());
 
@@ -185,6 +210,7 @@ public class SpeakerScreen extends HandledScreen<SpeakerScreenHandler> {
     @Override
     public void handledScreenTick() {
         super.handledScreenTick();
+        if(pending!=null && System.currentTimeMillis()>=commitAt) flushSettings();
 
         if (!syncedFromHandler && handler.hasSpeaker()) {
             currentVolume = handler.getVolume();
@@ -239,12 +265,12 @@ public class SpeakerScreen extends HandledScreen<SpeakerScreenHandler> {
         if (handler.hasSpeaker() && handler.getSpeaker().getConsolePos() != null) {
             consoleText = "控制台: " + handler.getSpeaker().getConsolePos().toShortString();
         }
-        ctx.drawText(textRenderer, Text.literal(ellipsize(consoleText, guiW - 28)),
+        ctx.drawText(textRenderer, Text.literal(ellipsize(consoleText, guiW - 119)),
                 left + 14, top + 40, COLOR_TEXT_DIM, false);
 
-        int panelBottom = lineArray ? top + 206 : top + 158;
-        int panelHeight = lineArray ? 148 : 100;
-        int feedbackTop = lineArray ? top + 210 : top + 162;
+        int panelBottom = top + guiH - 24;
+        int panelHeight = guiH - 82;
+        int feedbackTop = top + guiH - 22;
         int feedbackBottom = feedbackTop + 16;
         int feedbackTextY = feedbackTop + 3;
 
@@ -256,10 +282,10 @@ public class SpeakerScreen extends HandledScreen<SpeakerScreenHandler> {
         ctx.fill(left + 8, feedbackTop, left + guiW - 8, feedbackBottom, 0, COLOR_PANEL);
         ctx.drawBorder(left + 8, feedbackTop, guiW - 16, 16, COLOR_BORDER);
 
-        drawRealtimeFeedback(ctx, left + 12, feedbackTextY, guiW - 24);
+        if(statusTicks<=0) drawRealtimeFeedback(ctx, left + 20, feedbackTextY, guiW - 32);
 
         if (statusTicks > 0) {
-            ctx.drawText(textRenderer, Text.literal(statusText), left + 100, top + guiH - 36, COLOR_OK, false);
+            ctx.drawText(textRenderer, Text.literal(ellipsize(statusText,guiW-28)), left + 14, feedbackTextY, COLOR_OK, false);
         }
     }
 
@@ -287,12 +313,27 @@ public class SpeakerScreen extends HandledScreen<SpeakerScreenHandler> {
     }
 
     @Override
-    public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
-        drawBackground(ctx, delta, mouseX, mouseY);
-        super.render(ctx, mouseX, mouseY, delta);
+    protected void drawForeground(DrawContext ctx, int mouseX, int mouseY) {
+        // This panel has no player inventory.
     }
 
+    private void previewSettings(String message) {
+        pending=message;
+        commitAt=System.currentTimeMillis()+120;
+    }
+
+    private void flushSettings() { if (pending!=null) applySettings(pending); }
+
+    @Override public boolean mouseReleased(double x,double y,int button) {
+        boolean consumed=super.mouseReleased(x,y,button);
+        flushSettings();
+        return consumed;
+    }
+
+    @Override public void close() { flushSettings(); super.close(); }
+
     private void applySettings(String msg) {
+        pending=null;
         if (!handler.hasSpeaker()) {
             statusText = "音箱未同步，稍后重试";
             statusTicks = 30;

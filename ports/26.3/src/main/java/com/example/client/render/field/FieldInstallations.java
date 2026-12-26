@@ -1,6 +1,16 @@
 package com.example.client.render.field;
 
 import com.example.block.ModBlocks;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.resources.Identifier;
 import com.example.block.ScaffoldBlock;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.RenderStateDataKey;
@@ -28,6 +38,17 @@ import java.util.WeakHashMap;
 /** Physical display panels and trusses share the opaque pre-entity stage. */
 public final class FieldInstallations {
     private FieldInstallations() {}
+
+    // The default lightning layer writes depth even for invisible edges. Respect opaque
+    // geometry without masking the projected spot, adjacent beams or the glass itself.
+    static final RenderPipeline SHAFT = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
+            .withLocation(Identifier.fromNamespaceAndPath("miningqwq","pipeline/stage_beam"))
+            .withVertexShader("core/rendertype_lightning").withFragmentShader("core/rendertype_lightning")
+            .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR).withPrimitiveTopology(PrimitiveTopology.QUADS)
+            .withDepthStencilState(new DepthStencilState(DepthStencilState.DEFAULT.depthTest(), false))
+            .withColorTargetState(new ColorTargetState(BlendFunction.LIGHTNING)).build());
+    static final RenderType BEAM = RenderType.create("miningqwq_stage_beam",
+            RenderSetup.builder(SHAFT).createRenderSetup());
     private static final Map<ClientLevel, Map<Long,Section>> WORLDS = new WeakHashMap<>();
 
     private record Section(Set<BlockPos> positions, AABB bounds) {
@@ -50,6 +71,7 @@ public final class FieldInstallations {
         ClientChunkEvents.CHUNK_LOAD.register(FieldInstallations::index);
         ClientChunkEvents.CHUNK_UNLOAD.register(FieldInstallations::unload);
         LevelExtractionEvents.END_EXTRACTION.register(FieldInstallations::extract);
+        LevelExtractionEvents.END_EXTRACTION.register(StageBeamPass::extract);
         LevelRenderEvents.COLLECT_SUBMITS.register(FieldInstallations::submit);
     }
 

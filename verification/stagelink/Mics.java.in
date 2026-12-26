@@ -1,0 +1,178 @@
+    final String role=System.getProperty("probe.role");
+    boolean tones;
+    int voiceTicks;
+    boolean imported;
+    int goodFrames, displayTicks, unlitTicks;
+
+    // Synthetic post-gate samples only. No call to TargetDataLine or the PTT key.
+    void tones(MicClient mic) throws Exception {
+        tones=true;
+        var push=MicClient.class.getDeclaredMethod("transmit",byte[].class);
+        push.setAccessible(true);
+        var input=field(mic,"input").get(mic);
+        var level=field(input,"level");
+        var worker=new Thread(()->{
+            try {
+                for(int n=0;n<1800 && !Files.exists(dir.resolve("stop"));n++) {
+                    byte[] pcm=new byte[1920];
+                    for(int i=0;i<960;i++) {
+                        int v=(int)(7200*Math.sin(i*2*Math.PI*(owner?550:850)/48000));
+                        pcm[2*i]=(byte)v;pcm[2*i+1]=(byte)(v>>8);
+                    }
+                    push.invoke(mic,pcm);
+                    level.setInt(input,owner?44:66);
+                    Thread.sleep(20);
+                }
+            } catch(Exception e) {throw new RuntimeException(e);}
+        });
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    void voice(MinecraftClient c) throws Exception {
+        var mic=StageClient.microphone();
+        boolean guest=role.equals("c");
+        if(mic==null) return;
+        if (owner && done.contains("showMic")) {
+            if (++displayTicks==18) {
+                check("sendingLamp",MicClient.transmitting());
+                shot(c,"hand-live");
+                var s=c.getServer();
+                s.execute(()->s.getCommandManager().executeWithPrefix(s.getCommandSource(),"setblock 1 64 0 air"));
+            }
+            if(!mic.armed() && !MicClient.transmitting() && ++unlitTicks==12) {
+                shot(c,"hand-off");
+                check("revokeda",true);
+            }
+            return;
+        }
+        if(!guest && !(c.currentScreen instanceof com.example.screen.MusicConsoleScreen)) {
+            if (Files.exists(dir.resolve("panelReady")) && done.add("shortcut"))
+                com.example.screen.MusicConsoleScreen.openMicrophones(owner?new BlockPos(1,64,0):new BlockPos(3,64,2));
+            return;
+        }
+        if(guest) c.options.hudHidden=true;
+        if(++voiceTicks==3 && !guest) {
+            var screen=c.currentScreen;
+            check("shortcut"+role,field(screen,"page").get(screen).toString().equals("STAGE") &&
+                    field(screen,"microphones").getBoolean(screen) && !mic.armed() && !mic.live());
+            mic.monitor(desk);
+            if(!guest) {
+                if(!owner) mic.listen(desk);
+                mic.arm(desk,owner?0:1);
+                tones(mic);
+            }
+        }
+        if(owner && voiceTicks==9) new LampEditPacket(desk,Set.of(testLamp),Edit.BAND,5).send();
+        if(owner && voiceTicks==13) new LampEditPacket(desk,Set.of(testLamp),Edit.AIM,LightCue.PERFORMER).send();
+        if(guest && Files.exists(dir.resolve("grantb")) && Files.exists(dir.resolve("granta")) && done.add("subscribe")) {
+            var sub=MicClient.class.getDeclaredMethod("subscribe",String.class);
+            sub.setAccessible(true);
+            sub.invoke(mic,"near");
+        }
+        var links=(Map<?,?>)field(mic,"links").get(mic);
+        if(voiceTicks%40==0) System.out.println("[MIC-QA] "+role+" "+mic.status()+" links="+links.size());
+        if(!guest) {
+            check("grant"+role,field(mic,"granted").getBoolean(mic) && mic.receiver && mic.mixer);
+            if(done.contains("grant"+role) && !mic.armed()) check("revoked"+role,true);
+            if(!owner) {
+                long incoming=0;
+                for(var peer:links.values()) if(!field(peer,"sending").getBoolean(peer)) incoming++;
+                if(incoming>1) throw new AssertionError("Self-loop");
+                check("noLoop",incoming==1 && mic.armed() && Files.exists(dir.resolve("speech")));
+                return;
+            }
+            if(!imported && Files.exists(dir.resolve("speech"))) {
+                StageClient.consent(false);
+                StageClient.consent(true);
+                imported=true;
+                StageClient.importFiles(desk, List.of(dir.resolve("tone.wav"),dir.resolve("next.wav")));
+            }
+            var s=c.getServer();
+            if(Files.exists(dir.resolve("meterLive")) && done.add("reframe")) s.execute(()->
+                s.getCommandManager().executeWithPrefix(s.getCommandSource(),"tp StageQAc 3.15 64 1.57 -165 50"));
+            if(Files.exists(dir.resolve("duet")) && done.add("shot")) {
+                shot(c,"mixer");mic.fader(1,0);
+            }
+            if(Files.exists(dir.resolve("muted")) && done.add("unmute")) mic.fader(1,75);
+            if(Files.exists(dir.resolve("unmuted")) && done.add("singing")) mic.nextDucking();
+            if(Files.exists(dir.resolve("singing")) && mic.ducking.id==1 && done.add("off")) {
+                shot(c,"singing");
+                mic.nextDucking();
+            }
+            if(Files.exists(dir.resolve("noDuck")) && mic.ducking.id==2 && done.add("restoreDuck")) mic.nextDucking();
+            if(Files.exists(dir.resolve("restoredDuck")) && mic.ducking.id==0 && done.add("showMic")) {
+                c.player.closeHandledScreen();
+                c.options.hudHidden=false;
+            }
+            return;
+        }
+        if (!(c.world.getBlockEntity(desk) instanceof MusicConsoleBlockEntity deskEntity)) return;
+        var rack=MicClient.meters(deskEntity);
+        int audible=0, muted=0;
+        boolean low=false,high=false;
+        for(var peer:links.values()) {
+            var pipe=field(peer,"voice").get(peer);
+            synchronized(pipe) {
+                if(field(pipe,"level").getInt(pipe)<5) continue;
+                if(!System.getProperty("probe.inband","").isEmpty() && !field(peer,"game").getBoolean(peer)) continue;
+                var gain=field(pipe,"gain").getFloat(pipe);
+                byte[] pcm=(byte[])field(pipe,"stereo").get(pipe);
+                int crosses=0;
+                for(int n=4;n<pcm.length;n+=4) if(pcm[n-3]<0 && pcm[n+1]>=0) crosses++;
+                if(Math.abs(crosses-11)<=1) low=true;
+                if(Math.abs(crosses-17)<=1) high=true;
+                if(gain>.5) audible++;
+                if(gain<.01) muted++;
+            }
+        }
+        var engine=com.example.audio.soundfield.SoundfieldEngine.get();
+        Object mix=field(engine,"mixCoordinator").get(engine);
+        if(mix==null) return;
+        int count=0;
+        boolean ducked=false;
+        float duckGain=1;
+        synchronized(mix) {
+            var buses=(Map<?,?>)field(mix,"buses").get(mix);
+            count=buses.size();
+            for(var bus:buses.values()) duckGain=Math.min(duckGain,field(bus,"duckGain").getFloat(bus));
+            ducked=duckGain<.6;
+        }
+        boolean cabinet=!((Map<?,?>)field(engine,"radiators").get(engine)).isEmpty();
+        var bank=field(engine,"bank").get(engine);
+        var read=bank.getClass().getDeclaredMethod("read");
+        read.setAccessible(true);
+        var snap=read.invoke(bank);
+        cabinet&=java.lang.reflect.Array.getLength(field(snap,"radiators").get(snap))>0;
+        check("speech",count==2 && audible==2 && low && high && cabinet);
+        if(count==3 && audible==2 && low && high && ducked && cabinet && rack.level(0)>0 && rack.level(1)>0) goodFrames++;
+        if(voiceTicks%40==0) System.out.println("[MIC-QA] buses="+count+" voices="+audible+" duck="+ducked+" cabinet="+cabinet);
+        int performer=MicClient.performer(desk.asLong());
+        boolean light=c.world.getBlockEntity(testLamp) instanceof StageLampEntity lamp
+                && lamp.cue().band()==LightCue.VOCAL && lamp.cue().aim()==LightCue.PERFORMER && MicClient.vocal(desk.asLong())>.4;
+        String lead="";
+        for (var p:c.world.getPlayers()) if (p.getId()==performer) lead=p.getName().getString();
+        if(voiceTicks%40==0) System.out.println("[SPOT-QA] lead="+lead+" intensity="+MicClient.vocal(desk.asLong())
+                +" lamp="+(c.world.getBlockEntity(testLamp) instanceof StageLampEntity fixture ? fixture.cue() : "missing"));
+        check("spotB",light && lead.equals("StageQAb"));
+        if (goodFrames>=5 && done.contains("spotB") && done.add("meterLive")) {
+            shot(c,"meter-live");
+            record("meterLive");
+        }
+        if (done.contains("meterLive") && goodFrames>=28 && done.add("duet")) {
+            shot(c,"desk-live");
+            record("duet");
+        }
+        check("spotA",done.contains("duet") && rack.gain(1)==0 && light && lead.equals("StageQAa"));
+        if (done.contains("spotA") && muted==1 && audible==1 && rack.gain(1)==0 && rack.level(1)>0
+                && done.add("muted")) {
+            shot(c,"desk-mute");
+            record("muted");
+        }
+        check("unmuted",done.contains("muted") && audible==2 && rack.gain(1)==75);
+        boolean performing=done.contains("unmuted") && audible==2 && count==3 && cabinet;
+        check("singing",performing && duckGain>.70 && duckGain<.72);
+        check("noDuck",performing && done.contains("singing") && duckGain>.995);
+        check("restoredDuck",performing && done.contains("noDuck") && duckGain<.40);
+        check("musicOnly",done.contains("restoredDuck") && rack.inputs()==0 && rack.gain(1)==75 && performer<0 && links.isEmpty() && count==1 && !ducked && cabinet);
+    }

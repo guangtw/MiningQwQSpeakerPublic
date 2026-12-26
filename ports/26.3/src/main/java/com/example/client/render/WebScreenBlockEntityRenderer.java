@@ -37,19 +37,24 @@ public final class WebScreenBlockEntityRenderer implements BlockEntityRenderer<W
         state.texture = FieldSurfaces.WHITE;
         state.uv = null;
         var origin = tile.resolveClientOriginEntity();
-        if (origin == null || origin.getUrl().isEmpty()) return;
-        var browser = origin.getClientBrowser();
-        if (browser == null || tile == origin) browser = origin.getOrCreateBrowser();
-        var display = origin.getClientDisplayState();
-        if (browser == null || display == WebScreenBlockEntity.ClientDisplayState.EMPTY
-                || display == WebScreenBlockEntity.ClientDisplayState.CREATING
-                || display == WebScreenBlockEntity.ClientDisplayState.FAILED
-                || browser.getRenderer() == null || !browser.getRenderer().isTextureReady()) return;
+        if (origin == null) return;
+        boolean screening = com.example.stagelink.ScreeningClient.assigned(origin.getBlockPos());
+        var browser = com.example.stagelink.ScreeningClient.display(origin.getBlockPos());
+        if (!screening && !origin.getUrl().isEmpty()) {
+            browser = origin.getClientBrowser();
+            if (browser == null || tile == origin) browser = origin.getOrCreateBrowser();
+            var display = origin.getClientDisplayState();
+            if (display == WebScreenBlockEntity.ClientDisplayState.EMPTY
+                    || display == WebScreenBlockEntity.ClientDisplayState.CREATING
+                    || display == WebScreenBlockEntity.ClientDisplayState.FAILED) return;
+        }
+        if (browser == null || browser.getRenderer() == null || !browser.getRenderer().isTextureReady()) return;
         int width = Math.max(1, origin.getClusterW()), height = Math.max(1, origin.getClusterH());
         state.uv = WebScreenProjection.coverCroppedCellUv(width, height, Math.clamp(tile.getCellX(), 0, width - 1),
                 Math.clamp(tile.getCellY(), 0, height - 1),
-                origin.getBrowserPixelWidth() / (float) Math.max(1, origin.getBrowserPixelHeight()), origin.getClientVideoCrop());
-        state.texture = StagePresentationDelay.get().resolveWorldDisplayTexture(browser.getRenderer().getTextureIdentifier());
+                screening ? 16f/9f : origin.getBrowserPixelWidth() / (float) Math.max(1, origin.getBrowserPixelHeight()),
+                screening ? com.example.audio.StageAudioResolver.VideoCrop.fullFrame() : origin.getClientVideoCrop());
+        state.texture = browser.getRenderer().getTextureIdentifier();
     }
 
     @Override public void submit(State state, PoseStack matrices, SubmitNodeCollector collector, CameraRenderState camera) {
@@ -58,7 +63,9 @@ public final class WebScreenBlockEntityRenderer implements BlockEntityRenderer<W
         matrices.rotateDegrees(Axis.YP, 180 - state.facing.toYRot());
         float[] uv = state.uv;
         int tint = uv == null ? 0xff10141e : 0xffffffff;
-        collector.submitCustomGeometry(matrices, FieldSurfaces.display(state.texture), (pose, buffer) -> {
+        // END_EXTRACTION may retire a history texture. Resolve only after the frame has been captured.
+        Identifier frame = StagePresentationDelay.get().resolveWorldDisplayTexture(state.texture);
+        collector.submitCustomGeometry(matrices, FieldSurfaces.display(frame), (pose, buffer) -> {
             float left = uv == null ? 0 : uv[0], right = uv == null ? 1 : uv[1];
             float bottom = uv == null ? 0 : uv[2], top = uv == null ? 1 : uv[3];
             var normal = pose.transformNormal(0, 0, -1, new Vector3f());

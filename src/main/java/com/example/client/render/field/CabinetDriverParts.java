@@ -5,7 +5,7 @@ import java.util.List;
 
 /** Ranges in authored face order. Two-woofer cabinets have two separate cone runs. */
 final class CabinetDriverParts {
-    private enum Part { CABINET, CONE, HORN, HF_DOME }
+    private enum Part { CABINET, CONE, HORN, HF_DOME, MICRO_DETAIL }
     private record Run(Part part, int start) {}
     private final List<Run> runs = new ArrayList<>();
 
@@ -14,6 +14,7 @@ final class CabinetDriverParts {
         if (name.startsWith("diaphragm ") || name.startsWith("dust dome ")) part = Part.CONE;
         else if (name.equals("waveguide wall")) part = Part.HORN;
         else if (name.equals("HF dome dome") || name.equals("HF dome bond")) part = Part.HF_DOME;
+        else if (name.startsWith("micro ")) part = Part.MICRO_DETAIL;
         if (runs.isEmpty() || runs.getLast().part != part) runs.add(new Run(part, firstFace));
     }
 

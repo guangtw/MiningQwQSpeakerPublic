@@ -38,17 +38,17 @@ public final class ListenerPathTracer {
         // 无线程池可关；保留 API 兼容
     }
 
-    public RoomEstimate trace(WorldProbe probe, double earX, double earY, double earZ) {
+    public RoomEstimate trace(RayEnvironment probe, double earX, double earY, double earZ) {
         TraceResult tr = traceFull(probe, earX, earY, earZ);
         return tr.room;
     }
 
     /** 返回房间估计与 HitPoint 列表（供虚源计算）。 */
-    public List<HitPoint> traceHits(WorldProbe probe, double earX, double earY, double earZ) {
+    public List<HitPoint> traceHits(RayEnvironment probe, double earX, double earY, double earZ) {
         return traceFull(probe, earX, earY, earZ).hits;
     }
 
-    public TraceResult traceFull(WorldProbe probe, double earX, double earY, double earZ) {
+    public TraceResult traceFull(RayEnvironment probe, double earX, double earY, double earZ) {
         return traceFull(probe, earX, earY, earZ, null, false);
     }
 
@@ -57,7 +57,7 @@ public final class ListenerPathTracer {
      * When {@code debug != null}, optional segment recording may be sparsified for visualization only
      * (selected rays + bounce cap); non-selected rays still cast fully for RoomEstimate/hits.
      */
-    public TraceResult traceFull(WorldProbe probe, double earX, double earY, double earZ,
+    public TraceResult traceFull(RayEnvironment probe, double earX, double earY, double earZ,
             RayDebugCollector debug, boolean sparse) {
         return traceFull(probe, earX, earY, earZ, debug, sparse,
                 config.quality.rayCount, config.quality.maxBounce, config.quality.maxDistance);
@@ -66,7 +66,7 @@ public final class ListenerPathTracer {
     /**
      * 使用调用方在一次传播更新开始时冻结的预算，保证运行时切换模式不会产生半次高、半次低的追踪。
      */
-    public TraceResult traceFull(WorldProbe probe, double earX, double earY, double earZ,
+    public TraceResult traceFull(RayEnvironment probe, double earX, double earY, double earZ,
             RayDebugCollector debug, boolean sparse, int requestedRays, int requestedMaxBounce,
             int requestedMaxDistance) {
         TraceResult tr = new TraceResult();
@@ -129,7 +129,9 @@ public final class ListenerPathTracer {
         }
 
         float[] dens = new float[]{smoothedDensity};
-        RoomEstimate estimated = RoomAccumulator.accumulate(
+        RoomEstimate estimated = config.naturalTuning
+                ? TracedDecay.measure(hits, rays * 2, maxBounce, maxDist, inWater)
+                : RoomAccumulator.accumulate(
                 hits, rays, maxBounce, maxDist, inWater,
                 config.earlyJourneyMax, config.lateJourneyMax,
                 firstStats[0], firstStats[1], firstDistSum[0], dens);
@@ -152,7 +154,7 @@ public final class ListenerPathTracer {
      * @param recordBounceCap only record segments for rounds {@code < recordBounceCap}
      */
     private void castOne(
-            WorldProbe probe,
+            RayEnvironment probe,
             Vec3d ear,
             Vec3d initialDir,
             int maxBounce,

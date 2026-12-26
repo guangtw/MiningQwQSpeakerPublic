@@ -34,8 +34,15 @@ public final class FieldRenderers {
     private static double focalPixels;
     private FieldRenderers() {}
 
+    public static void releaseWorldBuffers() {
+        FieldInstallations.release();
+        FieldMesh.INSTANCE.releaseWorldBuffers();
+    }
+
     public static void register() {
         FieldInstallations.register();
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(
+                client -> releaseWorldBuffers());
         WorldRenderEvents.START.register(context -> {
             FieldMesh.INSTANCE.beginFrame();
             var projection = context.projectionMatrix();
@@ -47,6 +54,7 @@ public final class FieldRenderers {
         SpecialModelTypes.ID_MAPPER.put(Identifier.of("miningqwq","field"), ItemDefinition.CODEC);
         BlockEntityRendererRegistry.register(ModBlocks.SPEAKER_BLOCK_ENTITY, context -> new Equipment<>());
         BlockEntityRendererRegistry.register(ModBlocks.MUSIC_CONSOLE_BLOCK_ENTITY, context -> new Equipment<>());
+        BlockEntityRendererRegistry.register(ModBlocks.MIC_UNIT_ENTITY, context -> new Equipment<>());
     }
 
     static final class Equipment<T extends BlockEntity> implements BlockEntityRenderer<T> {
@@ -61,7 +69,7 @@ public final class FieldRenderers {
             if (world == null || entity.isRemoved() || LoadedWorldAccess.getBlockEntity(world,entity.getPos()) != entity) return;
             // Models extend beyond the occupied block. Include the curved array displacement.
             var bounds = new Box(entity.getPos()).expand(state.getBlock() instanceof LineArraySpeakerBlock ? 3 : 1);
-            if (frustum != null && !frustum.isVisible(bounds)) return;
+            if (!WireCoverage.SHADER_PACK.getAsBoolean() && frustum != null && !frustum.isVisible(bounds)) return;
             String model = "block/" + Registries.BLOCK.getId(state.getBlock()).getPath();
             Direction front = state.get(Properties.HORIZONTAL_FACING);
             matrices.push();
@@ -87,7 +95,9 @@ public final class FieldRenderers {
             }
             face(matrices,front);
             float[] diffuse = diffuse(world,front);
-            FieldMesh.INSTANCE.draw(model,matrices,buffers,light,diffuse,front.ordinal());
+            if (FieldMesh.INSTANCE.hasControls(model))
+                FieldMesh.INSTANCE.drawControls(model, MicHardware.sample(entity), matrices, buffers, light, diffuse, front.ordinal());
+            else FieldMesh.INSTANCE.draw(model,matrices,buffers,light,diffuse,front.ordinal());
             matrices.pop();
         }
 
@@ -130,7 +140,7 @@ public final class FieldRenderers {
         @Override public Void getData(ItemStack stack) { return null; }
         @Override public void render(Void data, ModelTransformationMode mode, MatrixStack matrices,
                                      VertexConsumerProvider buffers, int light, int overlay, boolean glint) {
-            FieldMesh.INSTANCE.draw(mesh,matrices,buffers,light,ITEM_LIGHT);
+            FieldMesh.INSTANCE.drawItem(mesh,matrices,buffers,light,ITEM_LIGHT,mode.isFirstPerson());
         }
     }
 }

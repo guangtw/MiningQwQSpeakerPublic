@@ -37,11 +37,12 @@ final class AlbumArtDownloader implements AutoCloseable {
                 byte[] bytes;
                 try {
                     bytes = download.call();
-                } catch (Exception exception) {
+                } catch (Throwable exception) {
+                    if (exception instanceof Error) { failure.accept(exception); return; }
                     lastFailure = exception;
                     continue;
                 }
-                success.accept(bytes);
+                try { success.accept(bytes); } catch (Throwable error) { failure.accept(error); }
                 return;
             }
             failure.accept(lastFailure != null ? lastFailure : new IllegalStateException("Album art download failed"));

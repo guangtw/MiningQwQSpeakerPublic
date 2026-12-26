@@ -13,14 +13,15 @@ public record WorldPlaylist(
         String coverUrl) {
 
     public WorldPlaylist {
-        playlistId = clean(playlistId);
-        name = clean(name);
-        source = clean(source);
-        coverUrl = clean(coverUrl);
+        playlistId = CatalogFields.id(playlistId);
+        name = CatalogFields.text(name, 256);
+        source = CatalogFields.text(source, 64);
+        coverUrl = CatalogFields.url(coverUrl, 2048);
         ArrayList<String> tracks = new ArrayList<>();
         if (trackSongIds != null) {
             for (String id : trackSongIds) {
-                String cleanId = clean(id);
+                if (tracks.size() >= CatalogFields.SONGS) break;
+                String cleanId = CatalogFields.id(id);
                 if (!cleanId.isBlank()) {
                     tracks.add(cleanId);
                 }
@@ -31,9 +32,5 @@ public record WorldPlaylist(
 
     public boolean isValid() {
         return !playlistId.isBlank();
-    }
-
-    private static String clean(String value) {
-        return value == null ? "" : value.trim();
     }
 }

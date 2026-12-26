@@ -75,6 +75,7 @@ public class MusicConsoleBlock extends Block implements BlockEntityProvider {
 
     @Override
     protected ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player, BlockHitResult hit) {
+        if (!player.getAbilities().allowModifyWorld) return ActionResult.PASS;
         if (!world.isClient()) {
             BlockEntity blockEntity = LoadedWorldAccess.getBlockEntity(world, pos);
             if (blockEntity instanceof NamedScreenHandlerFactory factory) {

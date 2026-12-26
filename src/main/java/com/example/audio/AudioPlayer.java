@@ -1,5 +1,6 @@
 package com.example.audio;
 
+import com.example.util.SafeUrlPolicy;
 import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -297,6 +298,8 @@ public class AudioPlayer {
         }
 
         filePath = filePath.trim();
+        if (filePath.replace('\\', '/').startsWith("//"))
+            return new FileValidationResult(false, "不允许网络共享路径");
 
         // 检查路径长度
         if (filePath.length() > 260) {
@@ -633,10 +636,17 @@ public class AudioPlayer {
             }
 
             File partFile = new File(cacheDir, fileName + ".part");
+            Path validator = partFile.toPath().resolveSibling(fileName + ".part.meta");
+            String identity = SafeUrlPolicy.digest(urlString) + " ";
+            String saved = Files.isRegularFile(validator) && Files.size(validator) < 1024
+                    ? Files.readString(validator) : "";
+            String etag = saved.startsWith(identity) ? saved.substring(identity.length()) : "";
+            if (!etag.matches("\"[!-~]{1,512}\"") || partFile.length() >= MAX_FILE_SIZE)
+                Files.deleteIfExists(partFile.toPath());
             long existingBytes = (partFile.exists() && partFile.isFile()) ? partFile.length() : 0;
 
             LOGGER.info("[AudioPlayer] 开始下载网易云音频");
-            LOGGER.info("[AudioPlayer] 下载地址: " + urlString);
+
             LOGGER.info("[AudioPlayer] 目标缓存: " + cacheFile.getAbsolutePath());
             if (existingBytes > 0) {
                 LOGGER.info("[AudioPlayer] 检测到未完成下载，尝试断点续传，已下载 " + existingBytes + " bytes");
@@ -646,6 +656,7 @@ public class AudioPlayer {
             try {
                 String requestUrl = urlString;
                 connection = createDownloadConnection(requestUrl, existingBytes);
+                if (existingBytes > 0) connection.setRequestProperty("If-Range", etag);
                 int responseCode = connection.getResponseCode();
 
                 int redirectCount = 0;
@@ -662,11 +673,12 @@ public class AudioPlayer {
 
                     String nextUrl = new URL(new URL(requestUrl), location).toString();
                     LOGGER.info("[AudioPlayer] 检测到重定向: HTTP " + responseCode + "，" +
-                            requestUrl + " -> " + nextUrl + "（第 " + redirectCount + " 次）");
+                            "已检查目标地址" + "（第 " + redirectCount + " 次）");
 
                     connection.disconnect();
                     requestUrl = nextUrl;
                     connection = createDownloadConnection(requestUrl, existingBytes);
+                if (existingBytes > 0) connection.setRequestProperty("If-Range", etag);
                     responseCode = connection.getResponseCode();
                 }
 
@@ -693,7 +705,7 @@ public class AudioPlayer {
 
                         String nextUrl = new URL(new URL(requestUrl), location).toString();
                         LOGGER.info("[AudioPlayer] 全量重试检测到重定向: HTTP " + responseCode + "，"
-                                + requestUrl + " -> " + nextUrl + "（第 " + redirectCount + " 次）");
+                                + "已检查目标地址" + "（第 " + redirectCount + " 次）");
 
                         connection.disconnect();
                         requestUrl = nextUrl;
@@ -703,6 +715,12 @@ public class AudioPlayer {
                 }
 
                 boolean append = existingBytes > 0 && responseCode == HttpURLConnection.HTTP_PARTIAL;
+                String responseTag = connection.getHeaderField("ETag");
+                if (responseCode == 206 && (!append || !etag.equals(responseTag)
+                        || !String.valueOf(connection.getHeaderField("Content-Range")).startsWith("bytes " + existingBytes + "-"))) {
+                    Files.deleteIfExists(partFile.toPath());
+                    throw new IOException("Invalid partial response");
+                }
 
                 if (responseCode != HttpURLConnection.HTTP_OK && responseCode != HttpURLConnection.HTTP_PARTIAL) {
                     throw new IOException("下载失败，HTTP " + responseCode + " - " + connection.getResponseMessage());
@@ -719,7 +737,16 @@ public class AudioPlayer {
                 long contentLength = connection.getContentLengthLong();
                 long expectedTotalBytes = contentLength > 0 ? existingBytes + contentLength : -1;
 
+                if (expectedTotalBytes > MAX_FILE_SIZE) {
+                    Files.deleteIfExists(partFile.toPath());
+                    throw new IOException("Audio exceeds limit");
+                }
+                if (!append) Files.deleteIfExists(partFile.toPath());
+                Files.deleteIfExists(validator);
+                if (responseTag != null && responseTag.matches("\"[!-~]{1,512}\""))
+                    Files.writeString(validator, identity + responseTag, java.nio.file.StandardOpenOption.CREATE_NEW);
                 long startTime = System.currentTimeMillis();
+                long started = System.nanoTime();
                 try (InputStream in = new BufferedInputStream(connection.getInputStream());
                         FileOutputStream out = new FileOutputStream(partFile, append)) {
                     byte[] buffer = new byte[DOWNLOAD_BUFFER_SIZE];
@@ -728,6 +755,10 @@ public class AudioPlayer {
                     long nextProgressLog = downloadedBytes + DOWNLOAD_PROGRESS_STEP_BYTES;
 
                     while ((read = in.read(buffer)) != -1) {
+                        if (Thread.currentThread().isInterrupted() || System.nanoTime() - started > 120_000_000_000L)
+                            throw new java.io.InterruptedIOException("Download cancelled or timed out");
+                        if (downloadedBytes + read > MAX_FILE_SIZE)
+                            throw new java.io.EOFException("Audio exceeds limit");
                         out.write(buffer, 0, read);
                         downloadedBytes += read;
 
@@ -737,6 +768,7 @@ public class AudioPlayer {
                         }
                     }
 
+                    if (expectedTotalBytes >= 0 && downloadedBytes != expectedTotalBytes) throw new IOException("Incomplete download");
                     out.getFD().sync();
                     logDownloadProgress(downloadedBytes, expectedTotalBytes, startTime);
                 }
@@ -745,6 +777,7 @@ public class AudioPlayer {
                     throw new IOException("下载结果为空: " + partFile.getAbsolutePath());
                 }
 
+                Files.deleteIfExists(validator);
                 movePartToCacheWithRetry(partFile.toPath(), cacheFile.toPath());
 
                 if (!isCacheFileReadableAudio(cacheFile)) {
@@ -757,7 +790,10 @@ public class AudioPlayer {
                         + " bytes)");
                 return cacheFile;
             } catch (Exception e) {
-                LOGGER.error("[AudioPlayer] 下载网易云音频失败: " + e.getMessage());
+                if (e instanceof java.io.EOFException) {
+                    Files.deleteIfExists(partFile.toPath());
+                    Files.deleteIfExists(validator);
+                }
                 LOGGER.error("[AudioPlayer] 下载网易云音频失败: ", e);
                 throw e;
             } finally {
@@ -894,7 +930,7 @@ public class AudioPlayer {
      * 创建下载连接（支持断点续传）
      */
     private HttpURLConnection createDownloadConnection(String urlString, long resumeFromBytes) throws Exception {
-        URL url = new URL(urlString);
+        URL url = SafeUrlPolicy.resolve(urlString).toURL();
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setConnectTimeout(HTTP_CONNECT_TIMEOUT);
         connection.setReadTimeout(HTTP_READ_TIMEOUT);
@@ -911,7 +947,7 @@ public class AudioPlayer {
             NeteaseAudioSourceConfig cfg = NeteaseAudioSourceConfig.get();
             if (cfg != null && cfg.isAccountBridge() && cfg.hasCookie()) {
                 String host = url.getHost() != null ? url.getHost().toLowerCase(Locale.ROOT) : "";
-                if (isTrustedNeteaseHost(host)) {
+                if (SafeUrlPolicy.accountHost(url)) {
                     connection.setRequestProperty("Cookie", cfg.getCookie());
                 }
             }
@@ -1060,23 +1096,17 @@ public class AudioPlayer {
 
             int deleted = 0;
             for (CacheAccessEntry entry : songEntries) {
-                if (overFileLimit && deleted >= (songEntries.size() - targetCount)) {
-                    break;
-                }
-                // 大小限制：持续删除直到低于目标大小
-                if (!overFileLimit && overSizeLimit) {
-                    totalSize -= entry.file().length();
-                    if (totalSize <= targetSize) {
-                        break;
-                    }
-                }
+                if ((!overFileLimit || songEntries.size() - deleted <= targetCount)
+                        && (!overSizeLimit || totalSize <= targetSize)) break;
 
                 String fileNameLower = entry.file().getName().toLowerCase(Locale.ROOT);
                 if (preserveFileNames != null && preserveFileNames.contains(fileNameLower)) {
                     continue;
                 }
 
+                long removed = entry.file().length();
                 if (deleteFileQuietly(entry.file(), "自动清理缓存失败")) {
+                    totalSize -= removed;
                     deleted++;
                 }
             }
@@ -1123,7 +1153,7 @@ public class AudioPlayer {
             return false;
         }
 
-        if (fileNameLower.endsWith(".part")) {
+        if (fileNameLower.endsWith(".part") || fileNameLower.endsWith(".part.meta")) {
             return false;
         }
 
@@ -1258,6 +1288,7 @@ public class AudioPlayer {
 
                 String fileNameLower = file.getName().toLowerCase(Locale.ROOT);
                 boolean matched = exactNames.contains(fileNameLower)
+                        || (numericSongId != null && fileNameLower.startsWith("song_" + numericSongId + "."))
                         || (songPrefix != null && fileNameLower.startsWith(songPrefix));
 
                 if (!matched) {
@@ -1286,49 +1317,25 @@ public class AudioPlayer {
      * 只做一次性尽力而为：不阻塞主线程，失败静默忽略。
      */
     public static void preCacheNeteaseSongAsync(String songId, String playUrl) {
-        if (songId == null || songId.isBlank() || playUrl == null || playUrl.isBlank()) {
+        if (songId == null || songId.isBlank() || playUrl == null) {
             return;
         }
         String taskKey = (songId + "|" + playUrl).toLowerCase(Locale.ROOT);
         if (PRECACHE_INFLIGHT.contains(taskKey)) {
             return;
         }
-        if (!PRECACHE_INFLIGHT.add(taskKey)) {
-            return;
-        }
-
-        try {
-            Path cachePath = resolveCacheDirPath();
-            if (!Files.exists(cachePath)) {
-                Files.createDirectories(cachePath);
-            }
-            File cacheDir = cachePath.toFile();
-            String fileName = buildSafeCacheFileNameStatic(playUrl);
-            if (fileName == null || fileName.isBlank()) {
+        if (PRECACHE_INFLIGHT.size() >= 8 || !PRECACHE_INFLIGHT.add(taskKey)) return;
+        NETEASE_MATERIALIZATION_EXECUTOR.execute(() -> {
+            try {
+                String url = playUrl.isBlank() ? NeteasePlaylistClient.refreshSongUrl(songId) : playUrl;
+                if (url != null && !url.isBlank())
+                    new AudioPlayer("precache", url).downloadNeteaseToCache(url, songId);
+            } catch (Exception error) {
+                LOGGER.debug("[AudioPlayer] Precache failed for {}", songId);
+            } finally {
                 PRECACHE_INFLIGHT.remove(taskKey);
-                return;
             }
-            File cacheFile = new File(cacheDir, fileName);
-            if (cacheFile.exists() && cacheFile.isFile() && cacheFile.length() > 0) {
-                PRECACHE_INFLIGHT.remove(taskKey);
-                return;
-            }
-
-            final String url = playUrl;
-            new Thread(() -> {
-                try {
-                    AudioPlayer player = new AudioPlayer("precache", url);
-                    player.downloadNeteaseToCache(url);
-                } catch (Exception e) {
-                    LOGGER.error("[AudioPlayer] 预缓存失败: " + songId + " - " + e.getMessage());
-                } finally {
-                    PRECACHE_INFLIGHT.remove(taskKey);
-                }
-            }, "mq-pre-cache-" + songId).start();
-        } catch (Exception e) {
-            PRECACHE_INFLIGHT.remove(taskKey);
-            LOGGER.error("[AudioPlayer] 预缓存初始化失败: " + e.getMessage());
-        }
+        });
     }
 
     private static final Set<String> PRECACHE_INFLIGHT = ConcurrentHashMap.newKeySet();
@@ -1361,14 +1368,16 @@ public class AudioPlayer {
 
                 songEntries.sort(Comparator.comparingLong(CacheAccessEntry::accessTimeMs));
 
+                long remaining = songEntries.stream().mapToLong(e -> e.file().length()).sum();
                 int deleted = 0;
                 for (CacheAccessEntry entry : songEntries) {
                     long actualDeletedBytes = entry.file().length();
                     if (deleted >= songEntries.size() - CACHE_TRIM_TO_SONG_FILES
-                            && actualDeletedBytes <= CACHE_MAX_SIZE_BYTES - CACHE_TRIM_TO_SIZE_BYTES) {
+                            && remaining <= CACHE_MAX_SIZE_BYTES - CACHE_TRIM_TO_SIZE_BYTES) {
                         break;
                     }
                     if (deleteFileQuietly(entry.file(), "导入前缓存清理失败")) {
+                        remaining -= actualDeletedBytes;
                         deleted++;
                     }
                 }
@@ -1529,7 +1538,7 @@ public class AudioPlayer {
                     songId, REQUESTED_SHARED_URL_WAIT_MS);
             if (shared != null && shared.valid()) {
                 try {
-                    File cacheFile = downloadNeteaseToCache(shared.url(), songId, true);
+                    File cacheFile = downloadShared(shared.url());
                     clearSongFailureBackoff(backoffKey);
                     return cacheFile;
                 } catch (Exception sharedError) {
@@ -1643,6 +1652,30 @@ public class AudioPlayer {
         throw new IOException("网易云播放失败：未能构建有效候选地址");
     }
 
+    private File downloadShared(String url) throws IOException {
+        Path path = Files.createTempFile("mq-shared-", extractExtensionFromUrl(url));
+        try {
+            var conn = SafeUrlPolicy.get(url, "https://music.163.com/", SharedPlayUrlCache::isTrustedShareUrl);
+            try (var input = conn.getInputStream(); var output = Files.newOutputStream(path)) {
+                long total = 0, started = System.nanoTime();
+                byte[] bytes = new byte[65536];
+                for (int n; (n = input.read(bytes)) >= 0;) {
+                    if ((total += n) > MAX_FILE_SIZE || Thread.currentThread().isInterrupted()
+                            || System.nanoTime() - started > 120_000_000_000L) throw new IOException("Shared download limit");
+                    output.write(bytes, 0, n);
+                }
+            } finally {
+                conn.disconnect();
+            }
+            if (!isCacheFileReadableAudio(path.toFile())) throw new IOException("Invalid shared audio");
+            path.toFile().deleteOnExit();
+            return path.toFile();
+        } catch (IOException | RuntimeException e) {
+            Files.deleteIfExists(path);
+            throw e;
+        }
+    }
+
     private File reuseNeteaseCache(File cacheFile, String backoffKey) {
         touchCacheFile(cacheFile);
         clearSongFailureBackoff(backoffKey);
@@ -1687,32 +1720,11 @@ public class AudioPlayer {
     }
 
     private static String extractExtensionFromUrl(String urlString) {
-        if (urlString == null || urlString.isBlank()) {
-            return ".mp3";
-        }
-        String lower = urlString.toLowerCase();
-        String[] knownExtensions = { ".wav", ".mp3", ".ogg", ".flac", ".aac", ".m4a", ".wma" };
-        for (String ext : knownExtensions) {
-            if (lower.contains(ext)) {
-                return ext;
-            }
-        }
-
         try {
-            String path = new URL(urlString).getPath().toLowerCase();
-            int dot = path.lastIndexOf('.');
-            int slash = path.lastIndexOf('/');
-            if (dot > slash && dot < path.length() - 1) {
-                String ext = path.substring(dot);
-                if (ext.length() <= 8) {
-                    return ext;
-                }
-            }
-        } catch (Exception e) {
-            LOGGER.error("[AudioPlayer] 提取扩展名失败，默认使用 .mp3: " + e.getMessage());
-            LOGGER.error("[AudioPlayer] 提取扩展名失败，默认使用 .mp3: ", e);
-        }
-
+            String path = java.net.URI.create(urlString).getPath().toLowerCase(Locale.ROOT);
+            for (String ext : java.util.List.of(".wav", ".mp3", ".ogg", ".flac", ".aac", ".m4a"))
+                if (path.endsWith(ext)) return ext;
+        } catch (RuntimeException ignored) {}
         return ".mp3";
     }
 
@@ -2054,6 +2066,7 @@ public class AudioPlayer {
                             if (n < 0) {
                                 return pendingLen > 0;
                             }
+                            if (n == 0) throw new IOException("Decoder made no progress");
                             got += n;
                         }
                         for (int c = 0; c < channels; c++) {
@@ -2158,7 +2171,8 @@ public class AudioPlayer {
             if (read >= 2) {
                 int b0 = header[0] & 0xFF;
                 int b1 = header[1] & 0xE0;
-                return b0 == 0xFF && b1 == 0xE0;
+                // Layer 00 is reserved for MPEG audio and used by AAC ADTS.
+                return b0 == 0xFF && b1 == 0xE0 && (header[1] & 0x06) != 0;
             }
         } catch (Exception e) {
             // 头部探测失败时回退到扩展名判断。

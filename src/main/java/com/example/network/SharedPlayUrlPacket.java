@@ -36,13 +36,6 @@ public record SharedPlayUrlPacket(String songId, String playUrl, String level, i
     public static final PacketCodec<PacketByteBuf, SharedPlayUrlPacket> CODEC = PacketCodec.of(
             SharedPlayUrlPacket::write,
             SharedPlayUrlPacket::read);
-    private static final Set<String> CLIENT_REQUESTS_IN_FLIGHT = ConcurrentHashMap.newKeySet();
-    private static final ExecutorService CLIENT_SHARE_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "MiningQwQ-SharedUrl");
-        thread.setDaemon(true);
-        return thread;
-    });
-
     public void write(PacketByteBuf buf) {
         buf.writeString(songId != null ? songId : "");
         buf.writeString(playUrl != null ? playUrl : "");
@@ -51,7 +44,7 @@ public record SharedPlayUrlPacket(String songId, String playUrl, String level, i
     }
 
     public static SharedPlayUrlPacket read(PacketByteBuf buf) {
-        return new SharedPlayUrlPacket(buf.readString(), buf.readString(), buf.readString(), buf.readInt());
+        return new SharedPlayUrlPacket(buf.readString(64), buf.readString(2048), buf.readString(32), buf.readInt());
     }
 
     @Override
@@ -65,37 +58,17 @@ public record SharedPlayUrlPacket(String songId, String playUrl, String level, i
 
         // 服务端：接收共享直链 → 域名校验 → 缓存 → 转发给所有玩家
         ServerPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) -> {
-            context.server().execute(() ->
-                    ConcertAudioManager.acceptSharedPlayUrl(
+            context.server().execute(() -> {
+                if (!packet.songId().matches("[0-9]{1,64}") || !SharedPlayUrlCache.isTrustedShareUrl(packet.playUrl())
+                        || !ConsoleAccessControl.allow(context.player(), "share", 250)) return;
+                var consoles = ConcertAudioManager.getLoadedConsoles(context.player().getServerWorld());
+                if (consoles.stream().noneMatch(c -> !c.isRemoved() && c.getPlayQueue().contains(packet.songId()))) return;
+                ConcertAudioManager.acceptSharedPlayUrl(
                             packet.songId(), packet.playUrl(), packet.level(), packet.br(),
-                            context.server()));
+                            context.server());
+            });
         });
 
-        // 客户端：非空 URL 为共享结果；空 URL 为服务端取链请求。
-        try {
-            ClientPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) -> {
-                if (packet.playUrl() == null || packet.playUrl().isBlank()) {
-                    requestShareFromAccountClient(packet.songId());
-                } else {
-                    SharedPlayUrlCache.accept(packet.songId(), packet.playUrl(), packet.level(), packet.br());
-                }
-            });
-        } catch (Throwable ignored) {
-        }
-    }
-
-    /** 客户端上报自己的取链结果（供同场玩家共享；域名白名单校验后才发送）。 */
-    public static void share(String songId, String playUrl, String level, int br) {
-        if (songId == null || songId.isBlank() || playUrl == null || playUrl.isBlank()) {
-            return;
-        }
-        if (!SharedPlayUrlCache.isTrustedShareUrl(playUrl)) {
-            return;
-        }
-        try {
-            ClientPlayNetworking.send(new SharedPlayUrlPacket(songId, playUrl, level, br));
-        } catch (Throwable ignored) {
-        }
     }
 
     /** 服务端要求客户端为 song-id 提供账号直链；空 URL 保持现有 codec 兼容。 */
@@ -106,28 +79,88 @@ public record SharedPlayUrlPacket(String songId, String playUrl, String level, i
         ServerPlayNetworking.send(player, new SharedPlayUrlPacket(songId.trim(), "", "", 0));
     }
 
-    private static void requestShareFromAccountClient(String songId) {
-        if (songId == null || songId.isBlank()) {
-            return;
-        }
-        String key = songId.trim();
-        SharedPlayUrlCache.expect(key);
+    public static void registerClient() {
+        ClientHandler.registerClient();
+    }
 
-        NeteaseAudioSourceConfig config = NeteaseAudioSourceConfig.get();
-        if (!config.isAccountBridge() || !config.hasCookie() || !CLIENT_REQUESTS_IN_FLIGHT.add(key)) {
-            return;
-        }
+    public static void share(String songId, String playUrl, String level, int br) {
+        ClientHandler.share(songId, playUrl, level, br);
+    }
 
-        CLIENT_SHARE_EXECUTOR.execute(() -> {
-            try {
-                // EmbeddedNeteaseClient 对 fresh 与账号缓存命中都会调用 share()。
-                NeteaseMusicAPI.resolvePlayUrlByConfiguredMode(key);
-            } catch (Throwable t) {
-                MiningQwQMod.LOGGER.warn("[SharedPlayUrl] 账号客户端响应取链请求失败: songId={} reason={}",
-                        key, t.getMessage());
-            } finally {
-                CLIENT_REQUESTS_IN_FLIGHT.remove(key);
-            }
+    public static void disconnectClient() {
+        ClientHandler.session++;
+        ClientHandler.CLIENT_REQUESTS_IN_FLIGHT.clear();
+        SharedPlayUrlCache.clear();
+    }
+
+    private static final class ClientHandler {
+        private static final ThreadLocal<Long> REQUEST_SESSION = new ThreadLocal<>();
+        private static volatile long session;
+        private static final Set<String> CLIENT_REQUESTS_IN_FLIGHT = ConcurrentHashMap.newKeySet();
+        private static final ExecutorService CLIENT_SHARE_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "MiningQwQ-SharedUrl");
+            thread.setDaemon(true);
+            return thread;
         });
+
+        public static void registerClient() {
+            // 客户端：非空 URL 为共享结果；空 URL 为服务端取链请求。
+            try {
+                ClientPlayNetworking.registerGlobalReceiver(PACKET_ID, (packet, context) -> {
+                    if (packet.playUrl() == null || packet.playUrl().isBlank()) {
+                        requestShareFromAccountClient(packet.songId());
+                    } else {
+                        SharedPlayUrlCache.accept(packet.songId(), packet.playUrl(), packet.level(), packet.br());
+                    }
+                });
+            } catch (Throwable ignored) {
+            }
+        }
+
+        /** 客户端上报自己的取链结果（供同场玩家共享；域名白名单校验后才发送）。 */
+        public static void share(String songId, String playUrl, String level, int br) {
+            Long request = REQUEST_SESSION.get();
+            if ((request != null && request != session) || songId == null || !songId.matches("[0-9]{1,64}")
+                    || level != null && level.length() > 32 || playUrl == null || playUrl.isBlank()) {
+                return;
+            }
+            if (!SharedPlayUrlCache.isTrustedShareUrl(playUrl)) {
+                return;
+            }
+            try {
+                ClientPlayNetworking.send(new SharedPlayUrlPacket(songId, playUrl, level, br));
+            } catch (Throwable ignored) {
+            }
+        }
+
+        private static void requestShareFromAccountClient(String songId) {
+            if (songId == null || songId.isBlank()) {
+                return;
+            }
+            String key = songId.trim();
+            if (!key.matches("[0-9]{1,64}") || CLIENT_REQUESTS_IN_FLIGHT.size() >= 16) return;
+            SharedPlayUrlCache.expect(key);
+
+            NeteaseAudioSourceConfig config = NeteaseAudioSourceConfig.get();
+            if (!config.isAccountBridge() || !config.hasCookie() || !CLIENT_REQUESTS_IN_FLIGHT.add(key)) {
+                return;
+            }
+
+            long ticket = session;
+            CLIENT_SHARE_EXECUTOR.execute(() -> {
+                try {
+                    if (ticket != session) return;
+                    REQUEST_SESSION.set(ticket);
+                    // EmbeddedNeteaseClient 对 fresh 与账号缓存命中都会调用 share()。
+                    NeteaseMusicAPI.resolvePlayUrlByConfiguredMode(key);
+                } catch (Throwable t) {
+                    MiningQwQMod.LOGGER.warn("[SharedPlayUrl] 账号客户端响应取链请求失败: songId={} reason={}",
+                            key, t.getMessage());
+                } finally {
+                    REQUEST_SESSION.remove();
+                    if (ticket == session) CLIENT_REQUESTS_IN_FLIGHT.remove(key);
+                }
+            });
+        }
     }
 }

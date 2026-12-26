@@ -106,6 +106,17 @@ public final class StageCefAudioBridge implements CefAudioHandler {
     /**
      * 服务端下发的联机播放指令视为授权：对端没有点过页面，但仍应听到电影声音。
      */
+    private net.minecraft.util.math.BlockPos venue;
+    private boolean externalTrack;
+    public void route(net.minecraft.util.math.BlockPos owner, boolean independent) {
+        if (java.util.Objects.equals(venue,owner) && externalTrack==independent) return;
+        venue=owner;
+        externalTrack=independent;
+        gestureGate.clear();
+        clearRing();
+        ClientConcertAudioManager.getInstance().stopStageWebAudio();
+    }
+
     public void authorizeServerDirectedPlayback() {
         gestureGate.recordGesture();
         if (streamLive.get() && !ClientConcertAudioManager.getInstance().isStageWebAudioActive()) {
@@ -177,6 +188,9 @@ public final class StageCefAudioBridge implements CefAudioHandler {
     }
 
     public void stopAll() {
+        venue=null;
+        externalTrack=false;
+        captureBrowser.set(null);
         streamLive.set(false);
         gestureGate.clear();
         clearRing();
@@ -291,7 +305,7 @@ public final class StageCefAudioBridge implements CefAudioHandler {
                 return;
             }
             try {
-                ClientConcertAudioManager.getInstance().startStageWebAudio(streamSampleRate.get());
+                if (!externalTrack) ClientConcertAudioManager.getInstance().startStageWebAudio(streamSampleRate.get(), venue);
             } catch (Throwable t) {
                 MiningQwQMod.LOGGER.warn("[StageCefAudio] start concert session failed: {}", t.toString());
             }
@@ -317,7 +331,7 @@ public final class StageCefAudioBridge implements CefAudioHandler {
     @Override
     public void onAudioStreamStopped(CefBrowser browser) {
         RinkuBrowser stage = StageBrowserHub.peek();
-        if (stage != null && browser != stage) {
+        if (stage == null || browser != stage || !captureBrowser.compareAndSet(browser, null)) {
             return;
         }
         streamLive.set(false);
@@ -331,6 +345,7 @@ public final class StageCefAudioBridge implements CefAudioHandler {
 
     @Override
     public void onAudioStreamError(CefBrowser browser, String message) {
+        if (browser == null || browser != StageBrowserHub.peek() || !captureBrowser.compareAndSet(browser, null)) return;
         MiningQwQMod.LOGGER.warn("[StageCefAudio] stream error: {}", message);
         streamLive.set(false);
         clearRing();

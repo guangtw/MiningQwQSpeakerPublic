@@ -12,3 +12,5 @@ __pycache__/
 /config/
 /rinku-libraries/
 /saves/
+# Keep local test screenshots out of the public source tree.
+/verification/stagelink/results/**/*.png

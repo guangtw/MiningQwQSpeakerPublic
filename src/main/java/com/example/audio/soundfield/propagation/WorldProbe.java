@@ -19,7 +19,7 @@ import java.util.List;
 /**
  * 客户端世界探测：碰撞外形 / 视觉外形双通道 clip（对齐 Channel outline/visual 思路）。
  */
-public final class WorldProbe {
+public final class WorldProbe implements RayEnvironment {
     public enum ShapeMode {
         COLLISION,
         VISUAL
@@ -76,7 +76,7 @@ public final class WorldProbe {
         return hit.getType() == HitResult.Type.MISS;
     }
 
-    boolean visibleFromSurface(HitPoint surface, Vec3d source) {
+    public boolean visibleFromSurface(HitPoint surface, Vec3d source) {
         Direction n = surface.face;
         Vec3d start = new Vec3d(surface.x + n.getOffsetX() * 0.002,
                 surface.y + n.getOffsetY() * 0.002, surface.z + n.getOffsetZ() * 0.002);

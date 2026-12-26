@@ -6,9 +6,9 @@ import static org.junit.Assert.assertEquals;
 
 public class StageBrowserHubTest {
     @Test
-    public void preservesCefLocalSchemesWithoutAddingHttps() {
+    public void allowsBlankButRejectsExternalInlinePages() {
         assertEquals("about:blank", StageBrowserHub.normalizeUrl(" about:blank "));
-        assertEquals("data:text/html;charset=utf-8;base64,PGgxPk9LPC9oMT4=",
+        assertEquals("",
                 StageBrowserHub.normalizeUrl("data:text/html;charset=utf-8;base64,PGgxPk9LPC9oMT4="));
     }
 

@@ -6,7 +6,7 @@ public record MusicPlayerControlsLayout(
         Rect previous,
         Rect playPause,
         Rect next,
-        Rect queue,
+        Rect mode, Rect volume, Rect queue,
         Rect progress) {
 
     public record Rect(int x, int y, int width, int height) {
@@ -27,7 +27,7 @@ public record MusicPlayerControlsLayout(
         }
 
         public boolean contains(double px, double py) {
-            return px >= x && px <= right() && py >= y && py <= bottom();
+            return px >= x && px < right() && py >= y && py < bottom();
         }
 
         public boolean intersects(Rect other) {
@@ -42,22 +42,19 @@ public record MusicPlayerControlsLayout(
             int playerHeight,
             boolean compact) {
         int right = left + windowWidth;
-        int art = Math.max(36, playerHeight - 12);
-        int metaX = left + 8 + art + 8;
-        int metaWidth = compact ? 72 : 130;
-        int center = left + windowWidth / 2 + (compact ? 28 : 0);
-        int favoriteWidth = compact ? 38 : 58;
-        int queueWidth = compact ? 58 : 68;
-        int progressWidth = compact
-                ? Math.min(140, windowWidth / 3)
-                : Math.min(260, windowWidth / 2 - 40);
-
+        int center = left + windowWidth / 2;
+        int y = playerY + (playerHeight + 4) / 2;
+        int size = compact ? 20 : 26;
+        int play = compact ? 28 : 34;
+        int side = play / 2 + 4;
         return new MusicPlayerControlsLayout(
-                new Rect(metaX + metaWidth + 4, playerY + 13, favoriteWidth, 22),
-                new Rect(center - 52, playerY + 8, 24, 24),
-                new Rect(center - 16, playerY + 4, 32, 32),
-                new Rect(center + 28, playerY + 8, 24, 24),
-                new Rect(right - queueWidth - 8, playerY + 13, queueWidth, 22),
-                new Rect(center - progressWidth / 2, playerY + playerHeight - 7, progressWidth, 4));
+                new Rect(center - side - 2*size - 4, y-size/2, size, size),
+                new Rect(center - side - size, y-size/2, size, size),
+                new Rect(center - play/2, y-play/2, play, play),
+                new Rect(center + side, y-size/2, size, size),
+                new Rect(right - 3*size - 10, y-size/2, size, size),
+                new Rect(right - 2*size - 8, y-size/2, size, size),
+                new Rect(right - size - 6, y-size/2, size, size),
+                new Rect(left + 4, playerY - 6, windowWidth - 8, 12));
     }
 }

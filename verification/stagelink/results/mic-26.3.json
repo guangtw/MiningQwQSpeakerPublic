@@ -1,0 +1,21 @@
+{
+  "version": "26.3",
+  "jar": "MiningQwQ-1.0.1-alpha.6-mc26.3-public.jar",
+  "rinku": "rinku-ndYZwoFD.jar",
+  "jarSha256": "e4f56d9560dca16229e49e1c10868e6c98de06767d35bedb1127b9777af149b8",
+  "granta": true,
+  "grantb": true,
+  "speech": true,
+  "noLoop": true,
+  "duet": true,
+  "muted": true,
+  "unmuted": true,
+  "revokeda": true,
+  "revokedb": true,
+  "musicOnly": true,
+  "exit": [
+    0,
+    0,
+    0
+  ]
+}

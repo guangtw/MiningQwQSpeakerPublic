@@ -74,6 +74,7 @@ public class MiningQwQMod implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             // 新开服：允许脏写（上局 suppress 可能残留）
             SaveSafety.suppressDirtyWrites(false);
+            com.example.block.WebScreenBatchCoordinator.reset();
             ConcertAudioManager.onServerStarting(server);
             LOGGER.info("[MiningQwQ] Server starting...");
         });
@@ -99,6 +100,8 @@ public class MiningQwQMod implements ModInitializer {
             } catch (Throwable ignored) {
             }
             try {
+                com.example.network.ConsoleAccessControl.reset();
+                com.example.block.WebScreenBatchCoordinator.reset();
                 ConcertAudioManager.onServerStopping(server);
             } catch (Throwable t) {
                 LOGGER.error("[MiningQwQ] onServerStopping failed (continuing shutdown): {}", t.toString());
@@ -120,6 +123,7 @@ public class MiningQwQMod implements ModInitializer {
                 if (SaveSafety.shouldHaltGameplaySystems(server)) {
                     return;
                 }
+                com.example.block.WebScreenBatchCoordinator.finishAbandonedBatch();
                 ConcertAudioManager.tick(server);
             } catch (Throwable t) {
                 // 绝不能让模组 tick 异常打穿 server tick loop → 触发异常停服半截档
@@ -141,6 +145,7 @@ public class MiningQwQMod implements ModInitializer {
         // 真正的退档保护由本地 ClientPlayConnectionEvents.DISCONNECT、
         // SERVER_STOPPING 和 MinecraftServer shutdown mixin 提供。
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            com.example.network.ConsoleAccessControl.disconnect(handler.getPlayer());
             LOGGER.info("[MiningQwQ] Player {} disconnected", handler.getPlayer().getName().getString());
         });
     }

@@ -44,6 +44,12 @@ public class StagePreviewScreen extends Screen {
     private final Consumer<String> onAdopt;
     private final String openUrl;
     private TextFieldWidget urlField;
+    private long statusUntil;
+    private void feedback(String message) {
+        status=message;
+        statusUntil=System.currentTimeMillis()+2600;
+    }
+    public void navigationError(String message) { feedback(message); }
     private String status = "连接舞台浏览器…";
     private RinkuBrowser browser;
     private int browserPixelW = StageBrowserHub.STAGE_WIDTH;
@@ -83,10 +89,10 @@ public class StagePreviewScreen extends Screen {
         // 优先：已有舞台会话 URL（巨幕正在播）→ 传入的地址栏 URL
         String live = StageBrowserHub.currentUrlOr("");
         String passed = StageBrowserHub.normalizeUrl(initialUrl);
-        if (!live.isEmpty()) {
-            this.openUrl = live;
-        } else if (!passed.isEmpty()) {
+        if (!passed.isEmpty()) {
             this.openUrl = passed;
+        } else if (!live.isEmpty()) {
+            this.openUrl = live;
         } else {
             this.openUrl = DEFAULT_HOME;
         }
@@ -100,10 +106,13 @@ public class StagePreviewScreen extends Screen {
     protected void init() {
         int barY = 8;
         int navW = 18;
-        int btnW = 72;
+        String draft=urlField==null ? null : urlField.getText();
+        boolean focus=draft!=null && urlField.isFocused();
+        int btnW = width<410 ? 31 : 44;
+        int adoptW=width<330 ? 62 : 89;
         // ◀ ▶ ↻ 导航键占位，其余给地址栏与操作按钮
         int fieldX = PAD + navW * 3 + 10;
-        int fieldW = Math.max(100, width - fieldX - btnW * 3 - 36);
+        int fieldW = Math.max(28,width-PAD-fieldX-2*btnW-adoptW-12);
 
         addDrawableChild(ButtonWidget.builder(Text.literal("◀"), b -> historyBack())
                 .position(PAD, barY).size(navW, 18).build());
@@ -113,29 +122,26 @@ public class StagePreviewScreen extends Screen {
                 .position(PAD + (navW + 2) * 2, barY).size(navW, 18).build());
 
         urlField = new TextFieldWidget(textRenderer, fieldX, barY, fieldW, 18, Text.literal("URL"));
-        urlField.setMaxLength(2048);
-        urlField.setText(openUrl);
+        urlField.setMaxLength(4096);
+        urlField.setText(draft==null ? openUrl : draft);
         addDrawableChild(urlField);
 
         addDrawableChild(ButtonWidget.builder(Text.literal("前往"), b -> navigate(urlField.getText()))
                 .position(fieldX + fieldW + 4, barY).size(btnW, 18).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("采用当前页"), b -> adoptCurrent())
-                .position(fieldX + fieldW + 8 + btnW, barY).size(btnW + 20, 18).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal(width<330 ? "确认上屏" : "确认上屏并返回"), b -> adoptCurrent())
+                .position(fieldX + fieldW + 8 + btnW, barY).size(adoptW, 18).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("关闭"), b -> close())
                 .position(width - btnW - PAD, barY).size(btnW, 18).build());
 
         recomputeViewRect();
-        // 已有会话：只附着不刷新；无会话：用地址栏首次创建
-        if (StageBrowserHub.isAlive()) {
-            browser = StageBrowserHub.attachForDisplay(openUrl);
-            String live = StageBrowserHub.currentUrlOr(openUrl);
-            if (urlField != null && live != null && !live.isBlank()) {
-                urlField.setText(live);
-            }
-        } else {
-            StageBrowserHub.navigate(openUrl);
-            browser = StageBrowserHub.peek();
+        if (draft==null) {
+            boolean separate=parent instanceof MusicConsoleScreen desk && desk.rig()!=null && !desk.rig().audio().isBlank();
+            StageCefAudioBridge.get().route(consolePos,separate);
+            if (!StageBrowserHub.urlEquals(openUrl,StageBrowserHub.currentUrlOr("")))
+                StageBrowserHub.navigate(openUrl);
         }
+        browser=StageBrowserHub.peek();
+        if (focus) setFocused(urlField);
         syncPixelSize();
         if (browser != null) {
             StageBrowserHub.setInteractiveFocus(true);
@@ -155,13 +161,13 @@ public class StagePreviewScreen extends Screen {
             if (browser.canGoBack()) {
                 liveUrlSync.arm(System.currentTimeMillis());
                 browser.goBack();
-                status = "后退…";
+                feedback("后退…");
                 syncUrlFieldFromBrowserSoon();
             } else {
-                status = "没有上一页";
+                feedback("没有上一页");
             }
         } catch (Throwable t) {
-            status = "后退失败";
+            feedback("后退失败");
             MiningQwQMod.LOGGER.debug("[StageRemote] goBack: {}", t.toString());
         }
     }
@@ -175,13 +181,13 @@ public class StagePreviewScreen extends Screen {
             if (browser.canGoForward()) {
                 liveUrlSync.arm(System.currentTimeMillis());
                 browser.goForward();
-                status = "前进…";
+                feedback("前进…");
                 syncUrlFieldFromBrowserSoon();
             } else {
-                status = "没有下一页";
+                feedback("没有下一页");
             }
         } catch (Throwable t) {
-            status = "前进失败";
+            feedback("前进失败");
             MiningQwQMod.LOGGER.debug("[StageRemote] goForward: {}", t.toString());
         }
     }
@@ -193,10 +199,10 @@ public class StagePreviewScreen extends Screen {
         }
         try {
             browser.reload();
-            status = "刷新中…";
+            feedback("刷新中…");
             syncUrlFieldFromBrowserSoon();
         } catch (Throwable t) {
-            status = "刷新失败";
+            feedback("刷新失败");
             MiningQwQMod.LOGGER.debug("[StageRemote] reload: {}", t.toString());
         }
     }
@@ -265,25 +271,27 @@ public class StagePreviewScreen extends Screen {
         syncPixelSize();
         recomputeViewRect();
         // 仅在焦点丢失时补上，避免 mouseMoved 每帧刷 setFocus
-        if (browser != null && !StageBrowserHub.isInteractiveFocus()) {
+        if (browser != null && (urlField==null || !urlField.isFocused()) && !StageBrowserHub.isInteractiveFocus()) {
             StageBrowserHub.setInteractiveFocus(true);
         }
     }
 
     private void navigate(String raw) {
-        String u = StageBrowserHub.normalizeUrl(raw);
+        String u = ConsoleInput.web(raw);
         if (u.isEmpty()) {
-            u = DEFAULT_HOME;
+            feedback("地址无效，请检查网址或网络白名单"); return;
         }
         if (urlField != null) {
             urlField.setText(u);
         }
         // 仅地址栏/前往：明确导航（控制台权威）
         liveUrlSync.arm(System.currentTimeMillis());
+        setFocused(null);
+        urlField.setFocused(false);
         StageBrowserHub.navigate(u);
         browser = StageBrowserHub.peek();
         syncPixelSize();
-        status = "已导航（巨幕同步）…";
+        feedback("已导航（巨幕同步）…");
     }
 
     private void adoptCurrent() {
@@ -333,18 +341,13 @@ public class StagePreviewScreen extends Screen {
                 int tex = browser.getRenderer() != null ? browser.getRenderer().getTextureID() : 0;
                 if (tex > 0) {
                     // 必须用实时 CEF 贴图：音画补偿只作用于世界巨幕，操控画面不能高延迟
-                    status = "远程 " + browserPixelW + "×" + browserPixelH
+                    if (System.currentTimeMillis()>=statusUntil) status = "远程 " + browserPixelW + "×" + browserPixelH
                             + " · 实时操控 · 巨幕可延迟对齐音箱 · Esc 返回";
                     RenderSystem.disableDepthTest();
                     RenderSystem.enableBlend();
                     RenderSystem.defaultBlendFunc();
                     RenderSystem.setShader(ShaderProgramKeys.POSITION_TEX_COLOR);
                     RenderSystem.setShaderTexture(0, tex);
-                    try {
-                        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
-                        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-                    } catch (Throwable ignored) {
-                    }
                     RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
                     var matrix = context.getMatrices().peek().getPositionMatrix();
                     BufferBuilder buffer = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS,
@@ -359,7 +362,7 @@ public class StagePreviewScreen extends Screen {
                     RenderSystem.disableBlend();
                     RenderSystem.enableDepthTest();
                 } else {
-                    status = "页面加载中…";
+                    if (System.currentTimeMillis()>=statusUntil) status = "页面加载中…";
                     context.drawCenteredTextWithShadow(textRenderer, Text.literal("页面加载中…"),
                             width / 2, height / 2, ConsoleTheme.WARN);
                 }
@@ -499,7 +502,7 @@ public class StagePreviewScreen extends Screen {
                         + " · " + btnName + "键 (" + p[0] + "," + p[1] + ")";
                 return true;
             } catch (Throwable t) {
-                status = "点击失败: " + t.getClass().getSimpleName();
+                feedback("点击失败: " + t.getClass().getSimpleName());
                 MiningQwQMod.LOGGER.debug("[StageRemote] click press failed: {}", t.toString());
             }
         }
@@ -542,7 +545,7 @@ public class StagePreviewScreen extends Screen {
     public void mouseMoved(double mouseX, double mouseY) {
         super.mouseMoved(mouseX, mouseY);
         ensureBrowserRef();
-        if (browser != null && inView(mouseX, mouseY) && !mouseDown) {
+        if (browser != null && !urlField.isFocused() && inView(mouseX, mouseY) && !mouseDown) {
             try {
                 int[] p = mapToBrowserPixel(mouseX, mouseY);
                 browser.sendMouseMove(p[0], p[1]);
@@ -588,14 +591,6 @@ public class StagePreviewScreen extends Screen {
                 if (Math.abs(wheelY) > 0) {
                     browser.sendMouseWheel(p[0], p[1], wheelY, 0);
                 }
-                double jsDy = -verticalAmount * 80.0;
-                String js = "(function(){try{window.scrollBy({top:" + jsDy + ",left:0,behavior:'auto'});"
-                        + "var el=document.elementFromPoint(" + p[0] + "," + p[1] + ");"
-                        + "while(el){var s=getComputedStyle(el);"
-                        + "if((s.overflowY==='auto'||s.overflowY==='scroll')&&el.scrollHeight>el.clientHeight){"
-                        + "el.scrollBy(0," + jsDy + ");break;}el=el.parentElement;}"
-                        + "}catch(e){}})();";
-                browser.executeJavaScript(js, browser.getURL() != null ? browser.getURL() : "", 0);
                 return true;
             } catch (Throwable t) {
                 MiningQwQMod.LOGGER.debug("[StageRemote] scroll: {}", t.toString());
@@ -622,11 +617,6 @@ public class StagePreviewScreen extends Screen {
             }
         }
 
-        // 吞掉物品栏键，防止误关
-        if (client != null && client.options.inventoryKey.matchesKey(keyCode, scanCode)) {
-            return true;
-        }
-
         ensureBrowserRef();
         // 非地址栏：仅走 CEF 原生键通道（禁止 CEF+JS 双发，否则空格暂停等 toggle 像失灵）
         if (browser != null && (urlField == null || !urlField.isFocused())) {
@@ -635,13 +625,9 @@ public class StagePreviewScreen extends Screen {
                 liveUrlSync.arm(System.currentTimeMillis());
                 focusBrowser();
                 int mods = mapModifiers(modifiers);
-                int vk = CefInputMapper.glfwToWindowsVk(keyCode);
+                int vk = keyCode;
                 if (vk != 0) {
                     browser.sendKeyPress(vk, scanCode, mods);
-                }
-                // 空格：CEF 需要 char 事件才能被部分视频站识别为暂停；只 Typed 一次，不再 JS
-                if (keyCode == GLFW.GLFW_KEY_SPACE) {
-                    browser.sendKeyTyped(' ', mods);
                 }
                 MiningQwQMod.LOGGER.debug("[StageRemote] keyPress vk={} glfw={}", vk, keyCode);
                 return true;
@@ -664,7 +650,7 @@ public class StagePreviewScreen extends Screen {
         if (browser != null) {
             try {
                 int mods = mapModifiers(modifiers);
-                int vk = CefInputMapper.glfwToWindowsVk(keyCode);
+                int vk = keyCode;
                 if (vk != 0) {
                     browser.sendKeyRelease(vk, scanCode, mods);
                 }
@@ -699,7 +685,7 @@ public class StagePreviewScreen extends Screen {
         super.tick();
         // 低频重申 CEF 焦点，对抗页面导航后丢焦
         long now = System.currentTimeMillis();
-        if (now - lastFocusNudgeMs >= FOCUS_NUDGE_MS) {
+        if ((urlField == null || !urlField.isFocused()) && now - lastFocusNudgeMs >= FOCUS_NUDGE_MS) {
             lastFocusNudgeMs = now;
             ensureBrowserRef();
             if (browser != null) {
@@ -719,12 +705,14 @@ public class StagePreviewScreen extends Screen {
             if (urlField != null && !urlField.isFocused()) {
                 urlField.setText(candidate);
             }
-            if (onAdopt != null) {
-                onAdopt.accept(candidate);
-            }
+            // Only the confirmation button publishes this draft to the venue.
         }
         reportPlaybackClock(!syncUrl.isEmpty() ? syncUrl : live);
     }
+
+    private long lastClockAt;
+    private String lastClockUrl;
+    private boolean lastPlaying;
 
     private void reportPlaybackClock(String liveUrl) {
         if (consolePos == null) {
@@ -735,6 +723,12 @@ public class StagePreviewScreen extends Screen {
                 com.example.audio.StageAudioResolver.parseMediaClockFromTitle(
                         com.example.client.ScreenMediaProbeClient.lastProbeText());
         String syncUrl = com.example.client.LiveWebUrlSync.canonicalWatchPageUrl(liveUrl);
+        long now = System.currentTimeMillis();
+        boolean playing = !clock.detected() || clock.playing();
+        if (now - lastClockAt < 1000 && lastPlaying == playing && java.util.Objects.equals(lastClockUrl, liveUrl)) return;
+        lastClockAt = now;
+        lastClockUrl = liveUrl;
+        lastPlaying = playing;
         com.example.network.StagePlaybackReportPacket.send(
                 consolePos,
                 !syncUrl.isEmpty() ? syncUrl : (liveUrl != null ? liveUrl : ""),
@@ -765,6 +759,7 @@ public class StagePreviewScreen extends Screen {
 
     @Override
     public void removed() {
+        com.example.client.StagePlaybackDirector.arm(null);
         forceMouseReleaseIfDown();
         CefMouseBridge.clearButtonMask(StageBrowserHub.peek());
         StageBrowserHub.setInteractiveFocus(false);

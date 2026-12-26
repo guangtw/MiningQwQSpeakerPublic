@@ -1,0 +1,31 @@
+# Copy to config/miningqwq/stagelink-server.properties in the server instance.
+# Uncomment and configure only the services you use. Do not commit credentials.
+
+# S3-compatible object store. Use your own empty bucket.
+#s3.endpoint=https://ACCOUNT.r2.cloudflarestorage.com
+#s3.bucket=stage-music
+#s3.region=auto
+#s3.accessKeyId=
+#s3.secretAccessKey=
+#s3.maxObjectMb=128
+#s3.publicBaseUrl=https://media.example.org
+
+# Cloudflare TURN or coturn. Choose one.
+#turnTokenId=
+#turnApiToken=
+#turn.urls=turns:turn.example.org:443?transport=tcp,turn:turn.example.org:3478?transport=udp
+#turn.secret=
+
+# WHIP/WHEP. Choose Basic or Bearer.
+#relay.baseUrl=https://stage.example.org
+#relay.capacity=50
+#relay.user=
+#relay.password=
+#relay.bearer=
+
+# Optional game connection relay. Per-server limits in MiB.
+allowInBandAssetRelay=false
+assetRelayMaxSongMb=8
+assetRelayHourlyMb=0
+allowInBandVoiceRelay=false
+voiceRelayHourlyMb=0

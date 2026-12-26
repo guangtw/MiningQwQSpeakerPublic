@@ -39,7 +39,10 @@ public record ScreenMediaDiscoveredPacket(BlockPos screenOriginPos, String disco
 
     private static final long PER_ORIGIN_THROTTLE_MS = 1000L;
     private static final int MAX_URL_LEN = 2048;
-    private static final Map<BlockPos, ThrottleEntry> THROTTLE = new HashMap<>();
+    private record Location(Object dimension, BlockPos pos) {}
+    private static final java.util.LinkedHashMap<Location, ThrottleEntry> THROTTLE = new java.util.LinkedHashMap<>();
+
+    static void reset() { THROTTLE.clear(); }
 
     @Override
     public Id<? extends CustomPayload> getId() {
@@ -50,13 +53,13 @@ public record ScreenMediaDiscoveredPacket(BlockPos screenOriginPos, String disco
         buf.writeBlockPos(screenOriginPos);
         String safe = discoveredUrl != null ? discoveredUrl : "";
         if (safe.length() > MAX_URL_LEN) {
-            safe = safe.substring(0, MAX_URL_LEN);
+            safe = "";
         }
         buf.writeString(safe);
     }
 
     public static ScreenMediaDiscoveredPacket read(PacketByteBuf buf) {
-        return new ScreenMediaDiscoveredPacket(buf.readBlockPos(), buf.readString());
+        return new ScreenMediaDiscoveredPacket(buf.readBlockPos(), buf.readString(MAX_URL_LEN));
     }
 
     public static void register() {
@@ -76,13 +79,6 @@ public record ScreenMediaDiscoveredPacket(BlockPos screenOriginPos, String disco
             }
 
             context.server().execute(() -> {
-                long now = System.currentTimeMillis();
-                ThrottleEntry entry = THROTTLE.get(originPos);
-                if (entry != null && url.equals(entry.lastUrl) && now - entry.lastAtMs < PER_ORIGIN_THROTTLE_MS) {
-                    return;
-                }
-                THROTTLE.put(originPos, new ThrottleEntry(url, now));
-
                 World world = context.player().getServerWorld();
                 if (world == null) {
                     return;
@@ -100,6 +96,16 @@ public record ScreenMediaDiscoveredPacket(BlockPos screenOriginPos, String disco
                     return;
                 }
 
+                if (!ConsoleAccessControl.canControlConsole(context.player(), console)
+                        || context.player().squaredDistanceTo(originPos.getX()+0.5, originPos.getY()+0.5, originPos.getZ()+0.5) > 96*96
+                        || com.example.util.SafeUrlPolicy.external(url) == null
+                        || !ConsoleAccessControl.allow(context.player(), "media", 250)) return;
+                var location = new Location(world.getRegistryKey(), originPos);
+                long now = System.currentTimeMillis();
+                var old = THROTTLE.get(location);
+                if (old != null && now - old.lastAtMs < PER_ORIGIN_THROTTLE_MS) return;
+                if (THROTTLE.size() >= 512) THROTTLE.pollFirstEntry();
+                THROTTLE.put(location, new ThrottleEntry(url, now));
                 console.onScreenMediaDiscovered(originPos, url);
             });
         });
@@ -112,7 +118,7 @@ public record ScreenMediaDiscoveredPacket(BlockPos screenOriginPos, String disco
         ClientPlayNetworking.send(new ScreenMediaDiscoveredPacket(originPos, url));
     }
 
-    private static MusicConsoleBlockEntity findOwningConsole(WebScreenBlockEntity screen) {
+    static MusicConsoleBlockEntity findOwningConsole(WebScreenBlockEntity screen) {
         World world = screen.getWorld();
         if (world == null) {
             return null;

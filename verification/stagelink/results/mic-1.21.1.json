@@ -1,0 +1,21 @@
+{
+  "version": "1.21.1",
+  "jar": "MiningQwQ-1.0.1-alpha.1-mc1.21.1-public.jar",
+  "rinku": "rinku-fabric-3.0.4-1.21.1.jar",
+  "jarSha256": "a3f206d978c14bef2d619665c523400b1a35ff00f205eab48db38873ba236b33",
+  "granta": true,
+  "grantb": true,
+  "speech": true,
+  "noLoop": true,
+  "duet": true,
+  "muted": true,
+  "unmuted": true,
+  "revokeda": true,
+  "revokedb": true,
+  "musicOnly": true,
+  "exit": [
+    0,
+    0,
+    0
+  ]
+}

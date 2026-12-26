@@ -48,20 +48,19 @@ def horizontal(axis):
 
 def corner(directions):
     m=Model('block/scaffold_'+directions)
-    # Vertical chords match the corner collision; two distinct beam sockets reach the cell edges.
+    # Build the hub once. Opposing arms must never duplicate a coplanar chord.
+    sockets=directions.removeprefix('joint_')
     for x in (2.5,11.5):
         for z in (2.5,11.5):
             m.box('corner column',(x,0,z,x+2,16,z+2),'metal')
-    for lo in (2.5,11.5):
+    for p in (2.5,11.5):
         for y in (2.5,11.5):
-            for d in directions:
-                if d in 'ns':
-                    z,Z=(0,11.5) if d=='n' else (4.5,16)
-                    b=(lo,y,z,lo+2,y+2,Z)
-                else:
-                    x,X=(0,11.5) if d=='w' else (4.5,16)
-                    b=(x,y,lo,X,y+2,lo+2)
-                m.box('return chord '+d,b,'metal')
+            m.box('hub rail',(4.5,y,p,11.5,y+2,p+2),'metal')
+            m.box('hub rail',(p,y,4.5,p+2,y+2,11.5),'metal')
+            ends={'n':(p,y,0,p+2,y+2,2.5),'s':(p,y,13.5,p+2,y+2,16),
+                  'w':(0,y,p,2.5,y+2,p+2),'e':(13.5,y,p,16,y+2,p+2)}
+            for d in sockets:
+                m.box('return chord '+d,ends[d],'metal')
     for y in (.3,14.8):
         for p in (3,12.1):
             m.box('gusset rail',(4.5,y,p,11.5,y+1,p+.9),'edge')
@@ -71,6 +70,9 @@ def corner(directions):
 def hanger():
     m=Model('block/scaffold_hang')
     m.box('hanger tie',(3.09,1.02,7.29,12.91,2.06,8.71),'metal')
+    m.box('hanger cross tie',(7.36,1.09,3.09,8.64,2.01,12.91),'metal')
+    for x,z in ((3.5,8),(12.5,8),(8,3.5),(8,12.5)):
+        m.box('saddle clamp',(x-.54,1.96,z-.54,x+.54,2.83,z+.54),'pin')
     for x in (5.68,9.64):
         for z in (7.38,8.32):
             m.box('clevis ear',(x,0,z,x+.68,1.17,z+.30),'edge')

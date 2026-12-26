@@ -80,6 +80,12 @@ public final class FeedbackDelayNetwork {
         applyRoomParams(rt60Sec, wetMix, preDelaySec, density, diffusion, hfGain, meanFreePath, false);
     }
 
+    private boolean measured, fresh = true;
+    private float crossfadeTarget, crossfadeProgress;
+    public void useMeasuredDecay(boolean enabled) {
+        measured = enabled;
+    }
+
     public void setTracedTreble(float survival) {
         this.survival = clamp01(survival);
     }
@@ -123,7 +129,7 @@ public final class FeedbackDelayNetwork {
 
         // Each line traverses its own distance per loop. A shelf loss on feedback leaves
         // the initial arrival broadband while allowing upper octaves to die out sooner.
-        spatialTarget = clamp01((rt - 0.9f) / 1.1f) * clamp01((mfp - 4f) / 8f);
+        spatialTarget = measured ? 1f : clamp01((rt - 0.9f) / 1.1f) * clamp01((mfp - 4f) / 8f);
         crossoverPole = (float)Math.exp(-2.0 * Math.PI * 1900.0 / sampleRate);
         float g = (float) Math.tan(Math.PI * Math.min(6600.0 / sampleRate, 0.42));
         airPole = g / (1f + g);
@@ -136,6 +142,16 @@ public final class FeedbackDelayNetwork {
             highTarget[i] = (float)Math.pow(10.0, -3.0 * duration / upperRt);
         }
 
+        if (measured) {
+            // Partial power compensation. Hard boundaries retain more energy under sustained
+            // excitation, but the low band should not build up as fast as an uncompensated loop.
+            double retained = 0;
+            for (float gain : lowTarget) retained += gain * gain;
+            inputMixT = 0.52f * (float)Math.pow(Math.max(0, 1 - retained / N), 0.32);
+            wetGainT = 1f;
+            // Account for delay already spent in the network before the first output tap.
+            preDelaySamplesT = Math.clamp(pre * sampleRate - len[0], 1f, Math.min(16379f, .2f * sampleRate));
+        }
         float meanDelay = meanDelaySamples > 1f ? meanDelaySamples : 1600f;
         float rtForFb = Math.max(0.15f, rt * (1f - 0.18f * mega));
         float fb = (float) Math.pow(10.0, -3.0 * (meanDelay / this.sampleRate) / rtForFb);
@@ -149,7 +165,7 @@ public final class FeedbackDelayNetwork {
                 0.52f * dampFromHf + 0.40f * dampFromRt + dampFromAir));
 
         // 首帧/重建时直接贴目标，避免从默认爬升听感
-        if (rebuildLines) {
+        if (rebuildLines || (measured && fresh)) {
             spatial = spatialTarget;
             System.arraycopy(airTarget, 0, airLoss, 0, N);
             System.arraycopy(lowTarget,0,lowLoss,0,N);
@@ -204,6 +220,8 @@ public final class FeedbackDelayNetwork {
         java.util.Arrays.fill(airState, 0f);
         inputAirState = 0f;
         preDelay.clear();
+        fresh = true;
+        crossfadeProgress = 0;
         diffuser.clear();
     }
 
@@ -218,9 +236,21 @@ public final class FeedbackDelayNetwork {
         wetGain += (wetGainT - wetGain) * PARAM_SMOOTH;
         inputMix += (inputMixT - inputMix) * PARAM_SMOOTH;
         float preCur = preDelay.getDelaySamples();
-        preDelay.setDelaySamples(preCur + (preDelaySamplesT - preCur) * PARAM_SMOOTH);
-
-        float in = preDelay.process(sanitize(monoIn));
+        fresh = false;
+        float in;
+        if (measured && (crossfadeProgress > 0 || Math.abs(preCur - preDelaySamplesT) > 1f)) {
+            if (crossfadeProgress == 0) crossfadeTarget = preDelaySamplesT;
+            crossfadeProgress = Math.min(1f, crossfadeProgress + 1f / (0.035f * sampleRate));
+            in = preDelay.crossfade(monoIn, crossfadeTarget, crossfadeProgress);
+            if (crossfadeProgress >= 1) {
+                preDelay.setDelaySamples(crossfadeTarget);
+                crossfadeProgress = 0;
+            }
+        } else {
+            crossfadeProgress = 0;
+            if (!measured) preDelay.setDelaySamples(preCur + (preDelaySamplesT - preCur) * PARAM_SMOOTH);
+            in = preDelay.process(sanitize(monoIn));
+        }
         spatial += (spatialTarget - spatial) * PARAM_SMOOTH;
         float inputLow = inputAirState + airPole * (in - inputAirState);
         inputAirState = 2f * inputLow - inputAirState;
