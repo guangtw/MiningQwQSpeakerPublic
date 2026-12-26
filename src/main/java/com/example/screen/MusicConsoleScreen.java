@@ -1114,7 +1114,7 @@ public final class MusicConsoleScreen extends ConsoleSurface {
     @Override boolean key(int key,boolean shift,boolean ctrl) {
         if (popup==Popup.NONE && page==Page.STAGE && timeline && getFocused()==null && show.key(key,shift)) return true;
         if (key==256) {
-            if (popup!=Popup.NONE) dismiss();
+            if (popup!=Popup.NONE || accountConsent) dismiss();
             else if (getFocused()!=null) unfocusText();
             else close();
             return true;

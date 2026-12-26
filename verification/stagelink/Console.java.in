@@ -209,7 +209,10 @@
                 field(screen,"networkPage").setBoolean(screen,true);
             }
             case 15 -> shot(c,"ui-network");
-            case 16 -> check("uiDone",true);
+            case 16 -> {
+                // OPTIONAL_ACCOUNT_CONSENT
+                check("uiDone",true);
+            }
             default -> { return; }
         }
         uiWait=0;

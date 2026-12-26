@@ -1,0 +1,106 @@
+    // Only compiled into the optional isolated console fixture. Never persist
+    // settings, sign in, download a file, or send a request to a provider.
+    int consentStep;
+    long consentAt;
+    boolean accountConsent(MinecraftClient c,Object screen,int x,int y,int end,boolean compact) throws Exception {
+        int step=compact?23:33;
+        int acceptY=y+step+89;
+        int entryY=y+step*5+8;
+        var cfg=com.example.audio.NeteaseAudioSourceConfig.get();
+        var sharing=com.example.audio.PlaybackSharing.CLIENT;
+        var s=c.getServer();
+        String id="900000001";
+        String marker="mq-offline-consent-marker";
+        String cached="https://fixture.music.126.net/"+marker;
+        var f=com.example.audio.ConcertAudioManager.class.getDeclaredField("sharedPlayUrls");
+        f.setAccessible(true);
+        var server=(com.example.audio.SharedPlayUrlRelay)f.get(null);
+        long now=System.currentTimeMillis();
+        boolean dialog=field(screen,"accountConsent").getBoolean(screen);
+        uiWait=0;
+        switch(consentStep) {
+            case 0 -> {
+                if (cfg.hasCookie() || sharing.enabled() || !server.snapshot(now).isEmpty())
+                    throw new AssertionError("expected fresh isolated settings");
+                uiPress(screen,end-37,y+8); // leave the network desk
+            }
+            case 1 -> {
+                if (field(screen,"networkPage").getBoolean(screen)) throw new AssertionError("back");
+                uiPress(screen,end-37,y+8); // advanced sources
+            }
+            case 2 -> {
+                if (!field(screen,"advanced").getBoolean(screen)) throw new AssertionError("advanced");
+                shot(c,"ui-sources");
+                uiPress(screen,x+35,entryY);
+            }
+            case 3 -> {
+                if (!dialog || sharing.enabled()) throw new AssertionError("opening disclosure enabled sharing");
+                uiPress(screen,end-39,acceptY); // disabled without an account
+                if (sharing.enabled() || !field(screen,"accountConsent").getBoolean(screen))
+                    throw new AssertionError("anonymous account consent");
+                uiKey(screen,256,false);
+            }
+            case 4 -> {
+                if (dialog || c.currentScreen!=screen || sharing.enabled()) throw new AssertionError("escape");
+                uiPress(screen,x+25,y+step+8);
+                cfg.setMode(com.example.audio.NeteaseSourceMode.ACCOUNT_BRIDGE);
+                cfg.setCookie("offline-test-only-no-account");
+                // An open circuit prevents any external lookup, even on a cache miss.
+                com.example.audio.netease.NeteaseAccountGuard.tripCircuit("offline fixture");
+                com.example.audio.netease.NeteaseAccountGuard.putCachedUrl(id,cached,cfg.getPreferredQuality(),128000,false);
+                com.example.network.SharedPlayUrlPacket.share(id,cached,cfg.getPreferredQuality(),128000);
+                uiPress(screen,x+35,entryY);
+            }
+            case 5 -> {
+                if (!dialog || sharing.enabled() || server.get(id,now)!=null) throw new AssertionError("implicit sharing");
+                shot(c,"ui-consent");
+                uiPress(screen,x+32,acceptY); // cancel
+            }
+            case 6 -> {
+                if (dialog || sharing.enabled()) throw new AssertionError("cancel");
+                check("cancelSharing",true);
+                uiPress(screen,x+35,entryY);
+            }
+            case 7 -> {
+                if (!dialog || sharing.enabled()) throw new AssertionError("consent state");
+                uiPress(screen,end-39,acceptY);
+                if (!sharing.enabled()) throw new AssertionError("explicit opt-in missing");
+                consentAt=now;
+            }
+            case 8 -> {
+                if (now-consentAt<350) return false;
+                if (dialog || !sharing.enabled() || server.get(id,now)!=null)
+                    throw new AssertionError("unexpected account publication");
+                s.execute(()->com.example.audio.ConcertAudioManager.prepareSharedPlayUrlForPlayback(s.getOverworld(),id));
+                consentAt=now;
+            }
+            case 9 -> {
+                var result=com.example.audio.SharedPlayUrlCache.get(id);
+                if (result==null) {
+                    if (now-consentAt>6000) throw new AssertionError("no requested reply");
+                    return false;
+                }
+                var entry=server.get(id,now);
+                if (entry==null || !cached.equals(entry.url()) || !cached.equals(result.url()))
+                    throw new AssertionError("unexpected playback response");
+                check("voluntaryReply",true);
+                shot(c,"ui-sharing");
+                uiPress(screen,x+32,entryY);
+                if (sharing.enabled()) throw new AssertionError("still enabled");
+                consentAt=now;
+            }
+            case 10 -> {
+                if (server.get(id,now)!=null || com.example.audio.SharedPlayUrlCache.get(id)!=null) {
+                    if (now-consentAt>4000) throw new AssertionError("withdrawal missing");
+                    return false;
+                }
+                if (server.request(id,now)!=null) throw new AssertionError("server retained volunteer");
+                cfg.setCookie("");
+                cfg.setMode(com.example.audio.NeteaseSourceMode.REMOTE_PUBLIC);
+                check("withdrawSharing",true);
+                return true;
+            }
+        }
+        consentStep++;
+        return false;
+    }

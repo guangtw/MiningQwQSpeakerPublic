@@ -24,7 +24,7 @@ def relay_drained(log):
     return len(created) >= 6 and created == closed
 
 
-def build_mod(tmp, version, cp, jdk, roles='ab', *, console=False, bank=False):
+def build_mod(tmp, version, cp, jdk, roles='ab', *, console=False, bank=False, account=False):
     source = (HERE/'Concert.java.in').read_text('utf8')
     modern = version == '26.3'
     opening = '\n'.join((HERE/(part+'.java.in')).read_text('utf8') for part in ('Opening','OpeningDecoder'))
@@ -47,6 +47,10 @@ def build_mod(tmp, version, cp, jdk, roles='ab', *, console=False, bank=False):
                               render+'.register(context -> worldRender());')
     if console or bank:
         parts.append((HERE/('Console.java.in' if console else 'Bank.java.in')).read_text('utf8'))
+        if account:
+            parts[-1]=parts[-1].replace('// OPTIONAL_ACCOUNT_CONSENT',
+                    'if (!accountConsent(c,screen,x,y,end,compact)) return;')
+            parts.append((HERE/'AccountConsent.java.in').read_text('utf8'))
         source=source.replace('        if (Boolean.getBoolean("probe.turn")) {','''        if (owner) {
             try { RUN_MODE(c); } catch(Exception error) { throw new RuntimeException(error); }
             return;
@@ -194,7 +198,8 @@ def concert(tmp, args):
                     key = 'assets/miningqwq/field_meshes/'+lod+'block/'+name+'.json'
                     if key not in package.namelist():
                         raise RuntimeError('Rebuild the public jar first. Missing '+key)
-    build_mod(tmp,v,args.cp.read_text('utf8').strip(),jdk,roles,console=bool(args.console),bank=bool(args.lamp_bank))
+    build_mod(tmp,v,args.cp.read_text('utf8').strip(),jdk,roles,console=bool(args.console),
+              bank=bool(args.lamp_bank),account=args.check_sharing)
     save = tmp/'a/saves/probe'
     save.mkdir(parents=True)
     shutil.copyfile(args.fixture/'level.dat',save/'level.dat')
@@ -260,8 +265,11 @@ def concert(tmp, args):
             bank.run(tmp,wait,report)
             return
         if args.console:
-            for step in ['consoleOpen','keyboard','modal','editAfterStop','scoreReady','dragStart','dragCommit',
-                         'protectedDrop','cancelDrag','protectedDelete','uiDone']:
+            steps=['consoleOpen','keyboard','modal','editAfterStop','scoreReady','dragStart','dragCommit',
+                   'protectedDrop','cancelDrag','protectedDelete']
+            if args.check_sharing:
+                steps+=['cancelSharing','voluntaryReply','withdrawSharing']
+            for step in steps+['uiDone']:
                 wait(step,timeout=110 if step=='consoleOpen' else 25)
                 report[step]=True
             return
@@ -485,6 +493,12 @@ def concert(tmp, args):
         from PIL import Image
         expected={f'ui-{name}.png' for name in ('input','queue','timeline','drag','moved','conflict',
                                                 'confirm','lights','mix','network')}
+        if args.check_sharing:
+            expected.update({'ui-sources.png','ui-consent.png','ui-sharing.png'})
+            log=(args.out/(v+'-a.log')).read_text('utf8',errors='replace')
+            if any(marker in log for marker in ['mq-offline-consent-marker','offline-test-only-no-account']):
+                raise AssertionError('account fixture appeared in logs')
+            report['accountDiagnosticsClean']=True
         assert expected <= captured, sorted(expected-captured)
         size=tuple(int(n) for n in args.console.split('@')[0].split('x'))
         for name in sorted(expected):
@@ -542,6 +556,8 @@ if __name__ == '__main__':
     mode.add_argument('--film', action='store_true')
     mode.add_argument('--console',choices=['640x480@2','800x480@2','960x720@3','1280x720@2','1440x900@3','1920x1080@3'],
                       help='Single-client console input regression. Select window size and GUI scale.')
+    parser.add_argument('--check-sharing',action='store_true',
+                        help='Exercise the account opt-in and withdrawal using only a fake in-memory response.')
     mode.add_argument('--lights', action='store_true')
     mode.add_argument('--lamp-bank',type=int,choices=[16,64,128,256,512],
                       help='Single-client comparison of a fixed grid of dark and lit fixtures')
@@ -551,6 +567,8 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if not __debug__:
         parser.error('Run without -O. Verification requires assertions.')
+    if args.check_sharing and not args.console:
+        parser.error('--check-sharing requires --console')
     if (args.console or args.lamp_bank) and (args.turn or args.inband or args.storage or args.relay):
         parser.error('Console input and lamp-bank checks use a single local client')
     if args.revoke_relay and not (args.film and args.relay):
