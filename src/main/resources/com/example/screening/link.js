@@ -51,11 +51,32 @@ const StageLink = (() => {
         pc.setConfiguration({...previous,iceServers:fresh.ice,
             iceTransportPolicy:previous.iceTransportPolicy==='relay'?'relay':fresh.policy||'all'});
     }
+    function gather(pc) {
+        if (pc.iceGatheringState==='complete' || pc.signalingState==='closed' || !alive) return;
+        return new Promise(resolve=>{
+            // SDP is sent once. Publish as soon as the browser has finished
+            // gathering, with the same bound for slow or unreachable servers.
+            const timeout=setTimeout(done,2400);
+            function done() {
+                clearTimeout(timeout);
+                pc.removeEventListener('icegatheringstatechange',check);
+                pc.removeEventListener('signalingstatechange',check);
+                events.signal.removeEventListener('abort',done);
+                resolve();
+            }
+            function check() {
+                if (pc.iceGatheringState==='complete' || pc.signalingState==='closed' || !alive) done();
+            }
+            pc.addEventListener('icegatheringstatechange',check);
+            pc.addEventListener('signalingstatechange',check);
+            events.signal.addEventListener('abort',done,{once:true});
+            check();
+        });
+    }
     async function publish(pc, id, type, restart=false) {
         const local=type==='offer'?await pc.createOffer({iceRestart:restart}):await pc.createAnswer();
         await pc.setLocalDescription(stereo(local));
-        const start = performance.now();
-        while (pc.iceGatheringState !== 'complete' && performance.now()-start < 2400) await wait(45);
+        await gather(pc);
         if (!alive || pc.signalingState === 'closed') return;
         const encoded = JSON.stringify(pc.localDescription);
         if (new TextEncoder().encode(encoded).length > 16384) throw Error('oversize');

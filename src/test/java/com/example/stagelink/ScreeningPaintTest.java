@@ -8,6 +8,36 @@ public class ScreeningPaintTest {
     private final ScreeningPaint state=new ScreeningPaint();
     private final List<Long> delivered=new ArrayList<>();
 
+    @Test public void paintDuringTerrainRenderingReachesAllTilesInThisFrame() {
+        state.submitted(2632);
+        assertTrue(state.requestRepaint());
+        assertFalse(state.historyReady(delivered::add)); // world start at 2725
+        state.painted(false,2726);
+        state.beforeTiles(delivered::add);
+        assertEquals(List.of(2726L),delivered);
+        state.submitted(2750);
+        state.painted(false,2751);
+        state.beforeTiles(delivered::add);
+        assertEquals(List.of(2726L),delivered);
+        assertFalse(state.historyReady(delivered::add));
+        assertTrue(state.historyReady(delivered::add));
+        assertEquals(List.of(2726L,2751L),delivered);
+    }
+
+    @Test public void aLateFrameCannotReplaceAnAlreadySelectedTexture() {
+        assertFalse(state.historyReady(delivered::add));
+        state.submitted(12);
+        state.painted(false,13);
+        state.beforeTiles(delivered::add);
+        assertTrue(state.historyReady(delivered::add));
+        state.submitted(14);
+        state.painted(false,15);
+        state.beforeTiles(delivered::add);
+        assertEquals(List.of(13L),delivered);
+        assertFalse(state.historyReady(delivered::add));
+        assertEquals(List.of(13L,15L),delivered);
+    }
+
     @Test public void aCompletePaintBetweenTicksIsAvailableOnTheNextWorldRender() {
         state.submitted(10);
         state.painted(false,11);

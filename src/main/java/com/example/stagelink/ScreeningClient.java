@@ -292,6 +292,11 @@ public final class ScreeningClient {
                     wanted = actual;
                     relayed = n.relay();
                     viewer = new ScreeningBridge(wanted,patch,waiting,relayed,n.sound());
+                    var client=MinecraftClient.getInstance();
+                    viewer.wakeOnSignal(client::execute,bridge->{
+                        if (bridge==viewer && StageClient.screening()==this && client.world==world
+                                && client.player!=null && client.getNetworkHandler()!=null) viewerEvents();
+                    });
                     hidden = waiting;
                     viewer.audio.hold(waiting);
                     if (watching.equals(room) && !monitor) viewer.audio.disableMonitor();
@@ -368,6 +373,12 @@ public final class ScreeningClient {
         return display();
     }
 
+    public static void beforeTiles() {
+        var client=StageClient.screening();
+        if (client!=null && client.display()!=null && com.mojang.blaze3d.systems.RenderSystem.isOnRenderThread())
+            client.viewer.beforeTiles();
+    }
+
     public RinkuBrowser display() {
         return viewer == null || !connected || paused || hidden || wanted == 0 ? null : viewer.browser;
     }
@@ -439,11 +450,16 @@ public final class ScreeningClient {
             switch (event.type()) {
                 case "answer" -> { if (!relayed) send(FILM_ANSWER,seat,event.body()); }
                 case Screening.KEYFRAME -> {
-                    if (relayed && !paused && wanted>0) send(FILM_RELAY,seat,Screening.KEYFRAME);
+                    if (relayed && !paused && wanted>0) {
+                        if (viewer.refreshNs==0) viewer.refreshNs=System.nanoTime();
+                        send(FILM_RELAY,seat,Screening.KEYFRAME);
+                    }
                 }
                 case "offer" -> {
-                    if (relayed && event.id().matches("[av]") && event.body().length()<=16382)
+                    if (relayed && event.id().matches("[av]") && event.body().length()<=16382) {
+                        if (event.id().equals("v") && viewer.videoSentNs==0) viewer.videoSentNs=System.nanoTime();
                         send(FILM_RELAY,seat,event.id()+"|"+event.body());
+                    }
                 }
                 case "connected" -> {
                     connected = true;

@@ -187,6 +187,13 @@ public class ClientModInitializer implements net.fabricmc.api.ClientModInitializ
                     MiningQwQMod.LOGGER.error("[MiningQwQ] render hook error (swallowed): {}", t.toString());
                 }
             });
+            WorldRenderEvents.AFTER_ENTITIES.register(context -> {
+                try {
+                    com.example.stagelink.ScreeningClient.beforeTiles();
+                } catch (RuntimeException | LinkageError failure) {
+                    MiningQwQMod.LOGGER.warn("[StageLink] Video upload deferred ({})",failure.getClass().getSimpleName());
+                }
+            });
             MiningQwQMod.LOGGER.info("[MiningQwQ] Registered render hook via WorldRenderEvents.START");
         } catch (Throwable t) {
             MiningQwQMod.LOGGER.warn("[MiningQwQ] Failed to register render hook, falling back to END_CLIENT_TICK.", t);

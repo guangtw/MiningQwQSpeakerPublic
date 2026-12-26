@@ -1,0 +1,123 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const source=fs.readFileSync(path.resolve(__dirname,'../../src/main/resources/com/example/screening/viewer.js'),'utf8');
+
+async function setup(quality,relay=true) {
+    const posts=[], offers=[], audio=[], callbacks=[], timers=[];
+    const video={videoWidth:640,srcObject:null,plays:0,async play(){this.plays++;},
+        requestVideoFrameCallback(f){callbacks.push(f);}};
+    class MediaStream {
+        constructor(tracks=[]) { this.tracks=tracks; }
+        getTracks(){return this.tracks.slice();}
+        getVideoTracks(){return this.getTracks().filter(t=>t.kind==='video');}
+        addTrack(t){this.tracks.push(t);}
+        removeTrack(t){this.tracks=this.tracks.filter(x=>x!==t);}
+    }
+    class Peer {
+        constructor(){this.closed=false;this.connectionState='new';this.signalingState='stable';}
+        addTransceiver(kind){this.kind=kind;}
+        close(){this.closed=true;}
+        track(kind) {
+            const track={kind,stopped:false,stop(){this.stopped=true;}};
+            this.ontrack({track});
+            return track;
+        }
+        connect(){this.connectionState='connected';this.onconnectionstatechange();}
+    }
+    const wire={connect(){return wire;}};
+    class Context {
+        audioWorklet={async addModule(){}};
+        createGain(){return {...wire,gain:{}};}
+        createMediaStreamSource(stream){audio.push(...stream.getTracks());return wire;}
+        async resume(){}
+        async close(){}
+    }
+    let port,receive,disconnect;
+    const link={
+        async config(){return {relay,quality,waiting:true,sound:true};},
+        async send(type){posts.push(type);}, async call(url){posts.push(url);},
+        poll(onEvent,onClose){receive=onEvent;disconnect=onClose;},
+        async publish(pc,key){offers.push({pc,key});}, async accept(){}, async route(){return 'host';},
+        close(){posts.push('closed');}
+    };
+    await vm.runInNewContext(source,{StageLink:link,window:{addEventListener(){}},document:{getElementById:()=>video},
+        MediaStream, RTCPeerConnection:Peer, AudioContext:Context,setTimeout(fn){timers.push(fn);},
+        AudioWorkletNode:class { constructor(){port=this.port={};} connect(){return wire;} }});
+    const turn=()=>new Promise(resolve=>setImmediate(resolve));
+    const event=async(type,body='')=>{receive({type,id:'seat',body});await turn();};
+    return {video,offers,audio,posts,callbacks,timers,event,disconnect,turn,
+        frame:()=>callbacks.shift()(),pcm:()=>port.onmessage({data:new Uint8Array(3840)})};
+}
+
+test('independent WHEP audio never attaches to or restarts the visible video',async()=>{
+    for (const reversed of [true,false]) {
+        const c=await setup(2);
+        assert.deepEqual(c.offers.map(o=>o.key),['v','a']);
+        const [{pc:v},{pc:a}]=c.offers;
+        const sound=reversed ? a.track('audio') : null;
+        const picture=v.track('video');
+        const current=sound || a.track('audio');
+        await c.turn();
+        assert.deepEqual(c.audio,[current]);
+        assert.deepEqual(Array.from(c.video.srcObject.getTracks()),[picture]);
+        assert.equal(c.video.plays,1);
+        v.connect();
+        assert.ok(!c.posts.includes('connected'));
+        a.connect();
+        c.frame();
+        c.pcm();
+        await c.turn();
+        c.timers.forEach(f=>f());
+        assert.equal(c.posts.filter(x=>x==='keyframe').length,1);
+        assert.equal(c.posts.filter(x=>x==='connected').length,1);
+        assert.ok(c.posts.includes('phase-frame') && c.posts.includes('pcm'));
+        await c.event('video','0');
+        assert.ok(picture.stopped && v.closed && !a.closed && !current.stopped);
+        assert.equal(c.video.srcObject,null);
+        await c.event('video','1');
+        const replacement=c.offers[2].pc;
+        v.track('video');
+        const next=replacement.track('video');
+        assert.deepEqual(Array.from(c.video.srcObject.getTracks()),[next]);
+        c.frame();
+        assert.equal(c.posts.filter(x=>x==='phase-frame').length,2);
+        c.disconnect();
+        assert.ok(a.closed && replacement.closed);
+    }
+});
+
+test('audio-only and direct seats keep their original tracks',async()=>{
+    const solo=await setup(0);
+    assert.deepEqual(solo.offers.map(o=>o.key),['a']);
+    const track=solo.offers[0].pc.track('audio');
+    await solo.turn();
+    solo.pcm();
+    await solo.turn();
+    assert.deepEqual(solo.audio,[track]);
+    assert.ok(solo.posts.includes('connected') && solo.posts.includes('pcm'));
+    assert.equal(solo.callbacks.length,0);
+    solo.disconnect();
+    const direct=await setup(2,false);
+    await direct.event('offer');
+    const pc=direct.offers[0].pc;
+    pc.track('audio');
+    pc.track('video');
+    await direct.turn();
+    assert.deepEqual(Array.from(direct.video.srcObject.getTracks(),t=>t.kind),['audio','video']);
+    direct.disconnect();
+});
+
+test('a wrong or duplicate track terminates the seat without a second audio sink',async()=>{
+    for (const kind of ['duplicate','swapped']) {
+        const c=await setup(2);
+        if (kind==='duplicate') c.offers[1].pc.track('audio');
+        c.offers[kind==='duplicate'?1:0].pc.track('audio');
+        await c.turn();
+        assert.ok(c.posts.includes('failed') && c.posts.includes('closed'));
+        assert.equal(c.audio.length,0);
+    }
+});

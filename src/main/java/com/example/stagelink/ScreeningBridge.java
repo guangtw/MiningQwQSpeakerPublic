@@ -29,6 +29,8 @@ final class ScreeningBridge implements AutoCloseable {
     record Event(String type, String id, String body) {}
     private final ArrayBlockingQueue<Event> toPage = new ArrayBlockingQueue<>(64);
     private final ArrayBlockingQueue<Event> toGame = new ArrayBlockingQueue<>(64);
+    private final java.util.concurrent.atomic.AtomicBoolean wakeQueued = new java.util.concurrent.atomic.AtomicBoolean();
+    private volatile Runnable onSignal;
     private final HttpServer http;
     private final String authority;
     private final String base;
@@ -40,6 +42,8 @@ final class ScreeningBridge implements AutoCloseable {
     // Local monotonic observation. A compositor callback is distinct from a connected
     // transport or a CEF texture, either of which can still contain a blank page.
     volatile long firstVideoFrameNs;
+    volatile long videoOfferNs, videoTrackNs;
+    long videoSentNs, videoAnswerNs, refreshNs;
     private final ScreeningPaint paints=new ScreeningPaint();
     private boolean viewerConfigured;
     volatile long viewPaintNs;
@@ -139,10 +143,28 @@ final class ScreeningBridge implements AutoCloseable {
         return paints.historyReady(handoff);
     }
 
+    void beforeTiles() {
+        if (!closed && browser!=null) paints.beforeTiles(handoff);
+    }
+
     URI page() { return URI.create("http://"+authority+base); }
 
     void post(String type, UUID id, String body) {
+        if (!host && videoAnswerNs==0 && type.equals("relay") && body.startsWith("v|"))
+            videoAnswerNs=System.nanoTime();
         if (!closed && !toPage.offer(new Event(type,id.toString(),body))) close();
+    }
+
+    // During a slow world frame the client can process scheduled tasks before
+    // the next 20 Hz tick. Wake only for negotiation. PCM, progress and the
+    // presentation clock never schedule a task or send a packet from HTTP.
+    void wakeOnSignal(Executor client, java.util.function.Consumer<ScreeningBridge> drain) {
+        onSignal=()->{
+            if (wakeQueued.compareAndSet(false,true)) client.execute(()->{
+                wakeQueued.set(false);
+                if (!closed && !toGame.isEmpty()) drain.accept(this);
+            });
+        };
     }
 
     Event next() { return toGame.poll(); }
@@ -186,6 +208,8 @@ final class ScreeningBridge implements AutoCloseable {
                 return;
             }
             if (get && route.startsWith("phase-")) {
+                if (!host && !probe && route.equals("phase-video") && videoTrackNs==0)
+                    videoTrackNs=System.nanoTime();
                 if (!host && !probe && quality>0 && route.equals("phase-frame")) {
                     long now=System.nanoTime();
                     if (firstVideoFrameNs==0) firstVideoFrameNs=now;
@@ -228,12 +252,17 @@ final class ScreeningBridge implements AutoCloseable {
                     byte[] bytes = ex.getRequestBody().readNBytes(2 * MAX + 1);
                     if (bytes.length > 2 * MAX) { ex.sendResponseHeaders(413,-1); return; }
                     var event = JSON.fromJson(new String(bytes,UTF_8),Event.class);
+                    if (!host && !probe && event!=null && "offer".equals(event.type)
+                            && "v".equals(event.id) && videoOfferNs==0) videoOfferNs=System.nanoTime();
                     if (event == null || event.type == null || !event.type.matches("[a-z-]{1,24}") ||
                             event.body == null || event.body.getBytes(UTF_8).length > MAX ||
                             event.id == null || event.id.length() > 36 || !toGame.offer(event)) {
                         ex.sendResponseHeaders(400,-1);
                         return;
                     }
+                    var wake=onSignal;
+                    if (wake!=null && (event.type.equals("offer") || event.type.equals("answer") ||
+                            event.type.equals(Screening.KEYFRAME))) wake.run();
                 }
                 ex.sendResponseHeaders(204,-1);
                 return;
@@ -255,6 +284,7 @@ final class ScreeningBridge implements AutoCloseable {
     @Override public void close() {
         if (closed) return;
         closed = true;
+        onSignal = null;
         startup.stop();
         if (audio != null) audio.close();
         if (browser != null) {

@@ -358,8 +358,16 @@
                  try {
                      ClientConcertAudioManager.getInstance().renderTick();
                      // 在世界渲染开始时捕获一帧 CEF 贴图，供巨幕延迟采样
-@@ -170,7 +168,7 @@
+@@ -170,14 +168,14 @@
                      MiningQwQMod.LOGGER.error("[MiningQwQ] render hook error (swallowed): {}", t.toString());
+                 }
+             });
+-            WorldRenderEvents.AFTER_ENTITIES.register(context -> {
++            net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.START_MAIN.register(context -> {
+                 try {
+                     com.example.stagelink.ScreeningClient.beforeTiles();
+                 } catch (RuntimeException | LinkageError failure) {
+                     MiningQwQMod.LOGGER.warn("[StageLink] Video upload deferred ({})",failure.getClass().getSimpleName());
                  }
              });
 -            MiningQwQMod.LOGGER.info("[MiningQwQ] Registered render hook via WorldRenderEvents.START");

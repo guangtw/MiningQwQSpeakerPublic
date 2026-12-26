@@ -6,7 +6,7 @@
     const peers=new Map();
     const pending=new Set();
     let config, source, objectURL, input, kind='', active=false, closed=false, busy=false;
-    let epoch=0, started=0, following=false, cue='out';
+    let epoch=0, started=0, following=false, cue='out', refreshOnPlay=false;
     const cueClock=new StageCueClock();
     const follow=el('follow');
     function message(s) {
@@ -331,8 +331,12 @@
         const ready=!video.seeking && video.readyState>=2;
         for (const track of source.getVideoTracks()) {
             if (!visible) track.enabled=false;
-            else if (ready && !track.enabled) {
+            else if (ready && (!track.enabled || (refreshOnPlay && !video.paused))) {
+                // A frozen picture may have reached the relay before a viewer
+                // joined. Give the first moving frame its own refresh, even if
+                // the track stayed enabled throughout the hold.
                 track.enabled=true;
+                if (!video.paused) refreshOnPlay=false;
                 refreshPicture();
             }
         }
@@ -356,6 +360,7 @@
         const time=Number(offset)+(play?Math.max(0,Math.min(2000,Date.now()-Number(stamp))):0);
         const end=Math.max(0,video.duration-.04)*1000;
         const target=Math.min(end,Math.max(0,time));
+        if (cue!==command) refreshOnPlay=play;
         cue=command;
         if (cue==='out') applyCue();
         if (!play || time>=end) video.pause();

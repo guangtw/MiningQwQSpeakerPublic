@@ -15,6 +15,7 @@ final class ScreeningPaint {
     private volatile Frame submitted;
     // Owned by the client/render thread only.
     private Frame invalidated, displayed;
+    private boolean waitingForPaint;
 
     void submitted(long at) { submitted=new Frame(at); }
 
@@ -32,10 +33,23 @@ final class ScreeningPaint {
 
     boolean historyReady(LongConsumer handoff) {
         var frame=submitted;
-        if (frame==null || frame.paint==0) return false;
+        waitingForPaint=frame==null || frame.paint==0;
+        if (waitingForPaint) return false;
         if (displayed==frame) return true;
         handoff.accept(frame.paint);
         displayed=frame;
         return false;
+    }
+
+    /** A paint can arrive during terrain or entity rendering. The frame is
+     * already committed to live video, so drain once before the entire wall,
+     * never between its tiles and never into the delay ring a second time. */
+    void beforeTiles(LongConsumer handoff) {
+        if (!waitingForPaint) return;
+        waitingForPaint=false;
+        var frame=submitted;
+        if (frame==null || frame.paint==0 || frame==displayed) return;
+        handoff.accept(frame.paint);
+        displayed=frame;
     }
 }

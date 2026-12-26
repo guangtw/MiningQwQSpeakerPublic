@@ -36,7 +36,9 @@
         async function sound(track) {
             ctx=new AudioContext({sampleRate:48000,latencyHint:'interactive'});
             await ctx.audioWorklet.addModule('stereo.js');
+            if (ended) return;
             await ctx.resume();
+            if (ended) return;
             phase('audio');
             node=new AudioWorkletNode(ctx,'stage-soundtrack',{channelCount:2,channelCountMode:'explicit'});
             const zero=ctx.createGain();
@@ -52,11 +54,19 @@
         }
         function acceptTrack(pc,key,{track}) {
             if (track.kind==='video' && quality===0) return fail();
+            if (relay && track.kind!==(key==='v'?'video':'audio')) return fail();
+            if (track.kind==='audio' && (ctx || !hasAudio)) return fail();
             if (media.getTracks().some(t=>t.kind===track.kind)) return fail();
             phase(track.kind==='video'?'video':'sound');
+            if (track.kind==='audio') {
+                sound(track).catch(fail);
+                // WHEP gives us independent peers. The audio worklet is
+                // already the sink. Do not restart or clock the muted video
+                // element with a second, unrelated WebRTC connection.
+                if (relay && quality>0) return;
+            }
             media.addTrack(track);
             if (video.srcObject !== media) video.srcObject=media;
-            if (track.kind==='audio') sound(track).catch(fail);
             if (track.kind==='video') {
                 const frame=()=>{
                     if (ended || peers.get(key)!==pc || rendered===pc || !video.videoWidth) return;
@@ -121,6 +131,7 @@
             peers.delete('v');
             rendered=undefined;
             for (const track of media.getVideoTracks()) { media.removeTrack(track); track.stop(); }
+            video.srcObject=null;
             old?.close();
         }
         async function receive({type,id,body}) {
