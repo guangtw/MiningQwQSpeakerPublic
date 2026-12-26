@@ -96,6 +96,7 @@ def main():
     mode.add_argument('--opening', action='store_true', help='Real host/viewer pages with synthetic timeline cues')
     parser.add_argument('--jar', type=Path, help='Test --opening using the JS and HTML from this exact build')
     parser.add_argument('--media-path', choices=PROFILES, help='Local UDP impairment for --opening only')
+    parser.add_argument('--clip-cache', type=Path, help='Disposable directory for the synthetic opening clip')
     args = parser.parse_args()
     if not __debug__:
         parser.error('Run without -O. Verification requires assertions.')
@@ -103,6 +104,8 @@ def main():
         parser.error('--jar requires --opening')
     if args.media_path and not args.opening:
         parser.error('--media-path requires --opening')
+    if args.clip_cache and not args.opening:
+        parser.error('--clip-cache requires --opening')
     count = args.count or 30
     with tempfile.TemporaryDirectory(prefix='stage-audience-') as temp:
         tmp = Path(temp)
@@ -110,7 +113,7 @@ def main():
         if args.opening:
             from media import clip
             sample = tmp/'test.webm'
-            clip(sample, seconds=12)
+            clip(sample, seconds=12, cache=args.clip_cache)
             cmd = ['node', Path(__file__).with_name('opening.cjs'), sample]
             if args.jar:
                 resources = tmp/'screening'
@@ -142,4 +145,5 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    from lab_children import supervise
+    supervise(main)

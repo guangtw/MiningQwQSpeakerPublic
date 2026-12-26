@@ -124,4 +124,5 @@ def main():
 
 
 if __name__=='__main__':
-    raise SystemExit(main())
+    from lab_children import supervise
+    raise SystemExit(supervise(main))

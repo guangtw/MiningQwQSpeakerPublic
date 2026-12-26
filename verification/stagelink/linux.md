@@ -19,7 +19,7 @@ npm ci --prefix "$qa" --ignore-scripts --no-audit --no-fund
 python -B "$qa/linux_lab.py" --clients 3 --smoke
 ```
 
-`linux_lab.py` 创建独立 Xvfb、Xauthority 和 48 kHz 双声道 PulseAudio 空输出，禁用 OpenAL 物理输出。它对每次运行分配独立显示，用零样本维持播放时钟。结束时关闭由本次创建的进程。每个客户端另有独立 HOME、JCEF 配置和游戏工作目录。只使用模拟音频，不能据此评估实体话筒、声卡、AEC 回授或耳到耳延迟。用桌面 GPU 和真实声卡做人工验收时跳过此脚本。
+`linux_lab.py` 创建独立 Xvfb、Xauthority 和 48 kHz 双声道 PulseAudio 空输出，禁用 OpenAL 物理输出。它对每次运行分配独立显示，用零样本维持播放时钟。结束时关闭由本次创建的进程。容器没有回收孤儿进程的 init 时，两个命令行入口也会在 Linux 上尝试接管本次启动的孤儿子进程，在正常清理后回收退出状态。这不会向其它进程发信号。每个客户端另有独立 HOME、JCEF 配置和游戏工作目录。只使用模拟音频，不能据此评估实体话筒、声卡、AEC 回授或耳到耳延迟。用桌面 GPU 和真实声卡做人工验收时跳过此脚本。
 
 | 游戏 | Loader | 本轮使用的 Fabric API | Java | 渲染 |
 | --- | --- | --- | --- | --- |
@@ -84,7 +84,7 @@ python -B "$qa/linux_lab.py" -- python -B "$qa/concert.py" "${args[@]}" "${film[
 
 - 去掉 `"${film[@]}"`，改用[场景表](README.md)中的参数。控制台用 `--clients 1`，三人话筒及歌曲接力用 `--clients 3`。普通音乐共听不用附加模式。对象存储模拟需要 `botocore`。
 - 投放标签页需要完整 Chromium。可执行 `export STAGELINK_CHROMIUM="$(cd "$qa" && node -p "require('playwright').chromium.executablePath()")"`。脚本只选隔离浏览器中具有唯一标题的测试页。
-- 仅验证网页及回环转播时无需 Minecraft。运行 `python -B "$qa/local_relay.py" "$relay" --opening --jar "$jar"`。不传 `--jar` 时读当前源码。改用 `--count 100` 做传输扇出，只有模拟接收器，没有 100 名玩家、游戏渲染或服务端席位协商。
+- 仅验证网页及回环转播时无需 Minecraft。运行 `python -B "$qa/local_relay.py" "$relay" --opening --jar "$jar" --clip-cache "$lab/clips"`。缓存只存合成片，首轮生成后按配方和校验和复用。不传 `--jar` 时读当前源码。改用 `--count 100` 做传输扇出，只有模拟接收器，没有 100 名玩家、游戏渲染或服务端席位协商。
 - 本地强制 TURN 用下方生成的 `$lab/turn/turnqa` 配合 `--film --turn "$lab/turn/turnqa"`。只允许回环地址。它不能证明不同 NAT、校园网或公网覆盖。
 
 ```bash
@@ -114,3 +114,6 @@ python -B "$qa/linux_lab.py" --clients 2 -- python -B "$qa/concert.py" "${args[@
 - `--console` 检查键盘、弹层、停止后立即编辑、慢速拖动、取消和冲突保护。用 `--help` 查看尺寸组合。窗口尺寸和 GUI 缩放都写在选项中。实机还要分别检查中文字体、长文本、按键重复和无障碍导航。
 - `--lamp-bank` 可选 16、64、128、256 或 512。固定视点，等全部灯的客户端状态与目标一致后，每档预热 3 秒，记录 120 个连续世界渲染间隔和亮灭截图，保留尖峰。启动和方块搭建不计入窗口。比较均值、中位数、P95、P99、最大值及截图，单独记录 JVM 参数和图形栈。亮度变化只说明有可见输出，不能据此认定画质合格或达到特定帧率。
 - 放映的 `openingMs` 以观众首次看到邀请为零点。转播的 `videoOffer`、`videoSent`、`videoAnswer`、`videoTrack` 和 `refresh` 分别对应本地桥接收到视频提议、请求交给游戏网络、应答交给网页、网页报告视频轨和首次请求关键帧。只记录本地时间。轨道已建立、视频回调、CEF 绘制、世界渲染接手及最终屏幕出现可见内容须分别判断。
+
+- 省流恢复另看 `resumeMs`。从恢复指令起，检查本轮 WHEP 应答、浏览器视频回调、CEF 绘制、世界渲染交接都早于原截图。短暂停且只启用本地 ICE 时，网页可将一份未交换的本地提议交给回环桥接。最多保留两秒的发送资格，三秒后关闭未用的浏览器连接。只有恢复时才会发送，`videoOffer` 和 `videoSent` 可能同为 0。测试过程中不要把机器或公网凭据写入采样报告。
+- 独立网页检查在恢复时注入一次上一轮应答，要求只有一个新视频订阅、450 毫秒内出现新色带、之后仍有运动和伴音。可分别添加 `--media-path delay`、`--media-path loss`，只扰动这次回环转播的 UDP 数据报。它们不模拟公网 NAT、TCP 游戏信令或不同设备时钟。
