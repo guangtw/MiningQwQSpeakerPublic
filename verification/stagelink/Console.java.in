@@ -1,0 +1,217 @@
+    // This fixture runs in a separate single-player session. It drives the
+    // same target list, drag callbacks, key handlers and server edits as the UI.
+    int uiStep, editIndex, uiTarget, uiWait;
+    long uiPaint, uiRequest;
+    final String[] uiEdits={"length|30000","put|0|SONG|","put|0|LIGHT|0","put|0|MIX|","put|9000|MIX|",
+            "put|0|FILM|play","put|9000|FILM|hold","put|14000|FILM|play","put|24000|FILM|out"};
+
+    java.lang.reflect.Field surface(Object screen,String name) throws Exception {
+        var f=screen.getClass().getSuperclass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f;
+    }
+
+    void uiKey(Object screen,int key,boolean ctrl) throws Exception {
+        var method=screen.getClass().getDeclaredMethod("key",int.class,boolean.class,boolean.class);
+        method.setAccessible(true);
+        if (!(Boolean)method.invoke(screen,key,false,ctrl)) throw new AssertionError("unhandled key "+key);
+    }
+
+    void uiPress(Object screen,int x,int y) throws Exception {
+        var pointer=screen.getClass().getSuperclass().getDeclaredMethod("pointer",int.class,int.class);
+        pointer.setAccessible(true);
+        pointer.invoke(screen,x,y);
+    }
+
+    void uiRelease(Object screen) throws Exception {
+        var release=(Runnable)surface(screen,"release").get(screen);
+        if(release==null) throw new AssertionError("no release handler");
+        release.run();
+        surface(screen,"drag").set(screen,null);
+        surface(screen,"release").set(screen,null);
+    }
+
+    void uiDragToStart(Object screen,Object editor) throws Exception {
+        var row=uiLane(screen,2);
+        int at=row.x()+(int)((long)row.width()*uiTarget/30_000)+1;
+        uiPress(screen,at,row.y()+row.height()/2);
+        var drag=(Runnable)surface(screen,"drag").get(screen);
+        // Stay inside the screen but pull the marker over the occupied zero cue.
+        surface(screen,"mx").setInt(screen,row.x()-2);
+        drag.run();
+        if (field(editor,"preview").getInt(editor)!=0 || field(editor,"selected").getInt(editor)<0)
+            throw new AssertionError("did not target the occupied cue");
+    }
+
+    com.example.screen.console.MusicPlayerControlsLayout.Rect uiLane(Object screen,int index) throws Exception {
+        int x=field(screen,"x0").getInt(screen)+42;
+        int span=field(screen,"x1").getInt(screen)-x-4;
+        for (Object target:(List<?>)surface(screen,"targets").get(screen)) {
+            var r=(com.example.screen.console.MusicPlayerControlsLayout.Rect)field(target,"box").get(target);
+            if (r.x()==x && r.width()==span && r.height()>=10 && index--==0) return r;
+        }
+        throw new AssertionError("missing timeline lane");
+    }
+
+    void console(MinecraftClient c) throws Exception {
+        var s=c.getServer();
+        if (s==null) return;
+        if (++age==20) s.execute(()->{
+            for(String line:new String[]{"gamemode creative @a","tp @a 2 65 2","fill -6 63 -5 10 63 8 stone",
+                "fill -6 64 -5 10 72 8 air","setblock 2 64 0 miningqwq:music_console",
+                "setblock 2 64 4 miningqwq:surround_speaker","fill -1 69 4 5 69 4 miningqwq:scaffold",
+                "setblock 0 68 4 miningqwq:stage_lamp[lit=true]","setblock 4 68 4 miningqwq:stage_lamp",
+                "setblock 1 64 0 miningqwq:mic_receiver","setblock 3 64 0 miningqwq:mic_mixer","time set noon"})
+                s.getCommandManager().executeWithPrefix(s.getCommandSource(),line);
+        });
+        if (age==40) s.execute(()->s.getOverworld().getPlayers().getFirst()
+                .openHandledScreen((MusicConsoleBlockEntity)s.getOverworld().getBlockEntity(desk)));
+        if (!(c.currentScreen instanceof com.example.screen.MusicConsoleScreen screen) || done.contains("uiDone")) return;
+        long painted=surface(screen,"now").getLong(screen);
+        if (painted==0 || painted==uiPaint) return;
+        uiPaint=painted;
+        int x=field(screen,"x0").getInt(screen),y=field(screen,"y0").getInt(screen);
+        int end=field(screen,"x1").getInt(screen);
+        boolean compact=field(screen,"small").getBoolean(screen);
+        int tabs=Math.min(end-x-(field(screen,"lighting").getBoolean(screen)?184:70),compact?167:212);
+        var editor=field(screen,"show").get(screen);
+        var stage=StageClient.show();
+        if (stage==null) return;
+        var score=stage.score(desk);
+        var filter=(net.minecraft.client.gui.widget.TextFieldWidget)field(screen,"filter").get(screen);
+        if (++uiWait<3) return;
+        switch(uiStep) {
+            case 0 -> {
+                check("consoleOpen",true);
+                edit(Edit.STORE,0);
+                uiKey(screen,70,true);
+                filter.setText("主舞台·返送通道　灯光联排　第十二章  /  MQ FIELD  2026  Soundcheck   "+"长标题".repeat(15));
+                if (!filter.isFocused()) throw new AssertionError("library shortcut did not focus search");
+            }
+            case 1 -> {
+                shot(c,"ui-input");
+                uiKey(screen,256,false);
+                if (filter.isFocused() || c.currentScreen!=screen) throw new AssertionError("escape closed the desk");
+                check("keyboard",true);
+                uiKey(screen,81,false);
+            }
+            case 2 -> {
+                if (!field(screen,"popup").get(screen).toString().equals("QUEUE")) throw new AssertionError("queue");
+                shot(c,"ui-queue");
+                uiKey(screen,256,false);
+                if (!field(screen,"popup").get(screen).toString().equals("NONE")) throw new AssertionError("modal");
+                check("modal",true);
+                uiKey(screen,51,false);
+            }
+            case 3 -> {
+                uiPress(screen,x+tabs*7/8,y+8);
+                if (!field(screen,"timeline").getBoolean(screen)) throw new AssertionError("timeline selector");
+            }
+            case 4 -> {
+                if (score==null || painted-uiRequest<170) return;
+                if (!stage.error().isEmpty()) throw new AssertionError(stage.error());
+                if (editIndex==1 && score.revision()==0 && painted-uiRequest>4000) {
+                    System.out.println("[DESK-QA] first edit lost immediately after stop");
+                    record("uiFailed");
+                    uiStep=-2;
+                    return;
+                }
+                if (score.revision()!=editIndex || field(editor,"revision").getLong(editor)!=editIndex) return;
+                if (editIndex<uiEdits.length) {
+                    // The transport is already stopped. An idempotent stop must
+                    // not consume the next valid edit delivered in the same tick.
+                    if (editIndex==0) stage.send(desk,"stop");
+                    if (editIndex==1) check("editAfterStop",true);
+                    stage.send(desk,uiEdits[editIndex++]);
+                    uiRequest=painted;
+                    return;
+                }
+                check("scoreReady",true);
+            }
+            case 5 -> {
+                shot(c,"ui-timeline");
+                var row=uiLane(screen,2);
+                int at=row.x()+row.width()*9/30+1;
+                uiPress(screen,at,row.y()+row.height()/2);
+                var drag=(Runnable)surface(screen,"drag").get(screen);
+                if (drag==null || field(editor,"selected").getInt(editor)<0)
+                    throw new AssertionError("timeline marker was not grabbed");
+                surface(screen,"mx").setInt(screen,at+row.width()/10);
+                drag.run();
+                uiTarget=field(editor,"preview").getInt(editor);
+                if (Math.abs(uiTarget-12000)>300) throw new AssertionError("incorrect drag preview "+uiTarget);
+                check("dragStart",true);
+            }
+            case 6 -> {
+                // Deliberately let the console redraw while the cursor still
+                // rests on the first FILM marker and the second is dragged.
+                shot(c,"ui-drag");
+                uiRelease(screen);
+                if (field(editor,"cursor").getInt(editor)!=uiTarget) {
+                    System.out.println("[DESK-QA] cursor stayed on the previous cue");
+                    record("uiFailed");
+                    uiStep=-2;
+                    return;
+                }
+            }
+            case 7 -> {
+                if (score==null || score.revision()!=uiEdits.length+1 ||
+                        field(editor,"revision").getLong(editor)!=score.revision()) return;
+                var film=com.example.block.ShowTimeline.Lane.FILM;
+                var moved=score.program().latest(film,uiTarget);
+                if (moved.at()!=uiTarget || !moved.value().equals("hold") ||
+                        score.program().latest(film,9000).at()!=0) throw new AssertionError("wrong marker moved");
+                check("dragCommit",true);
+                shot(c,"ui-moved");
+                uiDragToStart(screen,editor);
+            }
+            case 8 -> {
+                shot(c,"ui-conflict");
+                uiRelease(screen);
+                if (field(editor,"cursor").getInt(editor)!=uiTarget) throw new AssertionError("occupied drop applied");
+            }
+            case 9 -> {
+                if (score.revision()!=uiEdits.length+1 || !stage.error().isEmpty())
+                    throw new AssertionError("the client should reject an occupied drop before sending");
+                check("protectedDrop",true);
+                uiDragToStart(screen,editor);
+            }
+            case 10 -> {
+                uiKey(screen,256,false);
+                if (c.currentScreen!=screen || surface(screen,"drag").get(screen)!=null ||
+                        surface(screen,"release").get(screen)!=null || field(editor,"preview").getInt(editor)!=-1 ||
+                        field(editor,"cursor").getInt(editor)!=uiTarget) throw new AssertionError("drag not cancelled");
+                check("cancelDrag",true);
+            }
+            case 11 -> {
+                var row=uiLane(screen,3);
+                uiPress(screen,end-22,row.y()+row.height()+10);
+            }
+            case 12 -> {
+                var guard=(com.example.screen.console.ConfirmActionGuard)surface(screen,"guard").get(screen);
+                int selected=field(editor,"selected").getInt(editor);
+                if (score.revision()!=uiEdits.length+1 || !guard.pending("show:"+score.revision()+":"+selected,painted))
+                    throw new AssertionError("first delete must only arm confirmation");
+                shot(c,"ui-confirm");
+                check("protectedDelete",true);
+                uiPress(screen,x+tabs*3/8,y+8);
+            }
+            case 13 -> {
+                if (!field(screen,"lighting").getBoolean(screen)) throw new AssertionError("light tab");
+                shot(c,"ui-lights");
+                uiPress(screen,x+tabs*5/8,y+8);
+            }
+            case 14 -> {
+                if (!field(screen,"microphones").getBoolean(screen)) throw new AssertionError("mixer tab");
+                shot(c,"ui-mix");
+                var page=field(screen,"page");
+                page.set(screen,Enum.valueOf((Class)page.getType(),"SETTINGS"));
+                field(screen,"networkPage").setBoolean(screen,true);
+            }
+            case 15 -> shot(c,"ui-network");
+            case 16 -> check("uiDone",true);
+            default -> { return; }
+        }
+        uiWait=0;
+        uiStep++;
+    }

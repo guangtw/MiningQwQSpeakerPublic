@@ -11,6 +11,7 @@ async function run(){
     const browser=await chromium.launch({executablePath:process.env.STAGELINK_CHROMIUM,...(tab ? {channel:process.env.STAGELINK_CHROMIUM?undefined:'chrome',ignoreDefaultArgs:['--mute-audio']}:{}),
         args:['--autoplay-policy=no-user-gesture-required',...(tab?['--auto-select-tab-capture-source-by-title='+title]:[])]});
     const problems=[];
+    const revoke=fs.existsSync(path.join(dir,'revokeRelay'));
     try {
         const context=await browser.newContext({viewport:{width:1280,height:800}});
         const host=await context.newPage();
@@ -77,7 +78,15 @@ async function run(){
             });
         }
         host.on('pageerror',e=>problems.push(e.name));
-        host.on('console',m=>{if(m.type()==='error')problems.push('consoleError');});
+        host.on('console',m=>{
+            if (m.type()!=='error') return;
+            // Removing the server closes the outstanding localhost long poll.
+            // No other endpoint, browser error or normal shutdown is exempt.
+            if (revoke && fs.existsSync(path.join(dir,'removingRelay')) &&
+                m.location().url===url+'events' &&
+                /net::ERR_(EMPTY_RESPONSE|CONNECTION_REFUSED|CONNECTION_RESET)$/.test(m.text())) return;
+            problems.push('consoleError');
+        });
         host.on('request',r=>{
             if (!r.url().endsWith('/event')) return;
             const e=JSON.parse(r.postData()); console.log('Host event',e.type,e.body.length);
@@ -149,8 +158,13 @@ async function run(){
             await clock(100);
         }
         if (fs.existsSync(path.join(dir,'stop'))) return;
-        await host.click('#broadcast');
+        if (!revoke) await host.click('#broadcast');
         await host.waitForFunction(()=>document.getElementById('state').textContent==='已结束');
+        if (revoke) {
+            assert.ok(fs.existsSync(path.join(dir,'removingRelay')));
+            assert.equal(await host.locator('video').evaluate(v=>v.paused && !v.srcObject && !v.hasAttribute('src')),true);
+            assert.ok(await host.locator('#broadcast').isDisabled());
+        }
         assert.deepEqual(problems,[]);
         fs.writeFileSync(path.join(dir,'pageDone'),'');
     } finally {

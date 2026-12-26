@@ -44,6 +44,41 @@ def libraries_for(entries, system):
             yield name
 
 
+def installation(mc, version):
+    """Accept both a merged launcher profile and the Fabric installer's vanilla inheritance."""
+    loader = PROFILES[version]
+    for name in (f'{version}-Fabric {loader}', f'fabric-loader-{loader}-{version}'):
+        profile = mc/'versions'/name
+        descriptor = profile/(name+'.json')
+        if not descriptor.is_file():
+            continue
+        meta = json.loads(descriptor.read_text('utf8'))
+        client = profile/(name+'.jar')
+        if 'inheritsFrom' in meta:
+            if meta['inheritsFrom'] != version:
+                raise ValueError('Unexpected Minecraft parent for '+name)
+            base = mc/'versions'/version
+            parent = json.loads((base/(version+'.json')).read_text('utf8'))
+            if parent.get('id') != version or 'inheritsFrom' in parent:
+                raise ValueError('Expected an unmodified vanilla parent for '+name)
+            meta = {**parent, 'libraries':meta['libraries']+parent['libraries']}
+            client = base/(version+'.jar')
+        if not any(lib.get('name') == 'net.fabricmc:fabric-loader:'+loader for lib in meta['libraries']):
+            raise ValueError('Unexpected loader for '+name)
+        return profile, meta, client
+    raise FileNotFoundError(f'Install Minecraft {version} and Fabric Loader {loader} in the test directory')
+
+
+def fabric_api(mc,profile,version):
+    for mods in (profile/'mods',mc/'mods'):
+        candidates = [f for f in mods.glob('fabric-api-*.jar') if f.name.endswith('+'+version+'.jar')]
+        if len(candidates)>1:
+            raise ValueError('Multiple Fabric API versions in '+str(mods))
+        if candidates:
+            return candidates[0]
+    raise FileNotFoundError('Install fabric-api-<release>+'+version+'.jar in the test profile')
+
+
 def native_runtime(mc, profile):
     system = platform.system().lower()
     if system not in ('windows', 'linux') or platform.machine().lower() not in ('x86_64', 'amd64'):
@@ -80,21 +115,24 @@ def client_environment(game):
 def prepare(mc, version, tmp, jar, roles='ab', *, prototype=False):
     modern = version == '26.3'
     jdk = Path(os.environ['JAVA25_HOME' if modern else 'JAVA21_HOME']) / 'bin'
-    profile = mc / 'versions' / (version + '-Fabric ' + PROFILES[version])
+    profile, meta, client = installation(mc, version)
+    api = fabric_api(mc,profile,version)
     cef, revision, system = native_runtime(mc, profile)
-    meta = json.loads((profile / (profile.name + '.json')).read_text('utf8'))
     libs = []
     for name in libraries_for(meta['libraries'], system):
         if name == 'org.ow2.asm:asm:9.6' and not modern:
             continue
         group, art, ver, *ext = name.split(':')
         libs.append(mc / 'libraries' / group.replace('.', '/') / art / ver / ('-'.join([art, ver]+ext)+'.jar'))
-    libs.append(profile / (profile.name + '.jar'))
+    libs.append(client)
     if not jar:
         folder = BUILD if version == '1.21.4' else BUILD / ('minecraft-' + version)
         jar = max((f for f in (folder / 'libs').glob('*public*.jar') if 'sources' not in f.name),
                   key=lambda f: f.stat().st_mtime)
     with zipfile.ZipFile(jar) as z:
+        metadata = json.loads(z.read('fabric.mod.json'))
+        if metadata['id']!='miningqwq' or metadata['depends']['minecraft']!=version:
+            raise ValueError('The mod JAR does not match the selected Minecraft version')
         rinku, = [f for f in z.namelist() if f.startswith('META-INF/jars/rinku') and f.endswith('.jar')]
         (tmp / 'rinku.jar').write_bytes(z.read(rinku))
     missing = [lib for lib in libs if not lib.is_file()]
@@ -121,7 +159,7 @@ def prepare(mc, version, tmp, jar, roles='ab', *, prototype=False):
         mods.mkdir(parents=True)
         if prototype:
             shutil.copy2(tmp/'probe.jar', mods)
-        for f in [jar, next((profile / 'mods').glob('fabric-api-*.jar'))]:
+        for f in (jar,api):
             shutil.copy2(f, mods)
         # Never copy the operator's browser cache or unrelated installed runtimes.
         shutil.copytree(cef/revision, game/'rinku-libraries'/revision)
@@ -140,7 +178,8 @@ def prepare(mc, version, tmp, jar, roles='ab', *, prototype=False):
                 '--username', 'StageQA'+role, '--accessToken', '0', '--uuid', uuid.uuid4(), '--width', '1280' if role=='c' else '800',
                 '--height', '800' if role=='c' else '480']
         (game/'game.args').write_text('\n'.join('"'+str(x).replace('\\','/')+'"' for x in args), 'utf8')
-    return jdk, dict(version=version, jar=jar.name, rinku=Path(rinku).name,
+    return jdk, dict(version=version, jar=jar.name, rinku=Path(rinku).name, platform=system,
+                     loader=PROFILES[version], fabricApi=api.name,
                      jarSha256=hashlib.sha256(jar.read_bytes()).hexdigest())
 
 

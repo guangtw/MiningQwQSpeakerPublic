@@ -2,14 +2,53 @@
     // never drives playback or the screenshot counter from a decoded-frame signal.
     final Set<String> opening = new HashSet<>();
     long inviteAt, lastSample;
+    long playAt,meterAt;
+    final long[] renderTimes=new long[512];
+    int renderIndex;
+
+    synchronized void worldRender() {
+        renderTimes[renderIndex++ & (renderTimes.length-1)]=System.nanoTime();
+    }
+
+    int renderCount(long after,long until) {
+        if (after==0 || after>until) return -1;
+        int count=0;
+        for(long frame:renderTimes) if (frame>=after && frame<=until) count++;
+        return count;
+    }
+
+    // Count world render callbacks, not 20 Hz ticks. A slow client can
+    // process all nine eligible ticks without drawing another game frame.
+    synchronized void openingCadence(long shot) {
+        long last=0;
+        for (long at:renderTimes) if (at<=shot && at>last) last=at;
+        System.out.println("[FILM-CADENCE] afterPlay="+renderCount(playAt,shot)
+                +" afterMeter="+renderCount(meterAt,shot)
+                +" afterPaint="+renderCount(decoderTimes.getOrDefault("paintBands",0L),shot)
+                +" sinceRenderMs="+(last>0?(shot-last)/1_000_000L:-1));
+        if (Boolean.getBoolean("probe.jfr")) {
+            long inviteMs=System.currentTimeMillis()-(System.nanoTime()-inviteAt)/1_000_000L;
+            System.out.println("[FILM-PROFILE] "+inviteMs+" "+Arrays.toString(Arrays.stream(renderTimes)
+                    .filter(at->at>=inviteAt).map(at->(at-inviteAt)/1_000_000L).sorted().toArray()));
+        }
+    }
 
     void mark(String stage, long at) {
-        if (inviteAt != 0 && at >= inviteAt && opening.add(stage))
+        if (inviteAt != 0 && at >= inviteAt && opening.add(stage)) {
+            if (stage.equals("play")) playAt=at;
+            if (stage.equals("meter")) meterAt=at;
             System.out.println("[FILM-OPEN] "+stage+"="+(at-inviteAt)/1_000_000L);
+        }
     }
 
     void observeOpening(MinecraftClient c, ScreeningClient film, boolean audible) throws Exception {
-        if (owner || inviteAt==0 || opening.contains("end")) return;
+        if (owner || inviteAt==0) return;
+        if (opening.contains("end")) {
+            // RenderPearl may retire the last submitted copy several frames
+            // after the sampling window. Do not submit any new reads here.
+            decoderTimes.forEach(this::mark);
+            return;
+        }
         long now=System.nanoTime();
         var view=field(film,"viewer").get(film);
         if (view==null) return;
@@ -20,6 +59,15 @@
             mark(field(film,"frozen").getBoolean(film)?"hold":"play",now);
         if (film.level()>2) mark("pcm",now);
         if (audible) mark("meter",now);
+        if (!opening.contains("noSignalTimes")) {
+            for (String phase:new String[]{"videoOffer","videoSent","videoAnswer","videoTrack","refresh"}) {
+                if (opening.contains(phase)) continue;
+                try {
+                    long at=field(view,phase+"Ns").getLong(view);
+                    if (at!=0) mark(phase,at);
+                } catch(NoSuchFieldException olderJar) { opening.add("noSignalTimes"); break; }
+            }
+        }
         if (!opening.contains("frame") && !opening.contains("legacy")) {
             try {
                 long frame=field(view,"firstVideoFrameNs").getLong(view);
@@ -36,9 +84,10 @@
         }
         var b=(de.keksuccino.rinku.RinkuBrowser)field(view,"browser").get(view);
         if (b==null) return;
-        if (Boolean.getBoolean("probe.sample")) {
+        if (Boolean.getBoolean("probe.sample") || Boolean.getBoolean("probe.paint")) {
             if (opening.add("probe")) observeDecoder(b,view);
-            if (opening.contains("page") && opening.add("injected") && !decoderTimes.containsKey("probeReady"))
+            if (Boolean.getBoolean("probe.sample") && opening.contains("page") &&
+                    opening.add("injected") && !decoderTimes.containsKey("probeReady"))
                 b.executeJavaScript(CHECK_COLOUR,b.getURL(),0);
             decoderTimes.forEach(this::mark);
         }

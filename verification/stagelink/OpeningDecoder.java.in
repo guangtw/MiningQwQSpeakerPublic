@@ -18,7 +18,7 @@
             case 10 -> decoderTimes.putIfAbsent("tenthPaint",at);
         }
         int[] bands={4,2,6,1,5,3};
-        for (int row=29;row<=42;row+=5) {
+        for (int row:new int[]{1,29,34,39}) {
             int match=0;
             for (int i=0;i<6;i++) {
                 int p=4*((h*row/100)*w+w*(2*i+1)/12);
@@ -27,13 +27,17 @@
                         |((data.get(p)&255)>100?1:0);
                 if (bits==bands[i]) match++;
             }
-            if (match==6) { decoderTimes.putIfAbsent("paintBands",at); return; }
+            if (match==6) {
+                decoderTimes.putIfAbsent(row==1?"paintTop":"paintBands",at);
+                if (row!=1) return;
+            }
         }
     };
 
     void observeDecoder(de.keksuccino.rinku.RinkuBrowser b, Object view) throws Exception {
         inspected=b;
         b.addOnPaintListener(paintProbe);
+        if (!Boolean.getBoolean("probe.sample")) return;
         probeHttp=(com.sun.net.httpserver.HttpServer)field(view,"http").get(view);
         var authority=field(view,"authority").get(view);
         probePath=field(view,"base").get(view)+"qa-colour";
@@ -43,7 +47,7 @@
                 if ("GET".equals(e.getRequestMethod()) && probePath.equals(e.getRequestURI().getRawPath())
                         && authority.equals(e.getRequestHeaders().getFirst("Host"))
                         && "1".equals(e.getRequestHeaders().getFirst("X-StageLink")) && name!=null &&
-                        Set.of("probeReady","decodedBands","firstSample","blackSample","probeError",
+                        Set.of("probeReady","decodedTop","decodedTopOnly","decodedBands","firstSample","blackSample","probeError",
                             "documentHidden","firstAnimation","secondAnimation","sampleAgain").contains(name))
                     decoderTimes.putIfAbsent(name,System.nanoTime());
                 e.sendResponseHeaders(204,-1);
@@ -86,22 +90,29 @@
                         requestAnimationFrame(()=>mark('secondAnimation'));
                     });
                     const g=new OffscreenCanvas(120,72).getContext('2d',{willReadFrequently:true});
-                    let count=0;
+                    let count=0, topSeen=false, sampled=false;
+                    function bands(pixels,row) {
+                        return [4,2,6,1,5,3].every((expected,i)=>{
+                            const p=(row*120+20*i+10)*4;
+                            return ((pixels[p]>100?4:0)+(pixels[p+1]>100?2:0)+(pixels[p+2]>100?1:0))===expected;
+                        });
+                    }
                     function read() {
                         if (v.videoWidth) {
                             g.drawImage(v,0,0,120,72);
                             const pixels=g.getImageData(0,20,120,10).data;
-                            if (!count) {
+                            if (!sampled) {
+                                sampled=true;
                                 mark('firstSample');
                                 v.requestVideoFrameCallback(()=>mark('sampleAgain'));
                                 if (pixels.every((x,i)=>i%4===3||x<16)) mark('blackSample');
                             }
-                            for (let row=0;row<10;row++) {
-                                if ([4,2,6,1,5,3].every((expected,i)=>{
-                                    const p=(row*120+20*i+10)*4;
-                                    return ((pixels[p]>100?4:0)+(pixels[p+1]>100?2:0)+(pixels[p+2]>100?1:0))===expected;
-                                })) return mark('decodedBands');
+                            if (!topSeen && bands(g.getImageData(0,1,120,1).data,0)) {
+                                topSeen=true;
+                                mark('decodedTop');
+                                if (pixels.every((x,i)=>i%4===3||x<16)) mark('decodedTopOnly');
                             }
+                            for (let row=0;row<10;row++) if (bands(pixels,row)) return mark('decodedBands');
                         }
                         if (++count<300) v.requestVideoFrameCallback(read);
                     }
@@ -110,9 +121,11 @@
                 """;
 
     void stopDecoderProbe() {
-        if (probeHttp!=null) {
+        if (inspected!=null) {
             inspected.removeOnPaintListener(paintProbe);
             inspected=null;
+        }
+        if (probeHttp!=null) {
             probeHttp.removeContext(probePath);
             probeHttp.removeContext(scriptPath);
             probeHttp=null;

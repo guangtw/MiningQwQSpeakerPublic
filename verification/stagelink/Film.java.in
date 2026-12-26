@@ -2,6 +2,7 @@
     UUID originalSeat;
     long firstTry;
     final boolean reconnect=Files.exists(dir.resolve("reconnect"));
+    final boolean revokeRelay=Files.exists(dir.resolve("revokeRelay"));
     int filmTicks, inviteTicks, projectedTicks, pauseTicks, audioTicks;
     void film(MinecraftClient c) throws Exception {
         var film=StageClient.screening();
@@ -66,6 +67,16 @@
             }
             if(show && filmTicks>=60) show(c);
             if(filmTicks%60==0) System.out.println("[FILM-QA] host "+film.status()+" "+film.describe(desk));
+            if (revokeRelay && Files.exists(dir.resolve(show?"showDone":"audioSeat")) &&
+                    film.hosting(desk) && done.add("removingRelay")) {
+                record("removingRelay");
+                StageSetup.update(StageSetup.Slot.RELAY,Map.of()).thenAccept(message->{
+                    if (message.startsWith("已关闭")) record("removedRelay");
+                });
+            }
+            if (revokeRelay && Files.exists(dir.resolve("removedRelay")))
+                check("relayRevoked",!film.hosting(desk) && !film.watching() && film.relayCapacity()==0 &&
+                        field(film,"source").get(film)==null && field(film,"viewer").get(film)==null);
             if(Files.exists(dir.resolve("restored")) && !film.hosting(desk) && done.add("restoredCheck"))
                 s.execute(()->{
                     var console=(MusicConsoleBlockEntity)s.getOverworld().getBlockEntity(desk);
@@ -144,8 +155,11 @@
                         cells.add(tile.getCellY()*7+tile.getCellX());
                 }
                 System.out.println("[FILM-QA] correct tiles="+cells.size());
-                mark("shot",System.nanoTime());
+                long requested=System.nanoTime();
+                mark("shot",requested);
                 shot(c,"film-wall");
+                // OPTIONAL_SHOT_OBSERVATION
+                openingCadence(requested);
                 check("projected",cells.size()==28);
             }
             if(projectedTicks==15) { StageClient.consent(true); StageClient.consent(false); }

@@ -1,0 +1,67 @@
+    // 26.3 uses RenderPearl, including on Vulkan. Copy only from images
+    // explicitly made readable. A history destination is not a readback source.
+    final Set<String> reading=java.util.concurrent.ConcurrentHashMap.newKeySet();
+    void sample(MinecraftClient c, ScreeningClient film, de.keksuccino.rinku.RinkuBrowser b, long now) {
+        if (!Boolean.getBoolean("probe.sample") || (lastSample!=0 && now-lastSample<60_000_000L)) return;
+        lastSample=now;
+        copyBands(b.getRenderer().getTexture(),false,now,false);
+        if (film.display()!=null) copyBands(c.gameRenderer.mainRenderTarget().getColorTexture(),true,now,false);
+    }
+
+    // Immediately AFTER the unchanged screenshot call. A separate pair of
+    // slots prevents an older, still pending copy from suppressing this one.
+    void observeCapture(MinecraftClient c,de.keksuccino.rinku.RinkuBrowser b) {
+        if (!Boolean.getBoolean("probe.sample")) return;
+        copyBands(c.gameRenderer.mainRenderTarget().getColorTexture(),true,System.nanoTime(),true);
+        copyBands(b.getRenderer().getTexture(),false,System.nanoTime(),true);
+    }
+
+    void copyBands(com.mojang.renderpearl.api.textures.GpuTexture image,boolean wall,long submitted,boolean capture) {
+        String target=wall?"wall":"live", name=target+"Bands";
+        String slot=target+(capture?"Capture":"Probe");
+        if ((!capture && decoderTimes.containsKey(name)) || image==null || image.isClosed()) return;
+        int w=image.getWidth(0),h=image.getHeight(0);
+        if (w<12 || h<12 || (long)w*h>4096*2160 || image.getFormat().blockSize()!=4 ||
+                (image.usage()&com.mojang.renderpearl.api.textures.GpuTexture.USAGE_COPY_SRC)==0 ||
+                !reading.add(slot)) return;
+        var device=com.mojang.blaze3d.systems.RenderSystem.getDevice();
+        var buffer=device.createBuffer(()->"StageLink test pattern",
+                com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_COPY_DST |
+                com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_MAP_READ,4L*w*h);
+        try {
+            decoderTimes.putIfAbsent(slot+"Submitted",submitted);
+            device.createCommandEncoder().copyTextureToBuffer(image,buffer,0L,()->{
+                try (buffer; var view=buffer.map(true,false)) {
+                    var data=view.data();
+                    int[] bands={4,2,6,1,5,3};
+                    for (int row:new int[]{wall?17:1,29,34,39}) {
+                        // The game framebuffer is bottom-up, like Screenshot.grab.
+                        int y=wall ? h-1-h*row/100 : h*row/100;
+                        int match=0;
+                        for (int i=0;i<6;i++) {
+                            int x=(int)Math.round(w*(.5+(i-2.5)*(wall?.075:1./6)));
+                            int p=4*(y*w+x);
+                            int bits=((data.get(p)&255)>100?4:0)|((data.get(p+1)&255)>100?2:0)
+                                    |((data.get(p+2)&255)>100?1:0);
+                            if (bits==bands[i]) match++;
+                        }
+                        if (match==6) {
+                            if (row<29) {
+                                decoderTimes.putIfAbsent(wall?"wallTop":"liveTop",submitted);
+                                continue;
+                            }
+                            if (capture) decoderTimes.putIfAbsent(slot+"Bands",submitted);
+                            decoderTimes.putIfAbsent(name+"Submitted",submitted);
+                            decoderTimes.putIfAbsent(name,System.nanoTime());
+                            break;
+                        }
+                    }
+                    decoderTimes.putIfAbsent(slot+"Complete",System.nanoTime());
+                } finally { reading.remove(slot); }
+            },0);
+        } catch (RuntimeException failure) {
+            if (!buffer.isClosed()) buffer.close();
+            reading.remove(slot);
+            throw failure;
+        }
+    }

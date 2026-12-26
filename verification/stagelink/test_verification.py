@@ -1,4 +1,5 @@
 """Offline checks for platform selection, test isolation and the unchanged colour gates."""
+import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,12 +7,74 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import bank
+import concert
 import fixture
 import run
 import wall
 
 
 class LaunchTest(unittest.TestCase):
+    def test_installer_profile_can_inherit_only_the_expected_vanilla_version(self):
+        with TemporaryDirectory() as directory:
+            mc=Path(directory)
+            version='1.21.4'
+            base=mc/'versions'/version
+            base.mkdir(parents=True)
+            parent={'id':version,'libraries':[{'name':'vanilla'}],'assets':'19'}
+            (base/(version+'.json')).write_text(json.dumps(parent),'utf8')
+            loader=run.PROFILES[version]
+            folder=mc/'versions'/f'fabric-loader-{loader}-{version}'
+            folder.mkdir()
+            metadata=folder/(folder.name+'.json')
+            child={'libraries':[{'name':'net.fabricmc:fabric-loader:'+loader}],'inheritsFrom':version}
+            metadata.write_text(json.dumps(child),'utf8')
+            profile,combined,client=run.installation(mc,version)
+            self.assertEqual(folder,profile)
+            self.assertEqual(base/(version+'.jar'),client)
+            self.assertEqual('19',combined['assets'])
+            self.assertEqual(child['libraries']+parent['libraries'],combined['libraries'])
+            for invalid in ('1.21.1','../elsewhere'):
+                child['inheritsFrom']=invalid
+                metadata.write_text(json.dumps(child),'utf8')
+                with self.assertRaises(ValueError):
+                    run.installation(mc,version)
+
+    def test_merged_profile_and_api_selection_reject_ambiguous_builds(self):
+        with TemporaryDirectory() as directory:
+            mc=Path(directory)
+            for version, loader in run.PROFILES.items():
+                folder=mc/'versions'/f'{version}-Fabric {loader}'
+                mods=folder/'mods'
+                mods.mkdir(parents=True)
+                (folder/(folder.name+'.json')).write_text(json.dumps({
+                    'libraries':[{'name':'net.fabricmc:fabric-loader:'+loader}]}),'utf8')
+                profile,_,client=run.installation(mc,version)
+                self.assertEqual(folder,profile)
+                self.assertEqual(folder/(folder.name+'.jar'),client)
+                (mods/'fabric-api-wrong+0.0.jar').touch()
+                with self.assertRaises(FileNotFoundError):
+                    run.fabric_api(mc,profile,version)
+                chosen=mods/('fabric-api-release+'+version+'.jar')
+                chosen.touch()
+                self.assertEqual(chosen,run.fabric_api(mc,profile,version))
+                (mods/('fabric-api-second+'+version+'.jar')).touch()
+                with self.assertRaises(ValueError):
+                    run.fabric_api(mc,profile,version)
+
+    def test_every_relay_session_must_close_before_client_exit(self):
+        with TemporaryDirectory() as directory:
+            log=Path(directory)/'traffic'
+            lines=[f'[WebRTC] [session {i:08x}] created by localhost' for i in range(7)]
+            lines.extend(f'[WebRTC] [session {i:08x}] closed: terminated' for i in range(6))
+            log.write_text('\n'.join(lines),'utf8')
+            self.assertFalse(concert.relay_drained(log))
+            lines.append('[WebRTC] [session 00000006] closed: peer connection closed')
+            log.write_text('\n'.join(lines),'utf8')
+            self.assertTrue(concert.relay_drained(log))
+            log.write_text('','utf8')
+            self.assertFalse(concert.relay_drained(log))
+
     def test_platform_and_last_matching_rule(self):
         inputs = [
             {'name':'common'},
@@ -53,6 +116,24 @@ class LaunchTest(unittest.TestCase):
             self.assertIn('WorldPresets.FLAT', source)
             self.assertIn('setSeed("31415926")', source)
             self.assertIn('"probe"', source)
+
+
+class BankTest(unittest.TestCase):
+    def test_slow_frames_stay_in_the_sample_distribution(self):
+        times=[i*1_000_000 for i in range(1,121)]
+        times[-1]=3_000_000_000
+        self.assertEqual(bank.summarize(times[::-1]),
+                         dict(count=120,medianMs=60.5,p95Ms=114,p99Ms=119,maxMs=3000,meanMs=84.5))
+        for samples in (times[1:],times+[2],times[:-1]+[0],times[:-1]+[True]):
+            with self.assertRaises(ValueError):
+                bank.summarize(samples)
+
+    def test_graphics_are_installed_only_for_the_requested_cameras(self):
+        def roles(mics=False,lamps=None):
+            return concert.camera_roles(SimpleNamespace(mics=mics,lamp_bank=lamps))
+        self.assertEqual(roles(),'b')
+        self.assertEqual(roles(mics=True),'ac')
+        self.assertEqual(roles(lamps=64),'a')
 
 
 class WallTest(unittest.TestCase):

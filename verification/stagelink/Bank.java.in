@@ -1,0 +1,80 @@
+    // Only temporary test worlds. Measure the interval between world render
+    // callbacks, never the 20 Hz client tick or the command submission cost.
+    final int lamps=Integer.getInteger("probe.lamps");
+    final int columns=lamps>256?32:16, rows=lamps/columns;
+    final long[] intervals=new long[120];
+    int bankStep, bankPause;
+    volatile boolean placed;
+    long startWindow, previousFrame;
+    int samples;
+
+    synchronized void frame() {
+        if (startWindow==0 || samples==intervals.length) return;
+        long now=System.nanoTime();
+        if (now-startWindow<3_000_000_000L) return;
+        if (previousFrame!=0) intervals[samples++]=now-previousFrame;
+        previousFrame=now;
+    }
+
+    synchronized void startFrames() {
+        samples=0;
+        previousFrame=0;
+        startWindow=System.nanoTime();
+    }
+
+    synchronized long[] finishFrames() {
+        if (samples!=intervals.length) return null;
+        startWindow=0;
+        return intervals.clone();
+    }
+
+    void bank(MinecraftClient c) throws Exception {
+        var s=c.getServer();
+        if (s==null || ++age<20 || bankStep==6) return;
+        if (bankStep==0 || bankStep==3) {
+            if (++bankPause<8) return;
+            boolean lit=bankStep==3;
+            placed=false;
+            c.options.hudHidden=true;
+            bankStep++;
+            s.execute(()->{
+                java.util.function.Consumer<String> run=command->
+                        s.getCommandManager().executeWithPrefix(s.getCommandSource(),command);
+                if (!lit) {
+                    for(String line:new String[]{"gamemode creative @a","setblock 0 77 -32 stone",
+                            "tp @a 0.5 78 -31.5 0 0","time set noon","weather clear",
+                            "fill -32 63 -32 32 63 8 gray_concrete","fill -32 64 7 32 97 7 black_concrete"})
+                        run.accept(line);
+                }
+                for(int row=0;row<rows;row++) {
+                    int y=80-rows+row*2;
+                    if (!lit) run.accept("fill "+(1-columns)+" "+(y+1)+" 6 "+(columns-1)+" "+(y+1)+" 6 miningqwq:scaffold");
+                    for(int column=0;column<columns;column++)
+                        run.accept("setblock "+(1-columns+column*2)+" "+y+" 6 miningqwq:stage_lamp[facing=north,lit="+lit+"]");
+                }
+                placed=true;
+            });
+            return;
+        }
+        boolean lit=bankStep>=4;
+        String label=lit?"lit":"dark";
+        if (bankStep==1 || bankStep==4) {
+            if (!placed || c.currentScreen!=null) return;
+            for(int row=0;row<rows;row++) for(int column=0;column<columns;column++) {
+                var pos=new BlockPos(1-columns+column*2,80-rows+row*2,6);
+                if (!(c.world.getBlockEntity(pos) instanceof StageLampEntity) ||
+                        c.world.getBlockState(pos).get(StageLampBlock.LIT)!=lit) return;
+            }
+            record("bankLoaded-"+label);
+            startFrames();
+            bankStep++;
+            return;
+        }
+        long[] durations=finishFrames();
+        if (durations==null) return;
+        shot(c,"bank-"+label);
+        Files.writeString(dir.resolve(label+".json"),Arrays.toString(durations));
+        record("bankSampled-"+label);
+        bankPause=0;
+        bankStep++;
+    }

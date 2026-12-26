@@ -16,18 +16,45 @@ import run
 HERE = Path(__file__).resolve().parent
 
 
-def build_mod(tmp, version, cp, jdk, roles='ab'):
+def relay_drained(log):
+    """Require every local WebRTC session to close while the clients and relay still run."""
+    text = log.read_text('utf8', errors='replace')
+    created = set(re.findall(r'\[session ([0-9a-f]+)\] created by ',text))
+    closed = set(re.findall(r'\[session ([0-9a-f]+)\] closed:',text))
+    return len(created) >= 6 and created == closed
+
+
+def build_mod(tmp, version, cp, jdk, roles='ab', *, console=False, bank=False):
     source = (HERE/'Concert.java.in').read_text('utf8')
     modern = version == '26.3'
     opening = '\n'.join((HERE/(part+'.java.in')).read_text('utf8') for part in ('Opening','OpeningDecoder'))
-    if not modern:
+    if modern:
+        opening = opening.replace('// OPTIONAL_GL_SAMPLING', 'sample(c,film,b,now);')
+        opening += (HERE/'OpeningGPU.java.in').read_text('utf8')
+    else:
         source = source.replace('package qa.stagelink;', 'package qa.stagelink;\nimport static org.lwjgl.opengl.GL30.*;')
         opening = opening.replace('// OPTIONAL_GL_SAMPLING', 'sample(c,film,b,now);')
         opening += (HERE/'OpeningGL.java.in').read_text('utf8')
     hook = '    void tick(MinecraftClient c) {'
     parts = [(HERE/(name+'.java.in')).read_text('utf8') for name in ('Mics','Film','Show','Services')]
+    event='level.LevelRenderEvents.COLLECT_SUBMITS' if modern else 'WorldRenderEvents.START'
+    tick='ClientTickEvents.END_CLIENT_TICK.register(this::tick);'
+    render='net.fabricmc.fabric.api.client.rendering.v1.'+event
+    if bank:
+        source=source.replace(tick,tick+' '+render+'.register(context -> frame());')
+    else:
+        source=source.replace(tick,tick+' if (!owner && Boolean.getBoolean("probe.film")) '+
+                              render+'.register(context -> worldRender());')
+    if console or bank:
+        parts.append((HERE/('Console.java.in' if console else 'Bank.java.in')).read_text('utf8'))
+        source=source.replace('        if (Boolean.getBoolean("probe.turn")) {','''        if (owner) {
+            try { RUN_MODE(c); } catch(Exception error) { throw new RuntimeException(error); }
+            return;
+        }
+        if (Boolean.getBoolean("probe.turn")) {'''.replace('RUN_MODE','console' if console else 'bank'))
     source = source.replace(hook, '\n'.join([*parts, opening, hook]))
     if modern:
+        source=source.replace('// OPTIONAL_SHOT_OBSERVATION','observeCapture(c,b);')
         source=source.replace("net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory,",
                               "net.minecraft.client.Screenshot.grab(c.gameDirectory,").replace(
                               'c.getFramebuffer(),','c.gameRenderer.mainRenderTarget(),1,')
@@ -89,19 +116,32 @@ def compile_probe(tmp, version, cp, jdk, roles, name, source):
         shutil.copyfile(jar,tmp/role/'mods/probe.jar')
 
 
+def camera_roles(args):
+    return 'a' if args.lamp_bank else 'ac' if args.mics else 'b'
+
+
 def graphics(tmp, args, report):
-    pack = args.shader.resolve()
-    if pack.suffix.lower() != '.zip' or not pack.is_file() or not zipfile.is_zipfile(pack):
+    pack = args.shader.resolve() if args.shader else None
+    if pack and (pack.suffix.lower() != '.zip' or not pack.is_file() or not zipfile.is_zipfile(pack)):
         raise ValueError('Select a local Iris shader pack zip')
-    report['shader'] = pack.name
+    if pack:
+        report['shader'] = pack.name
+    elif len(args.graphics_mod)!=1:
+        raise ValueError('Use only Sodium for the no-shader graphics check')
     report['graphics'] = [p.name for p in args.graphics_mod]
     # The actor and the close-up meter camera use identical shaders. Never copy an entire mods folder.
-    for who in ('ac' if args.mics else 'b'):
+    for who in camera_roles(args):
         game = tmp/who
         for mod in args.graphics_mod:
             if mod.suffix.lower() != '.jar' or not mod.is_file():
                 raise ValueError('Select the Iris/Sodium jars for the exact game version')
+            if not pack:
+                with zipfile.ZipFile(mod) as archive:
+                    if json.loads(archive.read('fabric.mod.json'))['id']!='sodium':
+                        raise ValueError('Expected Sodium without a shader pack')
             shutil.copyfile(mod,game/'mods'/mod.name)
+        if not pack:
+            continue
         (game/'shaderpacks').mkdir(exist_ok=True)
         shutil.copyfile(pack,game/'shaderpacks'/pack.name)
         (game/'config').mkdir(exist_ok=True)
@@ -119,15 +159,30 @@ def concert(tmp, args):
         (tmp/'gallery').touch()
     if args.swarm:
         (tmp/'swarm').touch()
-    roles='abc' if args.mics or args.swarm else 'ab'
+    roles='a' if args.console or args.lamp_bank else 'abc' if args.mics or args.swarm else 'ab'
     jdk, report = run.prepare(args.mc.resolve(), v, tmp, args.jar, roles)
     report['clientC1Requested'] = args.client_c1
     report['clients'] = len(roles)
+    if args.lamp_bank:
+        import bank
+        bank.prepare(tmp/'a')
+        report['lampBank']=dict(lamps=args.lamp_bank,warmupSeconds=3,
+                                callback='COLLECT_SUBMITS' if v=='26.3' else 'START')
+    if args.console:
+        report['console'] = args.console
+        size,scale=args.console.split('@')
+        width,height=size.split('x')
+        game=tmp/'a'
+        camera=game/'game.args'
+        settings=camera.read_text('utf8').replace('"800"\n"--height"\n"480"', f'"{width}"\n"--height"\n"{height}"')
+        camera.write_text(settings,'utf8')
+        with (game/'options.txt').open('a',encoding='utf8') as out:
+            out.write('guiScale:'+scale+'\nlang:zh_cn\n')
     if args.gallery:
         report['gallery']=True
         camera=tmp/'a/game.args'
         camera.write_text(camera.read_text('utf8').replace('"800"\n"--height"\n"480"', '"1440"\n"--height"\n"900"'),'utf8')
-    if args.shader:
+    if args.graphics_mod:
         graphics(tmp,args,report)
     if args.inband: report['inband']=args.inband
     if args.mics:
@@ -139,7 +194,7 @@ def concert(tmp, args):
                     key = 'assets/miningqwq/field_meshes/'+lod+'block/'+name+'.json'
                     if key not in package.namelist():
                         raise RuntimeError('Rebuild the public jar first. Missing '+key)
-    build_mod(tmp,v,args.cp.read_text('utf8').strip(),jdk,roles)
+    build_mod(tmp,v,args.cp.read_text('utf8').strip(),jdk,roles,console=bool(args.console),bank=bool(args.lamp_bank))
     save = tmp/'a/saves/probe'
     save.mkdir(parents=True)
     shutil.copyfile(args.fixture/'level.dat',save/'level.dat')
@@ -153,13 +208,15 @@ def concert(tmp, args):
     (tmp/'next.wav').write_bytes(data[:44]+bytes(192000)+data[44+192000:])
     hashes = [hashlib.sha256((tmp/n).read_bytes()).hexdigest() for n in ['tone.wav','next.wav']]
     outputs = [tmp/'b/audio_cache/stagelink'/(h+'.wav') for h in hashes]
-    if not args.film and not args.mics and not args.lights and shutil.which("ffmpeg"):
+    if not args.console and not args.lamp_bank and not args.film and not args.mics and not args.lights and shutil.which("ffmpeg"):
         for ext in ['mp3','ogg','aac','m4a','flac']:
             subprocess.run(['ffmpeg','-loglevel','error','-i',tmp/'tone.wav','-t','1',tmp/('sample.'+ext)], check=True)
     if args.film:
         report['source']=args.source
         if args.reconnect:
             (tmp/'reconnect').touch()
+        if args.revoke_relay:
+            (tmp/'revokeRelay').touch()
         report['relay']=bool(args.relay)
         report['turn']=bool(args.turn)
         from media import clip
@@ -172,6 +229,8 @@ def concert(tmp, args):
         with (args.out/(v+'-'+role+'.log')).open('wb') as log:
             compilation = ['-XX:TieredStopAtLevel=1'] if args.client_c1 else []
             proc.append(subprocess.Popen([run.java_tool(jdk,'java'),*compilation,'-Dprobe.port='+str(port),
+                '-Dprobe.lamps='+str(args.lamp_bank or 0),
+                '-Dprobe.paint='+str(args.observe_paint).lower(),
                 '-Dprobe.sample='+str(args.sample_pixels).lower(),'-Dprobe.first=sl-'+hashes[0],'-Dprobe.second=sl-'+hashes[1],
                 '-Dprobe.inband='+(args.inband or ''),'-Dprobe.storage='+(args.storage or ''),'-Dprobe.turn='+str(bool(args.turn)).lower(),'-Dprobe.relay='+str(bool(args.relay)).lower(),'-Dprobe.show='+str(args.source=='show').lower(),'-Dprobe.mics='+str(args.mics).lower(),'-Dprobe.film='+str(args.film).lower(),'-Dprobe.lights='+str(args.lights).lower(),'@game.args',*quick],cwd=game,stdout=log,stderr=subprocess.STDOUT,creationflags=run.NO_WINDOW,
                 env=run.client_environment(game)))
@@ -183,6 +242,8 @@ def concert(tmp, args):
             if (test() if test else (tmp/name).exists()):
                 report.pop('waitingFor',None)
                 return
+            if args.console and (tmp/'uiFailed').exists():
+                raise AssertionError('Console input failed: '+name)
             if browser is not None and browser.poll() not in (None,0):
                 raise RuntimeError('Screening page failed: '+name)
             if any(p.poll() is not None for p in proc):
@@ -195,6 +256,15 @@ def concert(tmp, args):
     def exercise():
         nonlocal browser
         launch('a')
+        if args.lamp_bank:
+            bank.run(tmp,wait,report)
+            return
+        if args.console:
+            for step in ['consoleOpen','keyboard','modal','editAfterStop','scoreReady','dragStart','dragCommit',
+                         'protectedDrop','cancelDrag','protectedDelete','uiDone']:
+                wait(step,timeout=110 if step=='consoleOpen' else 25)
+                report[step]=True
+            return
         wait('ready')
         launch('b')
         if args.swarm:
@@ -215,9 +285,16 @@ def concert(tmp, args):
                    'videoRewind','videoContinue','showDone'] if args.source=='show' else []
             repair = ['offerLost','recovery'] if args.reconnect else []
             restart = ['renewed','restoredIce'] if args.reconnect else []
-            for step in ['live','consent',*repair,'projected',*restart,'soundOnly','resumed','audioSeat',*score,'pageDone','restored','cleanWorld']:
+            revoke = ['removingRelay','removedRelay','relayRevoked'] if args.revoke_relay else []
+            for step in ['live','consent',*repair,'projected',*restart,'soundOnly','resumed','audioSeat',
+                         *score,*revoke,'pageDone','restored','cleanWorld']:
                 wait(step,timeout=30)
                 report[step]=True
+            if args.revoke_relay:
+                wait('relayDrained',lambda:relay_drained(args.out/(v+'-relay.log')),timeout=8)
+                config=tmp/'a/config/miningqwq/stagelink-server.properties'
+                assert 'relay.' not in config.read_text('utf8'), 'local relay settings were retained'
+                report['relayDrained']=True
             return
         if args.mics:
             wait('joinedb')
@@ -248,6 +325,13 @@ def concert(tmp, args):
         time.sleep(2)
         assert not any(p.exists() for p in outputs)
         report['declinedClean'] = True
+        if args.repair_cache:
+            # A previous session left one truncated file and one valid WAV
+            # with the wrong body. Both names match the currently advertised URIs.
+            outputs[0].parent.mkdir(parents=True,exist_ok=True)
+            outputs[0].write_bytes(b'RIFF')
+            outputs[1].write_bytes(data)
+            assert all(hashlib.sha256(f.read_bytes()).hexdigest()!=h for f,h in zip(outputs,hashes))
         (tmp/'accept').touch()
         wait('opted-in')
         if args.storage=='revoke':
@@ -256,7 +340,16 @@ def concert(tmp, args):
             assert not any(p.exists() for p in outputs)
             (tmp/'restart').touch()
             report['revokedBeforeCommit']=True
-        wait('download and prefetch',lambda: all(p.exists() for p in outputs),40)
+        if args.repair_cache:
+            def repaired():
+                try:
+                    return all(hashlib.sha256(f.read_bytes()).hexdigest()==h for f,h in zip(outputs,hashes))
+                except FileNotFoundError:
+                    return False
+            wait('replace corrupt current and next',repaired,40)
+            report['cacheRepaired']=True
+        else:
+            wait('download and prefetch',lambda: all(p.exists() for p in outputs),40)
         if args.storage and args.storage!='corrupt':
             wait('cloudOnly',timeout=8)
             report['cloudOnly']=True
@@ -333,32 +426,45 @@ def concert(tmp, args):
         screenshot = tmp/'a/screenshots/discovery.png'
         if screenshot.exists():
             shutil.copyfile(screenshot,args.out/'discovery.png')
-        if args.film or args.lights or args.mics or args.storage=='wizard':
+        if args.console or args.lamp_bank or args.film or args.lights or args.mics or args.storage=='wizard':
             for shot in tmp.glob('*/screenshots/*.png'):
                 shutil.copyfile(shot,args.out/(v+'-'+shot.name))
                 captured.add(shot.name)
-        if args.shader:
+        if args.graphics_mod:
             active=[]
-            for who in ('ac' if args.mics else 'b'):
+            sodium=[]
+            for who in camera_roles(args):
                 game_log=args.out/(v+'-'+who+'.log')
                 lines=game_log.read_text('utf8',errors='replace').splitlines() if game_log.exists() else []
-                if any(args.shader.name in line and 'using shaderpack' in line.lower() for line in lines) and not any(
+                if any(re.search(r'- sodium [0-9]',line) for line in lines):
+                    sodium.append(who)
+                if args.shader and any(args.shader.name in line and 'using shaderpack' in line.lower() for line in lines) and not any(
                         token in line.lower() for line in lines for token in ['failed to load shaderpack',
                         'failed to compile shader','error compiling','disabling shaders']):
                     active.append(who)
             report['irisActive']=''.join(active)
+            report['sodiumLoaded']=''.join(sodium)
         report['exit'] = [p.returncode for p in proc]
         guest = args.out/(v+'-b.log')
         if args.film and len(proc)>=2 and guest.is_file():
             lines=guest.read_text('utf8',errors='replace')
             report['openingMs']={key:int(value) for key,value in
                                   re.findall(r'\[FILM-OPEN\] ([a-zA-Z]+)=([0-9]+)',lines)}
+            cadence=re.search(r'\[FILM-CADENCE\] (.+)',lines)
+            if cadence:
+                report['openingFrames']={k:int(n) for k,n in re.findall(r'([a-zA-Z]+)=(-?\d+)',cadence[1])}
             report['readback']=args.sample_pixels
+            report['paintOnly']=args.observe_paint
             if args.sample_pixels:
                 checkpoints=['probeReady','firstSample','decodedBands','paintBands']
+                checkpoints+=['liveBands','wallBands']
                 if v!='26.3':
-                    checkpoints+=['liveBands','displayBands','wallBands']
+                    checkpoints.append('displayBands')
+                else:
+                    checkpoints+=['liveCaptureComplete','wallCaptureComplete']
                 report['missingObservations']=[k for k in checkpoints if k not in report['openingMs']]
+            elif args.observe_paint:
+                report['missingObservations']=[k for k in ['paintBands'] if k not in report['openingMs']]
         if args.film:
             from wall import measure, SHOTS
             names = [name for name in SHOTS if f'film-{name}.png' in captured]
@@ -368,11 +474,23 @@ def concert(tmp, args):
         report_file=args.out/(v+'.json')
         report_file.write_text(json.dumps(report,indent=2)+'\n','utf8')
     assert report['exit']==[0]*len(roles), report['exit']
+    if args.lamp_bank:
+        bank.check(args.out,v,report)
+    if args.console:
+        from PIL import Image
+        expected={f'ui-{name}.png' for name in ('input','queue','timeline','drag','moved','conflict',
+                                                'confirm','lights','mix','network')}
+        assert expected <= captured, sorted(expected-captured)
+        size=tuple(int(n) for n in args.console.split('@')[0].split('x'))
+        for name in sorted(expected):
+            with Image.open(args.out/(v+'-'+name)) as shot:
+                assert shot.size==size,(name, shot.size, size)
+        report['screenshots']=sorted(expected)
     if args.film:
         from wall import verify_samples
         assert report['cleanWorld'] and report['browserExit']==0, 'screening failed to shut down'
         verify_samples(report['colourSamples'])
-        if args.sample_pixels:
+        if args.sample_pixels or args.observe_paint:
             assert not report['missingObservations'], report['missingObservations']
         if args.relay:
             traffic=(args.out/(v+'-relay.log')).read_text('utf8')
@@ -385,7 +503,9 @@ def concert(tmp, args):
         assert {'hand-live.png', 'hand-off.png'} <= captured
         report['transmitterPixels']=transmitter(args.out,v)
     if args.shader:
-        assert report['irisActive']==('ac' if args.mics else 'b')
+        assert report['irisActive']==camera_roles(args)
+    elif args.graphics_mod:
+        assert report['sodiumLoaded']==camera_roles(args)
     report['verified']=True
     report_file.write_text(json.dumps(report,indent=2)+'\n','utf8')
     print(report, flush=True)
@@ -404,31 +524,46 @@ if __name__ == '__main__':
     parser.add_argument('--storage',choices=['signed','public','corrupt','revoke','wizard'])
     parser.add_argument('--turn',type=Path,help='Temporary Pion TURN test fixture')
     parser.add_argument('--relay',type=Path,help='Run a temporary loopback-only MediaMTX binary (v1.22.1)')
+    parser.add_argument('--revoke-relay',action='store_true',help='Remove the test relay through StageSetup during a live screening')
     parser.add_argument('--source', choices=['file','tab','show'],default='file')
     parser.add_argument('--gallery',action='store_true',help='Compare microphone and speaker hardware at 1440x900 without artificial fill')
     parser.add_argument('--shader',type=Path,help='Local Iris shader pack .zip for the camera(s)')
     parser.add_argument('--graphics-mod',action='append',type=Path,default=[],help='Explicit version-specific Iris or Sodium .jar')
     parser.add_argument('--clip-cache',type=Path,help='Private, disposable directory for reusing the generated test clip')
-    parser.add_argument('--sample-pixels',action='store_true',help='Probe synthetic viewer and CEF pixels, plus live, delayed and game textures on 1.21.x')
+    parser.add_argument('--sample-pixels',action='store_true',help='Probe synthetic viewer and CEF pixels, plus live and game textures. 1.21.x also checks delayed textures')
+    parser.add_argument('--observe-paint',action='store_true',help='Only observe synthetic CEF paints, without JS instrumentation or GPU readback')
     parser.add_argument('--client-c1',action='store_true',help='Use C1-only HotSpot compilation for the game clients on constrained test machines. Record this separately.')
     parser.add_argument('--reconnect',action='store_true',help='Lose an offer, then restart ICE on the same seat')
     mode.add_argument('--film', action='store_true')
+    mode.add_argument('--console',choices=['640x480@2','800x480@2','960x720@3','1280x720@2','1440x900@3','1920x1080@3'],
+                      help='Single-client console input regression. Select window size and GUI scale.')
     mode.add_argument('--lights', action='store_true')
+    mode.add_argument('--lamp-bank',type=int,choices=[16,64,128,256,512],
+                      help='Single-client comparison of a fixed grid of dark and lit fixtures')
     mode.add_argument('--mics', action='store_true')
     mode.add_argument('--swarm',action='store_true',help='Only the second client may seed both tracks for the third')
+    mode.add_argument('--repair-cache',action='store_true',help='Insert damaged current/next entries before the listener opts in')
     args = parser.parse_args()
     if not __debug__:
         parser.error('Run without -O. Verification requires assertions.')
+    if (args.console or args.lamp_bank) and (args.turn or args.inband or args.storage or args.relay):
+        parser.error('Console input and lamp-bank checks use a single local client')
+    if args.revoke_relay and not (args.film and args.relay):
+        parser.error('--revoke-relay requires --film and --relay')
     if args.sample_pixels and not args.film:
         parser.error('--sample-pixels requires --film')
+    if args.observe_paint and (args.sample_pixels or not args.film):
+        parser.error('--observe-paint requires --film without --sample-pixels')
     if args.gallery and not args.mics:
         parser.error('Use --gallery with --mics')
-    if (args.shader or args.graphics_mod) and not ((args.mics or args.lights or args.film) and args.shader and args.graphics_mod):
-        parser.error('Use --shader and --graphics-mod with --mics, --film or --lights')
+    if (args.shader or args.graphics_mod) and not ((args.mics or args.lights or args.film or args.lamp_bank) and args.graphics_mod):
+        parser.error('Use --graphics-mod with --mics, --film, --lights or --lamp-bank, optionally with --shader')
     if args.reconnect and (not args.film or args.source!='file' or args.relay):
         parser.error('--reconnect requires a direct --film --source file session')
     if args.swarm and (args.turn or args.inband or args.storage or args.relay):
         parser.error('--swarm needs the direct, offline fixture')
+    if args.repair_cache and (args.turn or args.inband or args.storage or args.relay):
+        parser.error('--repair-cache runs with the direct music fixture')
     if args.inband and (args.turn or args.storage or args.film or args.lights or args.relay):
         parser.error('Use --inband with music or --mics only')
     args.out.mkdir(exist_ok=True, parents=True)
