@@ -3,6 +3,7 @@ package com.example.stagelink;
 import javax.sound.sampled.*;
 import java.io.*;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /** Input is opened only for a locally keyed, server-granted channel. */
@@ -56,6 +57,19 @@ class MicInput {
         } catch(Exception err) { line.close(); throw err; }
     }
 
+    // Releasing the key must interrupt a blocked read off the UI thread.
+    // The reader also owns a try-with-resources close when it exits. Give
+    // exactly one of the two workers ownership of the native device.
+    private static final class Capture extends FilterInputStream {
+        private final AtomicBoolean released=new AtomicBoolean();
+
+        Capture(InputStream input) { super(input); }
+
+        @Override public void close() throws IOException {
+            if (released.compareAndSet(false,true)) super.close();
+        }
+    }
+
     synchronized void start(Consumer<byte[]> publish) {
         if(live) return;
         int id=++generation;
@@ -64,7 +78,7 @@ class MicInput {
         Thread.ofPlatform().daemon().name("StageLink microphone").start(()->{
             var denoise=cleanup==0 ? null : new VoiceDenoiser();
             var echo=cleanup==2 ? new SpeakerEcho() : null;
-            try(var in=open(); echo) {
+            try(var in=new Capture(open()); echo) {
                 synchronized(this) {
                     if(id!=generation) return;
                     stream=in;

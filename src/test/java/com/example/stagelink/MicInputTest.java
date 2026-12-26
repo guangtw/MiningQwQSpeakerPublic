@@ -1,6 +1,7 @@
 package com.example.stagelink;
 
 import java.io.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.*;
 import org.junit.Test;
 import static org.junit.Assert.*;
@@ -47,5 +48,45 @@ public class MicInputTest {
         assertTrue(exit.await(2,TimeUnit.SECONDS));
         assertFalse(mic.live);
         assertTrue(output.isEmpty());
+    }
+
+    @Test(timeout=6000) public void keyUpClosesABlockedInputOnceAndOffTheCallerThread() throws Exception {
+        var reading=new CountDownLatch(1);
+        var closed=new CountDownLatch(1);
+        var closedBy=new LinkedBlockingQueue<Thread>();
+        var worker=new LinkedBlockingQueue<Thread>();
+        var closes=new AtomicInteger();
+        var mic=new MicInput() {
+            @Override InputStream open() {
+                worker.add(Thread.currentThread());
+                return new InputStream() {
+                    @Override public int read() throws IOException {
+                        reading.countDown();
+                        try {
+                            if (!closed.await(3,TimeUnit.SECONDS)) throw new IOException("driver was left open");
+                            return -1;
+                        } catch(InterruptedException e) { throw new IOException(e); }
+                    }
+                    @Override public void close() {
+                        closes.incrementAndGet();
+                        closedBy.add(Thread.currentThread());
+                        closed.countDown();
+                    }
+                };
+            }
+        };
+        var published=new LinkedBlockingQueue<byte[]>();
+        mic.renew();
+        mic.start(published::add);
+        assertTrue(reading.await(2,TimeUnit.SECONDS));
+        mic.stop();
+        mic.stop();
+        var capture=worker.remove();
+        capture.join(2000);
+        assertFalse(capture.isAlive());
+        assertEquals(1,closes.get());
+        assertNotSame(Thread.currentThread(),closedBy.remove());
+        assertTrue(published.isEmpty());
+        assertNull(mic.failure);
     }
 }
