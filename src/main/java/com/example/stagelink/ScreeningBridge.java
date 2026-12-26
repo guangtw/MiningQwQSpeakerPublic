@@ -48,6 +48,7 @@ final class ScreeningBridge implements AutoCloseable {
     volatile long firstVideoFrameNs;
     volatile long videoOfferNs, videoTrackNs;
     long videoSentNs, videoAnswerNs, refreshNs;
+    final Screening.Refresh refresh=new Screening.Refresh();
     long resubscribeNs;
     private int replacements;
     private volatile String picture="v";
@@ -190,6 +191,7 @@ final class ScreeningBridge implements AutoCloseable {
     synchronized String video(boolean enabled, boolean localOnly) {
         if (closed || permission.getCount()!=0 || !relay || host || quality<=0) return null;
         String id="v"+(replacements+1);
+        refresh.reset();
         String draft=standby;
         standby=null;
         standbyId=null;
@@ -244,11 +246,27 @@ final class ScreeningBridge implements AutoCloseable {
         return route;
     }
 
+    // Legacy answers have no generation and must still reach the page, but
+    // only a matching new subscription may advance a keyframe request.
+    boolean relayAnswer(UUID id,String body) {
+        boolean tagged=false;
+        if (body.startsWith("v|")) {
+            if (picture.isEmpty()) return false;
+            try {
+                var desc=JSON.fromJson(body.substring(2),BroadcastRelayProvider.Description.class);
+                if (desc==null || !"answer".equals(desc.type()) || desc.sdp()==null ||
+                        !desc.sdp().startsWith("v=0\r\n")) return false;
+                if (desc.viewId()!=null && !picture.equals(desc.viewId())) return false;
+                tagged=desc.viewId()!=null && videoAnswerNs==0 && resubscribeNs!=0;
+            } catch (RuntimeException invalid) { return false; }
+            if (videoAnswerNs==0) videoAnswerNs=System.nanoTime();
+        }
+        post("relay",id,body);
+        return tagged && !closed;
+    }
+
     void post(String type, UUID id, String body) {
-        String label=id.toString();
-        if (!host && videoAnswerNs==0 && type.equals("relay") && body.startsWith("v|"))
-            videoAnswerNs=System.nanoTime();
-        if (!closed && !toPage.offer(new Event(type,label,body))) close();
+        if (!closed && !toPage.offer(new Event(type,id.toString(),body))) close();
     }
 
     // During a slow world frame the client can process scheduled tasks before

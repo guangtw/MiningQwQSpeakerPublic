@@ -35,6 +35,34 @@ public class ScreeningBridgeTest {
         }
     }
 
+    @Test public void onlyTheCurrentVideoAnswerMayAdvanceAKeyframe() throws Exception {
+        try (var viewer=ScreeningBridge.receiver(2,true,true)) {
+            var seat=java.util.UUID.randomUUID();
+            viewer.grant(new Screening.Patch(net.minecraft.util.math.BlockPos.ORIGIN,80,
+                    java.util.Set.of(),java.util.Set.of()),true,false);
+            var tagged=new BroadcastRelayProvider.Description("offer","","v1");
+            var old=new BroadcastRelayProvider.Description("offer","","v");
+            String ack=tagged.answer("v=0\r\n");
+            assertFalse(viewer.relayAnswer(seat,"v|"+old.answer("v=0\r\n")));
+            viewer.video(false,true);
+            assertFalse(viewer.relayAnswer(seat,"v|"+ack));
+            viewer.video(true,true);
+            assertFalse(viewer.relayAnswer(seat,"v|"+old.answer("v=0\r\n")));
+            assertFalse(viewer.relayAnswer(seat,"a|"+ack));
+            assertFalse(viewer.relayAnswer(seat,"v|{}"));
+            assertFalse(viewer.relayAnswer(seat,"v|"+tagged.answer("invalid")));
+            assertEquals(0,viewer.videoAnswerNs);
+            assertTrue(viewer.relayAnswer(seat,"v|"+ack));
+            assertNotEquals(0,viewer.videoAnswerNs);
+            assertFalse(viewer.relayAnswer(seat,"v|"+ack));
+            viewer.video(false,false);
+            viewer.video(true,false);
+            var legacy=new BroadcastRelayProvider.Description("offer","",null);
+            assertFalse(viewer.relayAnswer(seat,"v|"+legacy.answer("v=0\r\n")));
+            assertNotEquals(0,viewer.videoAnswerNs);
+        }
+    }
+
     @Test(timeout=12000) public void localPageHasNoMediaOrConfigurationUntilServerGrant() throws Exception {
         try (var http=HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build();
              var bridge=ScreeningBridge.receiver(2,true,true)) {

@@ -6,6 +6,27 @@ import java.util.*;
 import static org.junit.Assert.*;
 
 public class ScreeningTest {
+    @Test public void slowRejoinAdvancesOneRefreshAndPreservesThePostHandshakeFallback() {
+        var schedule=new Screening.Refresh();
+        long start=Long.MAX_VALUE-70_000_000L;
+        assertFalse(schedule.lead(0, start));
+        assertFalse(schedule.lead(start, start+99_999_999L));
+        long sent=start+100_000_000L;
+        assertTrue(schedule.lead(start,sent));
+        assertFalse(schedule.lead(start,sent+1));
+        assertFalse(schedule.take(sent+2,true));
+        assertFalse(schedule.take(sent+599_999_999L,false));
+        assertTrue(schedule.take(sent+600_000_000L,false));
+        assertFalse(schedule.take(sent+1_200_000_000L,false));
+        assertTrue(schedule.take(sent+1_200_000_000L,true));
+        assertFalse(schedule.take(sent+5_000_000_000L,true));
+        schedule.reset();
+        assertTrue(schedule.take(sent,true));
+        assertFalse(schedule.take(sent+2,true));
+        schedule.reset();
+        assertFalse(schedule.take(sent+5_000_000_000L,false));
+    }
+
     @Test public void absentVideoGetsOneRetryWhileTheSeatRemainsActive() {
         var wait=new Screening.VideoWait();
         long t=Long.MAX_VALUE-73,interval=Screening.VideoWait.TIMEOUT_NS;

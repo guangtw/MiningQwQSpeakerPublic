@@ -264,7 +264,10 @@ public final class ScreeningClient {
                         if (live && Screening.KEYFRAME.equals(text)) source.post(Screening.KEYFRAME,id,"");
                         else if (!live) source.post("relay",id,text);
                     }
-                    if (relayed && id.equals(seat) && viewer!=null) viewer.post("relay",id,text);
+                    if (relayed && id.equals(seat) && viewer!=null && viewer.relayAnswer(id,text)
+                            && connected && !paused && !hidden && wanted>0 && viewer.firstVideoFrameNs==0
+                            && viewer.refresh.lead(viewer.videoSentNs,viewer.videoAnswerNs))
+                        refreshPicture();
                 }
                 case FILM_GRANTED -> {
                     if (!id.equals(pending) || launch == null) return;
@@ -487,10 +490,8 @@ public final class ScreeningClient {
             switch (event.type()) {
                 case "answer" -> { if (!relayed) send(FILM_ANSWER,seat,event.body()); }
                 case Screening.KEYFRAME -> {
-                    if (relayed && !paused && wanted>0 && viewer.currentVideo(event.id())) {
-                        if (viewer.refreshNs==0) viewer.refreshNs=System.nanoTime();
-                        send(FILM_RELAY,seat,Screening.KEYFRAME);
-                    }
+                    if (relayed && !paused && wanted>0 && viewer.currentVideo(event.id())
+                            && viewer.refresh.take(System.nanoTime(),true)) refreshPicture();
                 }
                 case "offer" -> {
                     boolean audio=event.id().equals("a");
@@ -566,7 +567,10 @@ public final class ScreeningClient {
             return;
         }
         if (wanted == 0 || !connected) return;
-        if (!paused && !hidden) viewer.presentVideo();
+        if (!paused && !hidden) {
+            viewer.presentVideo();
+            if (relayed && viewer.firstVideoFrameNs==0 && viewer.refresh.take(now,false)) refreshPicture();
+        }
         if (relayed && videoWait.retry(now,!paused && !hidden,viewer.firstVideoFrameNs!=0)) {
             // The player is still listening. Keep the seat, PA and audio
             // decoder while canceling even a very late picture negotiation.
@@ -596,6 +600,11 @@ public final class ScreeningClient {
             if (pause) viewer.startup.stop();
             else viewer.startPresentation();
         }
+    }
+
+    private void refreshPicture() {
+        if (viewer.refreshNs==0) viewer.refreshNs=System.nanoTime();
+        send(FILM_RELAY,seat,Screening.KEYFRAME);
     }
 
     private void picture(boolean enabled) {

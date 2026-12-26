@@ -19,13 +19,42 @@ final class Screening {
 
     /** One upstream encoder per room. A burst of joins should produce one refresh. */
     static final class Keyframes {
+        static final long INTERVAL_NS = 600_000_000L;
         private boolean sent;
         private long last;
 
         boolean request(long nowNs) {
-            if (sent && nowNs-last < 600_000_000L) return false;
+            if (sent && nowNs-last < INTERVAL_NS) return false;
             last = nowNs;
             sent = true;
+            return true;
+        }
+    }
+
+    /** One viewer's share of the existing three requests per video lease.
+     * When signalling itself took two game ticks, overlap the return trip to
+     * the host with local negotiation on an explicitly resumed picture. */
+    static final class Refresh {
+        private int sent;
+        private long last;
+        private boolean pending;
+
+        void reset() { sent=0; pending=false; }
+
+        boolean lead(long sentAt,long now) {
+            return sent==0 && sentAt!=0 && now-sentAt>=100_000_000L && take(now,true);
+        }
+
+        // Do not consume the first post-DTLS fallback during the room's
+        // cooldown. The client can deliver it at the next eligible tick
+        // only if the new video still hasn't submitted a frame.
+        boolean take(long now,boolean requested) {
+            if (sent>=3) return false;
+            pending |= requested;
+            if (!pending || sent>0 && now-last<Keyframes.INTERVAL_NS) return false;
+            sent++;
+            last=now;
+            pending=false;
             return true;
         }
     }
