@@ -39,13 +39,18 @@ public final class NeteaseMaterializationCoordinator {
 
         try {
             executor.execute(() -> {
+                File result;
                 try {
-                    created.complete(attempt.materialize());
+                    result = attempt.materialize();
                 } catch (Throwable error) {
-                    created.completeExceptionally(error);
-                } finally {
+                    // Completion can run a retry inline, or wake another waiter
+                    // immediately. Both must see that this attempt has ended.
                     inFlight.remove(normalizedKey, created);
+                    created.completeExceptionally(error);
+                    return;
                 }
+                inFlight.remove(normalizedKey, created);
+                created.complete(result);
             });
         } catch (Throwable schedulingError) {
             inFlight.remove(normalizedKey, created);

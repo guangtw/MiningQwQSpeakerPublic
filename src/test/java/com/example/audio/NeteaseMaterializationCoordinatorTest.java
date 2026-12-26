@@ -55,6 +55,40 @@ public class NeteaseMaterializationCoordinatorTest {
     }
 
     @Test
+    public void completionCallbackCanRetryBeforeWorkerReturns() throws Exception {
+        var work = new java.util.ArrayDeque<Runnable>();
+        var coordinator = new NeteaseMaterializationCoordinator(work::addLast);
+        var failed = coordinator.getOrStart("song:1", () -> { throw new IOException("temporary"); });
+        File recovered = new File("second.mp3");
+        var retry = failed.handle((ignored, error) -> {
+            assertTrue(error instanceof IOException);
+            return coordinator.getOrStart(" song:1 ", () -> recovered);
+        });
+        work.removeFirst().run();
+        var next = retry.get(1, TimeUnit.SECONDS);
+        assertNotSame(failed, next);
+        assertSame(next, coordinator.getOrStart("song:1", () -> {
+            throw new AssertionError("old cleanup removed a new attempt");
+        }));
+        assertEquals(1, work.size());
+        work.removeFirst().run();
+        assertEquals(recovered, next.get(1, TimeUnit.SECONDS));
+    }
+
+    @Test
+    public void completionCallbackCanRefreshAfterSuccess() throws Exception {
+        var work = new java.util.ArrayDeque<Runnable>();
+        var coordinator = new NeteaseMaterializationCoordinator(work::addLast);
+        var first = coordinator.getOrStart("song:2", () -> new File("first.mp3"));
+        var refreshed = first.thenCompose(done ->
+                coordinator.getOrStart("song:2", () -> new File("fresh.mp3")));
+        work.removeFirst().run();
+        assertEquals(1, work.size());
+        work.removeFirst().run();
+        assertEquals(new File("fresh.mp3"), refreshed.get(1, TimeUnit.SECONDS));
+    }
+
+    @Test
     public void failedFutureIsRemovedSoLaterAttemptCanRecover() throws Exception {
         ExecutorService executor = Executors.newSingleThreadExecutor();
         NeteaseMaterializationCoordinator coordinator =
