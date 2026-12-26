@@ -1,0 +1,10 @@
+// Loom 1.8.13 feeds a raw file tree into JarNester. Gradle's reproducible ZIP
+// order does not control the array that Loom writes inside fabric.mod.json.
+tasks.named('remapJar') {
+    def includes = tasks.named('processIncludeJars')
+    def inputTree = fileTree(includes.get().outputDirectory)
+    nestedJars.setFrom(providers.provider {
+        inputTree.files.toList().sort { a, b -> a.name <=> b.name }
+    })
+    nestedJars.builtBy(includes)
+}

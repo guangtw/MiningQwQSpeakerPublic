@@ -113,6 +113,8 @@ tasks.withType(AbstractArchiveTask).configureEach {
     reproducibleFileOrder = true
 }
 
+apply from: 'gradle/stable-nesting.gradle'
+
 jar {
     from('LICENSE') {
         rename { "LICENSE_${project.archivesBaseName}" }

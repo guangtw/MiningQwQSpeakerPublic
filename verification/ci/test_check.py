@@ -13,6 +13,19 @@ import terrain
 
 
 class VerificationTest(unittest.TestCase):
+    def test_declared_and_packaged_dependencies_match_and_are_stable_on_loom_1_8(self):
+        a,b = 'META-INF/jars/a.jar','META-INF/jars/b.jar'
+        metadata = {'jars':[{'file':a},{'file':b}]}
+        check.check_nesting('1.21.1',metadata,[b,a,'other.json'])
+        with self.assertRaises(ValueError):
+            check.check_nesting('26.3',metadata,[a])
+        metadata['jars'].reverse()
+        with self.assertRaises(ValueError):
+            check.check_nesting('1.21.4',metadata,[a,b])
+        metadata['jars']=[{'file':a},{'file':a}]
+        with self.assertRaises(ValueError):
+            check.check_nesting('1.21.1',metadata,[a,a])
+
     def test_jar_contents_are_compared_independently_of_packaging(self):
         with TemporaryDirectory() as directory:
             jar=Path(directory)/'test.jar'

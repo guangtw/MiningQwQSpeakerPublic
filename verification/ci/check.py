@@ -53,6 +53,7 @@ def check_jar(directory, edition):
                 raise ValueError('Edition or Java requirement differs')
             if len([path for path in jar.namelist() if path.startswith('META-INF/jars/rinku-')])!=1:
                 raise ValueError('Expected one bundled Rinku')
+            check_nesting(edition, metadata, jar.namelist())
             for f in sorted((ROOT/'src/main/resources/com/example/screening').glob('*')):
                 if f.is_file() and f.read_bytes() != jar.read('com/example/screening/'+f.name):
                     raise ValueError(f'Packaged screening resource differs: {f.name}')
@@ -60,6 +61,15 @@ def check_jar(directory, edition):
     if len(matching) != 1:
         raise ValueError('Expected a unique release jar in a clean output directory')
     return matching[0]
+
+
+def check_nesting(edition, metadata, entries):
+    declared = [item['file'] for item in metadata['jars']]
+    bundled = sorted(name for name in entries if name.startswith('META-INF/jars/') and name.endswith('.jar'))
+    if not bundled or sorted(declared) != bundled or len(set(declared)) != len(declared):
+        raise ValueError('Bundled libraries and fabric.mod.json differ')
+    if edition.startswith('1.21.') and declared != bundled:
+        raise ValueError('Unstable Loom nested jar order in fabric.mod.json')
 
 
 def fingerprints(path):

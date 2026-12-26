@@ -109,6 +109,7 @@ tasks.withType(AbstractArchiveTask).configureEach {
     preserveFileTimestamps = false
     reproducibleFileOrder = true
 }
+apply from: new File(shared, 'gradle/stable-nesting.gradle')
 jar {
     from(new File(edition,'LICENSE'))
     from(new File(shared,'THIRD_PARTY_NOTICES.md')) { into 'META-INF' }
