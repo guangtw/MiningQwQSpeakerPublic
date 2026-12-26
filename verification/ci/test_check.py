@@ -24,11 +24,15 @@ class VerificationTest(unittest.TestCase):
                 return check.fingerprints(jar)
             first=package(entries)
             self.assertEqual(first,package(reversed(entries),zipfile.ZIP_STORED))
+            self.assertEqual({'mix.refmap.json'}, set(first['metadataFiles']))
             for index,key in enumerate(('classes','bundled','resources','metadata')):
                 changed=list(entries)
                 changed[index]=(entries[index][0],b'E')
                 updated=package(changed)
-                self.assertEqual({key,'all'},{k for k in first if first[k]!=updated[k]})
+                expected = {key, 'all'}
+                if key == 'metadata':
+                    expected.add('metadataFiles')
+                self.assertEqual(expected,{k for k in first if first[k]!=updated[k]})
             with warnings.catch_warnings():
                 warnings.simplefilter('ignore',UserWarning)
                 with self.assertRaises(ValueError):

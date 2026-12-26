@@ -39,13 +39,23 @@ async function stagePage(browser, host, upstream) {
     const token = '/' + randomUUID() + '/';
     const queue = [];
     const events = {};
-    const state = {page, queue, events, pcm:0, firstPcm:null, requests:0, problems:[]};
+    const state = {page, queue, events, posted:0, pcm:0, firstPcm:null, requests:0, problems:[]};
     page.on('pageerror', e => state.problems.push(e.name));
     await page.addInitScript(() => {
         const peers = [];
         window.readTransport = async () => {
-            const result = {videoBytes:0, framesReceived:0, framesDecoded:0, keys:0, encodedKeys:0};
+            const result = {videoBytes:0, framesReceived:0, framesDecoded:0, keys:0, encodedKeys:0,
+                audioSent:0, audioReceived:0, inputEnergy:0, receivedEnergy:0, samplesReceived:0};
             for (const pc of peers) for (const stats of (await pc.getStats()).values()) {
+                if (stats.kind === 'audio') {
+                    if (stats.type === 'outbound-rtp') result.audioSent += stats.packetsSent || 0;
+                    if (stats.type === 'media-source') result.inputEnergy += stats.totalAudioEnergy || 0;
+                    if (stats.type === 'inbound-rtp') {
+                        result.audioReceived += stats.packetsReceived || 0;
+                        result.receivedEnergy += stats.totalAudioEnergy || 0;
+                        result.samplesReceived += stats.totalSamplesReceived || 0;
+                    }
+                }
                 if (stats.type === 'outbound-rtp' && stats.kind === 'video')
                     result.encodedKeys += stats.keyFramesEncoded || 0;
                 if (stats.type === 'inbound-rtp' && stats.kind === 'video') {
@@ -133,6 +143,7 @@ async function stagePage(browser, host, upstream) {
                 }
             } else if (file === 'pcm') {
                 assert.equal(payload.length, 3840);
+                state.posted++;
                 if (payload.some(b => b !== 0)) {
                     state.firstPcm ??= Date.now();
                     state.pcm++;
@@ -203,24 +214,29 @@ async function run() {
         await until(late,'connected');
         await wait(1450);
         const joined = await late.page.evaluate(() => window.samples);
-        const after = (await host.page.evaluate(() => window.readTransport())).encodedKeys;
+        const upstream = await host.page.evaluate(() => window.readTransport());
         const delta = (t,origin) => t == null || origin == null ? null : t-origin;
         const report = {browser:browser.version(), beforeCue:!!before.bands,
             privatePackets, heldAudio, heldClock, holdMs:play-hold, firstCallbackFromHoldMs:delta(moving.first,hold),
             firstBandsFromHoldMs:delta(moving.bands,hold), bandsOnHold:onHold.visible && onHold.bands<=hold+1350,
             bandsAt450ms:opening.visible && opening.bands<=play+450, frames: moving.frames, audiblePackets:guest.pcm,
+            posted:guest.posted, audioReady:!!guest.events['phase-audio'], upstream,
             heldTransport, transport:await guest.page.evaluate(() => window.readTransport()),
-            late:{refreshes:late.requests, newUpstreamKeys:after-keys,
+            late:{refreshes:late.requests, newUpstreamKeys:upstream.encodedKeys-keys,
+                transport:await late.page.evaluate(() => window.readTransport()),
+                posted:late.posted, audiblePackets:late.pcm, audioReady:!!late.events['phase-audio'],
                 fromConnectionMs:delta(joined.bands,late.events.connected),
                 fromAudioMs:delta(joined.bands,late.firstPcm), frames:joined.frames},
             problems: [...guest.problems,...host.problems,...late.problems]};
         console.log(JSON.stringify(report));
         assert.deepEqual(report.problems, []);
         assert.ok(heldClock[0] && heldClock[1] < .035 && heldAudio === 0, 'clock or audio advanced during hold');
-        assert.ok(!report.beforeCue, 'preview leaked before the cue');
+        assert.ok(!report.beforeCue && !privatePackets, 'preview leaked before the cue');
         assert.ok(report.bandsOnHold, 'paused audience received no decodable first frame');
-        assert.ok(report.bandsAt450ms && moving.frames > opening.frames && guest.pcm > 0, 'missing moving video or soundtrack');
-        assert.ok(joined.visible && late.pcm>0 && report.late.fromAudioMs<=450, 'late join missed first picture');
+        assert.ok(report.bandsAt450ms && moving.frames > opening.frames, 'missing moving video');
+        assert.ok(guest.pcm > 0, 'missing opening soundtrack');
+        assert.ok(late.pcm > 0, 'missing late soundtrack');
+        assert.ok(joined.visible && report.late.fromAudioMs!=null && report.late.fromAudioMs<=450, 'late join missed first picture');
         assert.ok(late.events['phase-frame'] && guest.events['phase-frame'], 'missing compositor observation');
         cue('out',0);
         await wait(1200);

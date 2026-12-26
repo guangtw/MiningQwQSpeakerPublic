@@ -65,6 +65,7 @@ def check_jar(directory, edition):
 def fingerprints(path):
     """Compare ZIP packaging independently from uncompressed contents on different builders."""
     groups = {key:sha256() for key in ('classes','bundled','metadata','resources','all')}
+    metadata_hashes = {}
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
         if len(set(names))!=len(names):
@@ -81,10 +82,13 @@ def fingerprints(path):
             else:
                 key = 'resources'
             raw = name.encode('utf8')
-            entry = len(raw).to_bytes(4,'big')+raw+sha256(archive.read(name)).digest()
+            digest = sha256(archive.read(name)).digest()
+            if key == 'metadata':
+                metadata_hashes[name] = digest.hex()
+            entry = len(raw).to_bytes(4,'big')+raw+digest
             groups[key].update(entry)
             groups['all'].update(entry)
-    return {key:digest.hexdigest() for key,digest in groups.items()}
+    return {key:digest.hexdigest() for key,digest in groups.items()} | {'metadataFiles': metadata_hashes}
 
 
 def run(edition, tasks, args, capture, saves=None):
