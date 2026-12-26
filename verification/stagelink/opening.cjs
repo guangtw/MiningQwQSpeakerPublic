@@ -93,9 +93,10 @@ async function stagePage(browser, host, upstream) {
             const pc=peers.findLast(p=>p.signalingState!=='closed' &&
                 p.getReceivers().some(r=>r.track.kind==='video'));
             if (!pc) return null;
+            const requestedMs=Date.now()-since;
             const stats=await pc.getStats();
             const timesMs=Object.fromEntries(Object.entries(pc.marks).map(([k,t])=>[k,t-since]));
-            const result={timesMs};
+            const result={requestedMs,returnedMs:Date.now()-since,timesMs};
             for (const entry of stats.values()) {
                 if (entry.type!=='inbound-rtp' || entry.kind!=='video') continue;
                 // No candidate addresses, SDP, source IDs or track labels.
@@ -350,7 +351,7 @@ async function run() {
         // The browser still has only the original 450 ms, including WHEP.
         const pending=prepared && guest.offer(prepared).catch(e=>guest.problems.push(e.name));
         await wait(450);
-        const resumed=await guest.page.evaluate(()=>window.samples);
+        const resumed=await guest.page.evaluate(t=>({...window.samples,observedMs:Date.now()-t}),rejoin);
         const stats=guest.page.evaluate(t=>window.readPicture(t),rejoin);
         await wait(1000);
         const afterResume=await guest.page.evaluate(()=>window.samples);
@@ -359,9 +360,9 @@ async function run() {
             newLease:guest.picture!==priorPicture, prepared:!!prepared, leases:guest.leases,
             staleAnswerInjected:guest.injected===true,
             timesMs:Object.fromEntries(Object.entries(guest.picture).map(([k,t])=>[k,t-rejoin])),
-            transportAt450ms:await stats, firstBandsReceivedMs:delta(afterResume.received,rejoin),
+            transportSample:await stats, firstBandsReceivedMs:delta(afterResume.received,rejoin),
             firstBandsDecodingMs:afterResume.decodingMs,
-            firstBandsMs:delta(afterResume.bands,rejoin), framesAt450ms:resumed.frames,
+            firstBandsMs:delta(afterResume.bands,rejoin), observedMs:resumed.observedMs, framesAtObservation:resumed.frames,
             bandsAt450ms:resumed.visible && resumed.bands!==null && resumed.bands<=rejoin+450,
             frames:afterResume.frames, audioPackets:guest.pcm-audioBefore, refreshes:guest.requests
         };
