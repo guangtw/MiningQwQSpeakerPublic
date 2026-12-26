@@ -450,6 +450,11 @@ def concert(tmp, args):
             lines=guest.read_text('utf8',errors='replace')
             report['openingMs']={key:int(value) for key,value in
                                   re.findall(r'\[FILM-OPEN\] ([a-zA-Z]+)=([0-9]+)',lines)}
+            resumed={key:int(value) for key,value in
+                     re.findall(r'\[FILM-RESUME\] ([a-zA-Z]+)=([0-9]+)',lines)}
+            if resumed:
+                report['resumeFrames']=resumed.pop('renderCount',None)
+                report['resumeMs']=resumed
             cadence=re.search(r'\[FILM-CADENCE\] (.+)',lines)
             if cadence:
                 report['openingFrames']={k:int(n) for k,n in re.findall(r'([a-zA-Z]+)=(-?\d+)',cadence[1])}

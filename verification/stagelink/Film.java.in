@@ -169,13 +169,21 @@
                 shot(c,"film-motion");
                 film.toggleSaving();
             }
-            if(projectedTicks==41) { shot(c,"film-resume");record("resumed"); }
+            if(projectedTicks==41) {
+                long requested=System.nanoTime();
+                shot(c,"film-resume");
+                record("resumed");
+                markResume("shot",requested);
+                resumeShot=requested;
+            }
         }
         if(projectedTicks>=27 && film.saving() && field(film,"paused").getBoolean(film) && sound && ++pauseTicks==18) {
             shot(c,"film-pause");
             record("soundOnly");
+            resumeRequest=System.nanoTime();
             film.toggleSaving();
         }
+        if (resumeRequest!=0 && projectedTicks<=48 && !done.contains("solo")) observeResume(film);
         if(projectedTicks>=48 && done.add("solo")) film.watch(desk);
         if(done.contains("solo") && film.watching() && sound && b==null && field(film,"wanted").getInt(film)==0
                 && field(film,"connected").getBoolean(film) && !field(film,"paused").getBoolean(film) && ++audioTicks==20)

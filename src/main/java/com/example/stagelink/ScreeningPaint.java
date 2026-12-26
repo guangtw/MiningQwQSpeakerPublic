@@ -19,6 +19,14 @@ final class ScreeningPaint {
 
     void submitted(long at) { submitted=new Frame(at); }
 
+    // A new WHEP subscription reuses the browser but has no decoded pixels yet.
+    // Never start a new delay history from the previous track's paint or the
+    // empty surface Chromium submits while replacing a MediaStream.
+    void reset() {
+        submitted=invalidated=displayed=null;
+        waitingForPaint=false;
+    }
+
     void painted(boolean popup,long now) {
         var frame=submitted;
         if (!popup && frame!=null && frame.paint==0 && now-frame.at>=0) frame.paint=now;

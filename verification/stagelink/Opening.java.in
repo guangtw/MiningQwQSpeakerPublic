@@ -3,6 +3,8 @@
     final Set<String> opening = new HashSet<>();
     long inviteAt, lastSample;
     long playAt,meterAt;
+    long resumeRequest,resumeShot;
+    final Set<String> resumed=new HashSet<>();
     final long[] renderTimes=new long[512];
     int renderIndex;
 
@@ -38,6 +40,34 @@
             if (stage.equals("play")) playAt=at;
             if (stage.equals("meter")) meterAt=at;
             System.out.println("[FILM-OPEN] "+stage+"="+(at-inviteAt)/1_000_000L);
+        }
+    }
+
+    void markResume(String stage,long at) {
+        if (resumeRequest!=0 && at>=resumeRequest && resumed.add(stage))
+            System.out.println("[FILM-RESUME] "+stage+"="+(at-resumeRequest)/1_000_000L);
+    }
+
+    // Keep recording after the unchanged shot, until the original switch to the
+    // audio seat. A late paint is evidence even if the screenshot failed.
+    void observeResume(ScreeningClient film) throws Exception {
+        if (!Boolean.getBoolean("probe.relay") || resumed.contains("older")) return;
+        var view=field(film,"viewer").get(film);
+        if (view==null) return;
+        try {
+            for (String stage:new String[]{"resubscribe","videoOffer","videoSent","videoAnswer",
+                    "videoTrack","refresh","firstVideoFrame","viewPaint","worldFrame"}) {
+                if (resumed.contains(stage)) continue;
+                long at=field(view,stage+"Ns").getLong(view);
+                if (at!=0) markResume(stage,at);
+            }
+        } catch (NoSuchFieldException olderJar) {
+            resumed.add("older");
+        }
+        if (resumeShot!=0 && resumed.add("cadence")) {
+            synchronized(this) {
+                System.out.println("[FILM-RESUME] renderCount="+renderCount(resumeRequest,resumeShot));
+            }
         }
     }
 

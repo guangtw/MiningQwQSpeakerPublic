@@ -87,4 +87,21 @@ public class ScreeningPaintTest {
         assertFalse(state.historyReady(delivered::add));
         assertEquals(List.of(Long.MIN_VALUE+1),delivered);
     }
+
+    @Test public void aReusedBrowserMustWaitForItsOwnPaintBeforeRecordingHistory() {
+        state.submitted(8);
+        state.painted(false,10);
+        assertFalse(state.historyReady(delivered::add));
+        assertTrue(state.historyReady(delivered::add));
+        state.reset();
+        state.painted(false,12);
+        assertFalse(state.historyReady(delivered::add));
+        assertFalse(state.requestRepaint());
+        state.submitted(14);
+        assertTrue(state.requestRepaint());
+        state.painted(false,15);
+        state.beforeTiles(delivered::add);
+        assertEquals(List.of(10L,15L),delivered);
+        assertTrue(state.historyReady(delivered::add));
+    }
 }

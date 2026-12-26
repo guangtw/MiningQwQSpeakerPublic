@@ -48,6 +48,7 @@ final class ScreeningBridge implements AutoCloseable {
     volatile long firstVideoFrameNs;
     volatile long videoOfferNs, videoTrackNs;
     long videoSentNs, videoAnswerNs, refreshNs;
+    long resubscribeNs;
     private final ScreeningPaint paints=new ScreeningPaint();
     private boolean viewerConfigured;
     volatile long viewPaintNs;
@@ -178,6 +179,12 @@ final class ScreeningBridge implements AutoCloseable {
     URI page() { return URI.create("http://"+authority+base); }
 
     void post(String type, UUID id, String body) {
+        if (relay && !host && type.equals("video") && body.equals("1")) {
+            paints.reset();
+            videoOfferNs=videoSentNs=videoAnswerNs=videoTrackNs=refreshNs=0;
+            firstVideoFrameNs=viewPaintNs=worldFrameNs=0;
+            resubscribeNs=System.nanoTime();
+        }
         if (!host && videoAnswerNs==0 && type.equals("relay") && body.startsWith("v|"))
             videoAnswerNs=System.nanoTime();
         if (!closed && !toPage.offer(new Event(type,id.toString(),body))) close();
