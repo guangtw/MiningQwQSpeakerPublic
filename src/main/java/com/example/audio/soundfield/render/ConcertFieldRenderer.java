@@ -21,6 +21,7 @@ import com.example.audio.soundfield.dsp.OnePoleSmoother;
 import com.example.audio.soundfield.dsp.RadiationPattern;
 import com.example.audio.soundfield.dsp.RoleBandProcessor;
 import com.example.audio.soundfield.dsp.SlapEcho;
+import com.example.audio.soundfield.dsp.SpeakerAlignment;
 import com.example.audio.soundfield.dsp.SpecularEchoes;
 import com.example.audio.soundfield.propagation.WallReturnSolver;
 import com.example.audio.soundfield.dsp.WallTransmissionFilter;
@@ -444,10 +445,8 @@ final class ConcertFieldRenderer {
                 if (!sub && !tw && sysSub > 0.05f) {
                     roleBus *= 1f + 0.08f * sysSub;
                 }
-                float delaySamps = dsp.delaySmooth.process(dsp.targetDelaySamples);
-                dsp.delay.setDelaySamples(delaySamps);
-                // 固定/手动 delay 属于节目时间对齐，先做一次；之后才分直达与房间支路。
-                float delayedProgram = dsp.delay.process(mono);
+                // Manual alignment applies once, before the direct/room split.
+                float delayedProgram = dsp.align(mono);
 
                 float gTarget = dsp.targetGain * active * en * roleBus;
                 float g = dsp.gainSmooth.process(gTarget);
@@ -864,7 +863,16 @@ final class ConcertFieldRenderer {
 
     private final class VoiceDsp {
         final FractionalDelay delay = new FractionalDelay(DELAY_CAP);
+        final SpeakerAlignment alignment = config.naturalTuning ? new SpeakerAlignment(sampleRate, delay) : null;
         FractionalDelay itdDelayL, itdDelayR;
+
+        float align(float input) {
+            if (alignment != null) return alignment.process(input);
+            // Compatibility path retains the old slew for historical PCM renders.
+            delay.setDelaySamples(delaySmooth.process(targetDelaySamples));
+            return delay.process(input);
+        }
+
         final OnePoleLowpass roomTransmission = new OnePoleLowpass();
         final OnePoleLowpass headLow = new OnePoleLowpass();
         RoleBandProcessor band = new RoleBandProcessor();
@@ -922,7 +930,6 @@ final class ConcertFieldRenderer {
         float volume01 = 0.8f;
         float profileMul = 1f;
         float range = 32f;
-        float fixedDelayMs;
         float targetStereoFeed;
         /** 辐射角增益平滑，避免指向性零点扫过时咔变 */
         float radSmooth = 1f;
@@ -980,38 +987,14 @@ final class ConcertFieldRenderer {
             bandProfile = SoundProfile.FULL;
         }
 
-        void reset() {
-            delay.clear();
-            if (itdDelayL != null) itdDelayL.clear();
-            headLow.reset();
-            roomTransmission.reset();
-            wallEcho.clear();
-            wallPaths = List.of();
-            if (itdDelayR != null) itdDelayR.clear();
-            fadeLeft = 0;
-            band.reset();
-            wallFilter.reset();
-            targetActive = 0f;
-            activeSmooth.reset(0f);
-            delaySmooth.reset(0f);
-            gainSmooth.reset(0f);
-            roomGainSmooth.reset(0f);
-            occlusionMixSmooth.reset(0f);
-            wallLowSmooth.reset(1f);
-            wallMidSmooth.reset(1f);
-            occlCutoffSmooth.reset(18000f);
-            wallDiffuseSmooth.reset(1f);
-            gainLSmooth.reset(1f);
-            gainRSmooth.reset(1f);
-            itdSmooth.reset(0f);
-            stereoFeedSmooth.reset(0f);
-            targetStereoFeed = 0f;
-            radSmooth = 1f;
-        }
-
-        /** 新绑定音箱时清滤波器状态，避免旧声部残留 */
+        /** Forget the previous cabinet's filters, sends and programme history. */
         void resetSoft() {
-            delay.clear();
+            if (alignment != null) {
+                alignment.clear();
+                reverbSendSmooth.reset(0.15f);
+            } else {
+                delay.clear();
+            }
             if (itdDelayL != null) itdDelayL.clear();
             headLow.reset();
             roomTransmission.reset();
@@ -1063,8 +1046,9 @@ final class ConcertFieldRenderer {
             bottomTilt = p.bottomTilt;
             targetStereoFeed = Math.max(-1f, Math.min(1f, p.stereoFeed));
 
-            fixedDelayMs = Math.max(0f, p.fixedDelayMs > 0f ? p.fixedDelayMs : p.delayMs);
-            targetDelaySamples = fixedDelayMs * 0.001f * sr;
+            float fixedDelayMs = Math.max(0f, p.fixedDelayMs > 0f ? p.fixedDelayMs : p.delayMs);
+            if (alignment != null) alignment.target(fixedDelayMs);
+            else targetDelaySamples = fixedDelayMs * 0.001f * sr;
 
             targetOccluded = p.occluded;
             targetWallLowGain = finiteClamp(p.wallLowGain, 0.08f, 1f, 1f);
@@ -1206,7 +1190,8 @@ final class ConcertFieldRenderer {
         }
 
         void feedIdle() {
-            delay.process(0f);
+            if (alignment != null) alignment.process(0f);
+            else delay.process(0f);
             roomGainSmooth.process(0f);
             itdDelayL.process(0f);
             itdDelayR.process(0f);

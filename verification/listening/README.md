@@ -13,18 +13,18 @@
 
 ## 导出
 
-在仓库根目录使用已配置 JDK 21 和 JDK 25 的环境。每次选择新的目录，并确保 Gradle 重新执行声音测试。此处只运行两个测试类，不依赖个人存档。
+在仓库根目录使用已配置 JDK 21 和 JDK 25 的环境。每次选择新的目录，并确保 Gradle 重新执行声音测试。此处只运行三个测试类，不依赖个人存档。
 
 ```bash
 export JAVA_HOME="$JAVA21_HOME"
 capture="$(mktemp -d)"
 MQ_AUDIO_CAPTURE="$capture/1.21.1" ./gradlew -p ports/1.21.1 test --rerun \
-  --tests '*.GeometryListeningTest' --tests '*.ConcertListeningFixtureTest'
+  --tests '*.GeometryListeningTest' --tests '*.ConcertListeningFixtureTest' --tests '*.SpeakerAlignmentTest'
 MQ_AUDIO_CAPTURE="$capture/1.21.4" ./gradlew test --rerun \
-  --tests '*.GeometryListeningTest' --tests '*.ConcertListeningFixtureTest'
+  --tests '*.GeometryListeningTest' --tests '*.ConcertListeningFixtureTest' --tests '*.SpeakerAlignmentTest'
 JAVA_HOME="$JAVA25_HOME" MQ_AUDIO_CAPTURE="$capture/26.3" \
   ./ports/26.3/gradlew -p ports/26.3 acousticParity --rerun \
-  --tests '*.GeometryListeningTest' --tests '*.ConcertListeningFixtureTest'
+  --tests '*.GeometryListeningTest' --tests '*.ConcertListeningFixtureTest' --tests '*.SpeakerAlignmentTest'
 python3 verification/listening/compare.py "$capture/1.21.1" "$capture/1.21.4" "$capture/26.3" \
   --out "$capture/listen"
 ```
@@ -35,3 +35,9 @@ python3 verification/listening/compare.py "$capture/1.21.1" "$capture/1.21.4" "$
 - `trace.tailEnergy` 是量化前同一尾音窗口内左右声道平方和。`trace.rt60Sec` 是追踪模型的估计值。该乐句没有提供实测脉冲响应。
 - `stereoCosine` 为左右声道零延时归一化内积。不能单独用它判断定位质量。
 - `timings512Frames` 来自旧的回调基准，每块 512 帧，48 kHz 下预算约 10.67 毫秒。比较时保持机器、JVM、负载一致，避免和多客户端验证同时运行。JIT、系统调度及共享云机负载都会影响尾延迟。
+
+## 音箱时间校准
+
+`alignment.wav` 是另一个独立短例。48 kHz、双声道、2.5 秒、440 Hz。声源不动，初始手动延迟 37 ms，1.25 秒时改成零。使用正式的 `ConcertFieldRenderer`，不向混响总线送音。水平正中两个耳朵共享一个采样的因果延迟。首个输出样本的零基下标应为 1777，等于 1776 个手动延迟采样加 1。基于浮点输出判断极小信号，另报量化为 S16 后第一个非零样本的位置，两者可能不同。
+
+`metrics.json` 中 `alignment` 的两个频率来自左声道第 0.25 至 1.25 秒和第 1.5 至 2.5 秒的过零点。切换的 25 ms 内可能出现相关信号相消，测试只要求固定读头、权重和为一、拖动期间增益有界、切换后音高稳定，不声称任意相位都能无损切换。三版及独立声学工程按字节比对这一新样本。`concert.pcm` 仍用原指纹。

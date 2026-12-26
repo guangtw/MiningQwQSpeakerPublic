@@ -27,9 +27,10 @@ public final class FractionalDelay {
     }
 
     public void setDelaySamples(float samples) {
-        float max = mask - 4f;
-        this.delaySamples = Math.max(0f, Math.min(max, samples));
+        this.delaySamples = Math.max(0f, Math.min(maxDelaySamples(), samples));
     }
+
+    float maxDelaySamples() { return mask - 4f; }
 
     public float getDelaySamples() {
         return delaySamples;
@@ -45,7 +46,7 @@ public final class FractionalDelay {
     /** Two fixed taps prevent a pitch sweep when the room changes around a sustained note. */
     float crossfade(float input, float next, float mix) {
         buf[writePos] = sanitize(input);
-        float a = read(delaySamples), b = read(Math.min(mask - 4f, next));
+        float a = read(delaySamples), b = read(Math.min(maxDelaySamples(), next));
         writePos = (writePos + 1) & mask;
         return a + mix * (b - a);
     }

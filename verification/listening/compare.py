@@ -43,6 +43,25 @@ def analyze(data):
                                                              math.sqrt(energy), 6))
 
 
+def analyze_alignment(data):
+    if len(data) != RATE * 10:
+        raise ValueError('Expected a 2.5-second stereo calibration tone')
+    samples = array('h', data)
+    if sys.byteorder == 'big':
+        samples.byteswap()
+    left = samples[::2]
+    def pitch(start):
+        # One second, with a 250 ms gap after binding or the manual edit.
+        crossings = [i - left[i] / (left[i+1]-left[i]) for i in range(start, start+RATE-1)
+                     if left[i] <= 0 < left[i+1]]
+        if len(crossings) < 2:
+            raise ValueError('No sustained calibration tone')
+        return round((len(crossings)-1) * RATE / (crossings[-1]-crossings[0]), 4)
+    return dict(sha256=sha256(data).hexdigest(), peakDbFS=db(max(map(abs, samples))),
+                firstNonzeroS16Frame=next(i for i, level in enumerate(left) if level),
+                firstWindowHz=pitch(RATE//4), secondWindowHz=pitch(RATE*3//2))
+
+
 def load(directory):
     clips = {}
     readings = {}
@@ -58,6 +77,10 @@ def load(directory):
         clips[name] = data
     concert = directory / 'concert.pcm'
     metrics = dict(geometry=readings)
+    alignment = directory / 'alignment.pcm'
+    if alignment.exists():
+        clips['alignment'] = alignment.read_bytes()
+        metrics['alignment'] = analyze_alignment(clips['alignment'])
     if concert.exists():
         data = concert.read_bytes()
         if sha256(data).hexdigest() != CONCERT:
@@ -94,6 +117,8 @@ def main():
     results = [first]
     for other in args.capture[1:]:
         clips, metrics = load(other)
+        if reference.get('alignment') != clips.get('alignment'):
+            raise ValueError(f'Delay calibration PCM differs in input {len(results)+1}')
         for name in ORDER:
             if reference[name] != clips[name]:
                 raise ValueError(f'{name} PCM differs in input {len(results)+1}')

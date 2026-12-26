@@ -168,7 +168,7 @@ def build(edition, args, saves):
         if sum(counts.values()) < (181 if edition=='1.21.1' else 90):
             raise ValueError('Incomplete acoustic suite')
         report['independentOverlapping'] = counts
-        for name in ['concert.pcm', *(f'geometry/{s}.{ext}' for s in ('open','hall','rock','lined')
+        for name in ['concert.pcm', 'alignment.pcm', *(f'geometry/{s}.{ext}' for s in ('open','hall','rock','lined')
                                      for ext in ('csv','pcm'))]:
             if (capture/name).read_bytes() != (separate/name).read_bytes():
                 raise ValueError('Isolated acoustic path differs from the main render')
