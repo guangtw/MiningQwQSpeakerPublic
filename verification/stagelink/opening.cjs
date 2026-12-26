@@ -243,6 +243,16 @@ async function run() {
         for (const viewer of [guest,late]) {
             assert.equal(await viewer.page.evaluate(() => window.samples.visible),false,'preview visible after out');
         }
+        // A client may switch off its picture while continuing to hear the PA.
+        guest.queue.push({type:'video',id:'',body:'0'});
+        await guest.page.waitForFunction(()=>!document.querySelector('video').srcObject, null, {timeout:2000});
+        const privateAfterOut=guest.pcm;
+        await wait(400);
+        assert.equal(guest.pcm,privateAfterOut,'soundtrack leaked after out');
+        cue('play',2500);
+        await wait(1200);
+        assert.ok(guest.pcm>privateAfterOut, 'closing the video subscription also stopped audio');
+        assert.equal(await guest.page.evaluate(()=>!!document.querySelector('video').srcObject),false);
         await host.page.click('#broadcast');
         await until(host,'end');
     } finally {

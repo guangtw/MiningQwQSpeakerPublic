@@ -4,6 +4,11 @@
     const peers=new Map();
     let ctx, node, ended=false, announced=false, rendered;
     const video=document.getElementById('screen');
+    // Chromium needs a playing sink to pull incoming WebRTC audio on some
+    // backends. Give WHEP its own muted sink, kept alive across video re-joins.
+    // Only the worklet may feed the stage speakers.
+    const soundtrack=new Audio();
+    soundtrack.muted=true;
     const phase=name=>link.call('phase-'+name).catch(()=>{});
     const media=new MediaStream();
     function close() {
@@ -13,6 +18,8 @@
         for (const peer of peers.values()) peer.close();
         peers.clear();
         if (ctx) ctx.close().catch(()=>{});
+        soundtrack.pause();
+        soundtrack.srcObject=null;
         video.srcObject=null;
     }
     function fail() {
@@ -33,7 +40,7 @@
             if (route) await link.send('route','',route);
         }
         let pending=Promise.resolve(), count=0;
-        async function sound(track) {
+        async function sound(stream) {
             ctx=new AudioContext({sampleRate:48000,latencyHint:'interactive'});
             await ctx.audioWorklet.addModule('stereo.js');
             if (ended) return;
@@ -50,7 +57,7 @@
                 count++;
                 pending=pending.then(()=>link.call('pcm',e.data)).then(()=>count--).catch(fail);
             };
-            ctx.createMediaStreamSource(new MediaStream([track])).connect(node);
+            ctx.createMediaStreamSource(stream).connect(node);
         }
         function acceptTrack(pc,key,{track}) {
             if (track.kind==='video' && quality===0) return fail();
@@ -59,11 +66,13 @@
             if (media.getTracks().some(t=>t.kind===track.kind)) return fail();
             phase(track.kind==='video'?'video':'sound');
             if (track.kind==='audio') {
-                sound(track).catch(fail);
-                // WHEP gives us independent peers. The audio worklet is
-                // already the sink. Do not restart or clock the muted video
-                // element with a second, unrelated WebRTC connection.
-                if (relay && quality>0) return;
+                const stream=new MediaStream([track]);
+                sound(stream).catch(fail);
+                if (relay) {
+                    soundtrack.srcObject=stream;
+                    soundtrack.play().catch(e=>{ if (!ended && e.name!=='AbortError') fail(); });
+                    return;
+                }
             }
             media.addTrack(track);
             if (video.srcObject !== media) video.srcObject=media;

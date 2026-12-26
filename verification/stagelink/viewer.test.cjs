@@ -10,6 +10,9 @@ async function setup(quality,relay=true) {
     const posts=[], offers=[], audio=[], callbacks=[], timers=[];
     const video={videoWidth:640,srcObject:null,plays:0,async play(){this.plays++;},
         requestVideoFrameCallback(f){callbacks.push(f);}};
+    const sink={muted:false,srcObject:null,plays:0,paused:true,
+        async play(){assert.ok(this.muted);this.plays++;this.paused=false;},
+        pause(){this.paused=true;}};
     class MediaStream {
         constructor(tracks=[]) { this.tracks=tracks; }
         getTracks(){return this.tracks.slice();}
@@ -45,11 +48,12 @@ async function setup(quality,relay=true) {
         close(){posts.push('closed');}
     };
     await vm.runInNewContext(source,{StageLink:link,window:{addEventListener(){}},document:{getElementById:()=>video},
-        MediaStream, RTCPeerConnection:Peer, AudioContext:Context,setTimeout(fn){timers.push(fn);},
+        MediaStream, Audio:class {constructor(){return sink;}},
+        RTCPeerConnection:Peer, AudioContext:Context,setTimeout(fn){timers.push(fn);},
         AudioWorkletNode:class { constructor(){port=this.port={};} connect(){return wire;} }});
     const turn=()=>new Promise(resolve=>setImmediate(resolve));
     const event=async(type,body='')=>{receive({type,id:'seat',body});await turn();};
-    return {video,offers,audio,posts,callbacks,timers,event,disconnect,turn,
+    return {video,sink,offers,audio,posts,callbacks,timers,event,disconnect,turn,
         frame:()=>callbacks.shift()(),pcm:()=>port.onmessage({data:new Uint8Array(3840)})};
 }
 
@@ -63,6 +67,8 @@ test('independent WHEP audio never attaches to or restarts the visible video',as
         const current=sound || a.track('audio');
         await c.turn();
         assert.deepEqual(c.audio,[current]);
+        assert.deepEqual(Array.from(c.sink.srcObject.getTracks()),[current]);
+        assert.ok(c.sink.muted && !c.sink.paused);
         assert.deepEqual(Array.from(c.video.srcObject.getTracks()),[picture]);
         assert.equal(c.video.plays,1);
         v.connect();
@@ -77,6 +83,7 @@ test('independent WHEP audio never attaches to or restarts the visible video',as
         assert.ok(c.posts.includes('phase-frame') && c.posts.includes('pcm'));
         await c.event('video','0');
         assert.ok(picture.stopped && v.closed && !a.closed && !current.stopped);
+        assert.ok(!c.sink.paused && c.sink.srcObject.getTracks()[0]===current);
         assert.equal(c.video.srcObject,null);
         await c.event('video','1');
         const replacement=c.offers[2].pc;
@@ -85,8 +92,10 @@ test('independent WHEP audio never attaches to or restarts the visible video',as
         assert.deepEqual(Array.from(c.video.srcObject.getTracks()),[next]);
         c.frame();
         assert.equal(c.posts.filter(x=>x==='phase-frame').length,2);
+        assert.equal(c.sink.plays,1);
         c.disconnect();
         assert.ok(a.closed && replacement.closed);
+        assert.ok(c.sink.paused && c.sink.srcObject===null);
     }
 });
 
@@ -98,6 +107,7 @@ test('audio-only and direct seats keep their original tracks',async()=>{
     solo.pcm();
     await solo.turn();
     assert.deepEqual(solo.audio,[track]);
+    assert.ok(solo.sink.muted && !solo.sink.paused && solo.sink.srcObject.getTracks()[0]===track);
     assert.ok(solo.posts.includes('connected') && solo.posts.includes('pcm'));
     assert.equal(solo.callbacks.length,0);
     solo.disconnect();
@@ -108,6 +118,7 @@ test('audio-only and direct seats keep their original tracks',async()=>{
     pc.track('video');
     await direct.turn();
     assert.deepEqual(Array.from(direct.video.srcObject.getTracks(),t=>t.kind),['audio','video']);
+    assert.equal(direct.sink.plays,0);
     direct.disconnect();
 });
 
