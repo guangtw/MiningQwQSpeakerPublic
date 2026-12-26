@@ -37,7 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * 声场引擎：辐射体/传播调度 + <b>唯一</b>{@link SoundfieldPipeline}。
@@ -55,12 +55,11 @@ public final class SoundfieldEngine {
     private final Map<BlockPos, RadiatorState> radiators = new ConcurrentHashMap<>();
     private final ListenerPathTracer pathTracer = new ListenerPathTracer(config);
 
-    private final AtomicBoolean propagationRunning = new AtomicBoolean(false);
+    private final PropagationCadence propagation = new PropagationCadence();
     private static final int MIX_BLOCK_FRAMES = 512;
     private final Object mixWake = new Object();
     private volatile SoundfieldMixCoordinator mixCoordinator;
     private volatile Thread mixWorker;
-    private volatile long lastEnvUpdateMs;
     private volatile List<HitPoint> lastHits = List.of();
     private volatile RoomEstimate lastRoom = RoomEstimate.outdoorish();
     /** 对路径追踪结果做时间平滑，避免 500ms 阶跃 → 湿声硬切 */
@@ -152,8 +151,8 @@ public final class SoundfieldEngine {
         radiators.remove(pos);
         // 立即从混音快照摘掉，避免 500ms 传播周期内的幽灵满增益 + 随后硬切声像
         bank.dropRadiator(pos);
-        // 尽快重算舞台中心 / stereoFeed（不阻塞拆除路径）
-        requestPropagation(true);
+        // 一次卸载可能拆除整组音箱。下次 tick 或音频提交统一重算舞台中心。
+        propagation.invalidate();
     }
 
     public void clearRadiators() {
@@ -326,7 +325,6 @@ public final class SoundfieldEngine {
                 primed = false;
                 primeDeadlineNs = System.nanoTime() + 120_000_000L;
                 sessionOpen = true;
-                lastEnvUpdateMs = 0L;
                 requestPropagation(true);
                 LOGGER.info("[SoundfieldEngine] output sr={} radiators={}", openedRate, radiators.size());
             }
@@ -386,39 +384,31 @@ public final class SoundfieldEngine {
         if (!config.pathTraceEnabled && radiators.isEmpty()) {
             return;
         }
-        long now = System.currentTimeMillis();
-        if (now - lastEnvUpdateMs < effectiveEnvironmentUpdateIntervalMs()) {
-            return;
-        }
         requestPropagation(false);
     }
 
     private void requestPropagation(boolean force) {
-        if (!propagationRunning.compareAndSet(false, true)) {
-            return;
-        }
-        long now = System.currentTimeMillis();
-        if (!force && now - lastEnvUpdateMs < effectiveEnvironmentUpdateIntervalMs()) {
-            propagationRunning.set(false);
-            return;
-        }
-        lastEnvUpdateMs = now;
+        if (!propagation.reserve(force, System.nanoTime(), effectiveEnvironmentUpdateIntervalMs())) return;
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null) {
-            propagationRunning.set(false);
+            propagation.release();
             return;
         }
         // ClientWorld、碰撞形状和方块状态只允许在 Minecraft 客户端线程读取。
-        // AtomicBoolean 合并音频线程/客户端 tick 同时发起的请求，避免任务堆积。
-        client.execute(() -> {
-            try {
-                runPropagation();
-            } catch (Throwable t) {
-                LOGGER.error("[SoundfieldEngine] propagation error: " + t.getClass().getSimpleName());
-            } finally {
-                propagationRunning.set(false);
-            }
-        });
+        try {
+            client.execute(() -> {
+                try {
+                    propagation.begin(System.nanoTime());
+                    runPropagation();
+                } catch (Throwable t) {
+                    LOGGER.error("[SoundfieldEngine] propagation error: " + t.getClass().getSimpleName());
+                } finally {
+                    propagation.release();
+                }
+            });
+        } catch (RejectedExecutionException stopping) {
+            propagation.release();
+        }
     }
 
     private void runPropagation() {
@@ -935,7 +925,7 @@ public final class SoundfieldEngine {
 
     /** 用户切换画质后让下一次 tick 立即按新预算发布环境参数。 */
     public void onPerformanceModeChanged() {
-        lastEnvUpdateMs = 0L;
+        propagation.invalidate();
         if (sessionOpen) {
             requestPropagation(true);
         }
