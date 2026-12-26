@@ -1,0 +1,1053 @@
+{
+  "jarSha256": {
+    "1.21.1": "538899fa0d95ed6e8a4a03aac91b4f25547bb1611284267748235e1990487778",
+    "1.21.4": "17e72a23179a4b84879e5bc77be26fe63bf624d235c8b38917e30713c9fa571d",
+    "26.3": "dedd8f45cf6671ed4a0d65a9d349fc3d4f061844dfef804cd083d5ed2f1efe51"
+  },
+  "clipSha256": "204abc6d33b98e2314eedafc56430c8a900dfb136d426619c6e1d2adf9886aad",
+  "total": 10,
+  "groups": [
+    {
+      "version": "1.21.1",
+      "media": "loopback",
+      "c1": false,
+      "readback": false,
+      "paintOnly": false,
+      "trials": 1,
+      "opening": 1,
+      "freshRejoin": 0,
+      "rejoinWithin450ms": 0,
+      "verified": 0
+    },
+    {
+      "version": "1.21.1",
+      "media": "loss",
+      "c1": true,
+      "readback": false,
+      "paintOnly": false,
+      "trials": 1,
+      "opening": 1,
+      "freshRejoin": 0,
+      "rejoinWithin450ms": 0,
+      "verified": 0
+    },
+    {
+      "version": "1.21.1",
+      "media": "loopback",
+      "c1": true,
+      "readback": true,
+      "paintOnly": false,
+      "trials": 1,
+      "opening": 1,
+      "freshRejoin": 0,
+      "rejoinWithin450ms": 0,
+      "verified": 0
+    },
+    {
+      "version": "1.21.1",
+      "media": "loopback",
+      "c1": true,
+      "readback": false,
+      "paintOnly": false,
+      "trials": 2,
+      "opening": 2,
+      "freshRejoin": 1,
+      "rejoinWithin450ms": 0,
+      "verified": 1
+    },
+    {
+      "version": "1.21.4",
+      "media": "delay",
+      "c1": true,
+      "readback": false,
+      "paintOnly": false,
+      "trials": 1,
+      "opening": 1,
+      "freshRejoin": 0,
+      "rejoinWithin450ms": 0,
+      "verified": 0
+    },
+    {
+      "version": "1.21.4",
+      "media": "loopback",
+      "c1": true,
+      "readback": false,
+      "paintOnly": false,
+      "trials": 1,
+      "opening": 1,
+      "freshRejoin": 0,
+      "rejoinWithin450ms": 0,
+      "verified": 0
+    },
+    {
+      "version": "26.3",
+      "media": "loopback",
+      "c1": false,
+      "readback": false,
+      "paintOnly": false,
+      "trials": 1,
+      "opening": 1,
+      "freshRejoin": 0,
+      "rejoinWithin450ms": 0,
+      "verified": 0
+    },
+    {
+      "version": "26.3",
+      "media": "loopback",
+      "c1": true,
+      "readback": true,
+      "paintOnly": false,
+      "trials": 1,
+      "opening": 1,
+      "freshRejoin": 0,
+      "rejoinWithin450ms": 0,
+      "verified": 0
+    },
+    {
+      "version": "26.3",
+      "media": "loopback",
+      "c1": true,
+      "readback": false,
+      "paintOnly": false,
+      "trials": 1,
+      "opening": 1,
+      "freshRejoin": 0,
+      "rejoinWithin450ms": 0,
+      "verified": 0
+    }
+  ],
+  "results": [
+    {
+      "version": "1.21.1",
+      "media": "loopback",
+      "c1": false,
+      "readback": false,
+      "paintOnly": false,
+      "openingMs": {
+        "invite": 0,
+        "accept": 743,
+        "prepare": 749,
+        "grant": 1010,
+        "seat": 1021,
+        "texture": 1021,
+        "configRequest": 1255,
+        "page": 1346,
+        "hold": 1824,
+        "play": 2916,
+        "videoOffer": 1541,
+        "videoSent": 1692,
+        "videoAnswer": 1815,
+        "videoTrack": 2521,
+        "connected": 2916,
+        "refresh": 2907,
+        "frame": 2689,
+        "pcm": 3901,
+        "viewPaint": 2749,
+        "worldFrame": 3014,
+        "meter": 3901,
+        "shot": 5014
+      },
+      "resumeMs": {
+        "resubscribe": 0,
+        "videoOffer": 0,
+        "videoSent": 0,
+        "videoAnswer": 186,
+        "videoTrack": 350,
+        "refresh": 510,
+        "firstVideoFrame": 804,
+        "viewPaint": 883,
+        "worldFrame": 979,
+        "shot": 950
+      },
+      "colourSamples": {
+        "wall": [
+          18,
+          18,
+          17,
+          18,
+          17,
+          17
+        ],
+        "motion": [
+          18,
+          18,
+          18,
+          17,
+          18,
+          17
+        ],
+        "pause": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "resume": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "pngSha256": {
+        "wall": "c8d76827c1d4a4bbd2ad7db6d958d7c3543484890c15a9580494be06552e28c3",
+        "motion": "cd466c13046999a4c8817cecaa1757fece245a549c20cf1b162b19b586c394a8",
+        "pause": "345eaf541eab413a581ebbe52c89c85fa52bacc17f6a21bb2d543e5b0bf759a6",
+        "resume": "dee3bf0fbaf76101387b3f6774d484dce5f5fe297812346e2986a658bd9d73e6"
+      },
+      "missingChecks": [],
+      "opening": true,
+      "freshRejoin": false,
+      "rejoinWithin450ms": false,
+      "verified": false,
+      "resumeFrames": 3
+    },
+    {
+      "version": "1.21.1",
+      "media": "loss",
+      "c1": true,
+      "readback": false,
+      "paintOnly": false,
+      "openingMs": {
+        "invite": 0,
+        "accept": 811,
+        "prepare": 822,
+        "grant": 1080,
+        "seat": 1088,
+        "texture": 1088,
+        "configRequest": 1297,
+        "page": 1302,
+        "hold": 1088,
+        "play": 1972,
+        "videoOffer": 1590,
+        "videoSent": 1595,
+        "videoAnswer": 1772,
+        "videoTrack": 2251,
+        "connected": 2359,
+        "refresh": 2355,
+        "frame": 2399,
+        "pcm": 2705,
+        "viewPaint": 2418,
+        "worldFrame": 2489,
+        "meter": 3882,
+        "shot": 4295
+      },
+      "resumeMs": {
+        "resubscribe": 1,
+        "videoOffer": 109,
+        "videoSent": 253,
+        "videoAnswer": 738,
+        "videoTrack": 875,
+        "refresh": 1509,
+        "shot": 923
+      },
+      "colourSamples": {
+        "wall": [
+          18,
+          18,
+          18,
+          18,
+          18,
+          18
+        ],
+        "motion": [
+          18,
+          18,
+          18,
+          18,
+          18,
+          18
+        ],
+        "pause": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "resume": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "pngSha256": {
+        "wall": "dc16732aa94db462d181757003d74e63d42f740b23e433f21f7a12e91d204729",
+        "motion": "3526c85ba5f8069a0b7eaf251a43f00faa208ecc651d2385fc46753eb4f5119d",
+        "pause": "00251e9e679efef0ea2adc78dfca04495aaa466bf8e5cb4853289afda0f552e0",
+        "resume": "2db036f9239c71a28ac009d61011779293d83e377a74306d0fddfd92e623b538"
+      },
+      "missingChecks": [],
+      "opening": true,
+      "freshRejoin": false,
+      "rejoinWithin450ms": false,
+      "verified": false,
+      "resumeFrames": 2,
+      "path": {
+        "delayMs": 35,
+        "jitterMs": 12,
+        "dropEvery": 100,
+        "rejected": 0,
+        "peers": 7,
+        "toRelay": {
+          "datagrams": 3061,
+          "media": 2928,
+          "dropped": 29,
+          "mediaBytes": 1683385
+        },
+        "fromRelay": {
+          "datagrams": 4139,
+          "media": 4006,
+          "dropped": 40,
+          "mediaBytes": 2455598
+        }
+      }
+    },
+    {
+      "version": "1.21.1",
+      "media": "loopback",
+      "c1": true,
+      "readback": true,
+      "paintOnly": false,
+      "openingMs": {
+        "invite": 0,
+        "accept": 987,
+        "prepare": 1004,
+        "grant": 1243,
+        "seat": 1248,
+        "texture": 1248,
+        "configRequest": 1500,
+        "page": 1663,
+        "hold": 1248,
+        "play": 2131,
+        "videoOffer": 1834,
+        "videoSent": 1954,
+        "videoAnswer": 2125,
+        "videoTrack": 2173,
+        "connected": 3445,
+        "refresh": 3383,
+        "frame": 3156,
+        "pcm": 3464,
+        "viewPaint": 3258,
+        "worldFrame": 3581,
+        "meter": 4117,
+        "shot": 4324,
+        "decodedBands": 3149,
+        "paintBands": 3258,
+        "liveBands": 3445,
+        "displayBands": 3445,
+        "wallBands": 4117
+      },
+      "resumeMs": {
+        "resubscribe": 16,
+        "videoOffer": 231,
+        "videoSent": 704,
+        "videoAnswer": 1274,
+        "videoTrack": 1344,
+        "refresh": 1389,
+        "firstVideoFrame": 1678,
+        "shot": 1359
+      },
+      "colourSamples": {
+        "wall": [
+          18,
+          18,
+          18,
+          18,
+          18,
+          18
+        ],
+        "motion": [
+          18,
+          16,
+          17,
+          17,
+          17,
+          16
+        ],
+        "pause": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "resume": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "pngSha256": {
+        "wall": "004e7bd3d7457cf0d769be40bb3b18fe2ca141d980b5d2af121bba25ef2e79f3",
+        "motion": "10b8ebecacaab129768d7b0b9955a09819274b2eaa8a08e3c6927e0e1cfae2d9",
+        "pause": "d61118f49edfed31d033e85573693a7cd718928dedd16f1874f317a5efda4225",
+        "resume": "5bfb533505ac62524e140440bab6910e3d8dcbb1cc211fa77925c0ced5792753"
+      },
+      "missingChecks": [],
+      "opening": true,
+      "freshRejoin": false,
+      "rejoinWithin450ms": false,
+      "verified": false,
+      "resumeFrames": 2
+    },
+    {
+      "version": "1.21.1",
+      "media": "loopback",
+      "c1": true,
+      "readback": false,
+      "paintOnly": false,
+      "openingMs": {
+        "invite": 0,
+        "accept": 971,
+        "prepare": 978,
+        "grant": 1240,
+        "seat": 1280,
+        "texture": 1280,
+        "configRequest": 1344,
+        "page": 1350,
+        "hold": 1280,
+        "play": 2056,
+        "videoOffer": 1575,
+        "videoSent": 1575,
+        "videoAnswer": 1775,
+        "videoTrack": 2089,
+        "connected": 2430,
+        "refresh": 2416,
+        "frame": 2363,
+        "pcm": 3092,
+        "viewPaint": 2389,
+        "worldFrame": 2590,
+        "meter": 3092,
+        "shot": 3275
+      },
+      "resumeMs": {
+        "resubscribe": 0,
+        "videoOffer": 0,
+        "videoSent": 4,
+        "videoAnswer": 224,
+        "videoTrack": 296,
+        "refresh": 406,
+        "firstVideoFrame": 546,
+        "viewPaint": 585,
+        "worldFrame": 731,
+        "shot": 673
+      },
+      "colourSamples": {
+        "wall": [
+          16,
+          18,
+          16,
+          18,
+          18,
+          18
+        ],
+        "motion": [
+          18,
+          18,
+          18,
+          18,
+          18,
+          18
+        ],
+        "pause": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "resume": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "pngSha256": {
+        "wall": "95daec1cdbf0487f4be5a0794d93574db53a74ecca665cd4e62d7b885b2da9c4",
+        "motion": "8d17eb81bdcbfe2ba8fa1130925e15f2f98b65742597a264332ad12ff2bb1e74",
+        "pause": "f50f4359eafcf4d2b1494a84b59f32adc5f2151f82f063437450eb1cd87633f5",
+        "resume": "6500a30cfbecd55bc2153a1fdda3f76eb618ae206cd59dc888a15d6ee8ff3f4d"
+      },
+      "missingChecks": [],
+      "opening": true,
+      "freshRejoin": false,
+      "rejoinWithin450ms": false,
+      "verified": false,
+      "resumeFrames": 3
+    },
+    {
+      "version": "1.21.1",
+      "media": "loopback",
+      "c1": true,
+      "readback": false,
+      "paintOnly": false,
+      "openingMs": {
+        "invite": 0,
+        "accept": 842,
+        "prepare": 850,
+        "grant": 1114,
+        "seat": 1123,
+        "texture": 1123,
+        "configRequest": 1231,
+        "page": 1448,
+        "hold": 1123,
+        "play": 2018,
+        "videoOffer": 1568,
+        "videoSent": 1590,
+        "videoAnswer": 1703,
+        "videoTrack": 2367,
+        "connected": 2502,
+        "refresh": 2483,
+        "frame": 2480,
+        "pcm": 3075,
+        "viewPaint": 2494,
+        "worldFrame": 2681,
+        "meter": 3741,
+        "shot": 3826
+      },
+      "resumeMs": {
+        "resubscribe": 0,
+        "videoOffer": 0,
+        "videoSent": 0,
+        "videoAnswer": 203,
+        "videoTrack": 291,
+        "refresh": 410,
+        "firstVideoFrame": 586,
+        "viewPaint": 628,
+        "worldFrame": 797,
+        "shot": 1982
+      },
+      "colourSamples": {
+        "wall": [
+          17,
+          18,
+          17,
+          18,
+          18,
+          18
+        ],
+        "motion": [
+          18,
+          18,
+          18,
+          18,
+          18,
+          17
+        ],
+        "pause": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "resume": [
+          18,
+          18,
+          18,
+          17,
+          16,
+          16
+        ]
+      },
+      "pngSha256": {
+        "wall": "ffcf57a3e9ed67295c8ae21b573317c0867a600dad126fae1c0c4006c92f4b9a",
+        "motion": "cdf4f3a741630e0e76a2c3a8776ff62276c84d3c94847b08ef00aeba5150c2d2",
+        "pause": "52932aab9af499decbbdc029670cecd890199912cbf2faa01c30915218a6a618",
+        "resume": "8edec1a64edf22fa325d44359906f696551d488fd091d19cc37ee8d3f2c625e5"
+      },
+      "missingChecks": [],
+      "opening": true,
+      "freshRejoin": true,
+      "rejoinWithin450ms": false,
+      "verified": true,
+      "resumeFrames": 7,
+      "upstreams": 1,
+      "subscriptions": 6
+    },
+    {
+      "version": "1.21.4",
+      "media": "delay",
+      "c1": true,
+      "readback": false,
+      "paintOnly": false,
+      "openingMs": {
+        "invite": 0,
+        "accept": 922,
+        "prepare": 937,
+        "grant": 1200,
+        "seat": 1205,
+        "texture": 1205,
+        "configRequest": 1565,
+        "page": 1624,
+        "hold": 1205,
+        "play": 2097,
+        "videoOffer": 2042,
+        "videoSent": 2092,
+        "videoAnswer": 2216,
+        "videoTrack": 2301,
+        "connected": 3048,
+        "refresh": 3002,
+        "frame": 3079,
+        "pcm": 3475,
+        "viewPaint": 3099,
+        "worldFrame": 3161,
+        "meter": 4356,
+        "shot": 4545
+      },
+      "resumeMs": {
+        "resubscribe": 0,
+        "videoOffer": 337,
+        "videoSent": 413,
+        "videoAnswer": 1287,
+        "videoTrack": 1371,
+        "refresh": 1868,
+        "shot": 2633
+      },
+      "colourSamples": {
+        "wall": [
+          17,
+          18,
+          18,
+          18,
+          18,
+          18
+        ],
+        "motion": [
+          18,
+          18,
+          17,
+          16,
+          17,
+          17
+        ],
+        "pause": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "resume": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "pngSha256": {
+        "wall": "75b70de82060e6440d5ba4dbcf2614be8c750c8ef8cd7807255fca3c5262a7cb",
+        "motion": "8b7e98163b4e8f74159cb20a530e49d20b17b1db0266696c0c14b681a5815721",
+        "pause": "4cdf479a9ac79d420938a7cea1c9ecda63fe46812ae3f608339f394f33b860f2",
+        "resume": "977a99ff2ca3cdb35de3d26a0660c3cbac519f32341767db27d3e0b6f8175fb3"
+      },
+      "missingChecks": [],
+      "opening": true,
+      "freshRejoin": false,
+      "rejoinWithin450ms": false,
+      "verified": false,
+      "resumeFrames": 4,
+      "path": {
+        "delayMs": 18,
+        "jitterMs": 4,
+        "dropEvery": 0,
+        "rejected": 0,
+        "peers": 7,
+        "toRelay": {
+          "datagrams": 5312,
+          "media": 5146,
+          "dropped": 0,
+          "mediaBytes": 3518655
+        },
+        "fromRelay": {
+          "datagrams": 7403,
+          "media": 7240,
+          "dropped": 0,
+          "mediaBytes": 5586649
+        }
+      }
+    },
+    {
+      "version": "1.21.4",
+      "media": "loopback",
+      "c1": true,
+      "readback": false,
+      "paintOnly": false,
+      "openingMs": {
+        "invite": 0,
+        "accept": 774,
+        "prepare": 825,
+        "grant": 1041,
+        "seat": 1056,
+        "texture": 1056,
+        "configRequest": 1252,
+        "page": 1493,
+        "hold": 1056,
+        "play": 1998,
+        "videoOffer": 1637,
+        "videoSent": 1659,
+        "videoAnswer": 1766,
+        "videoTrack": 1793,
+        "connected": 2395,
+        "refresh": 2343,
+        "frame": 2237,
+        "pcm": 2874,
+        "viewPaint": 2344,
+        "worldFrame": 2563,
+        "meter": 3859,
+        "shot": 3975
+      },
+      "resumeMs": {
+        "resubscribe": 0,
+        "videoOffer": 0,
+        "videoSent": 0,
+        "videoAnswer": 158,
+        "videoTrack": 289,
+        "refresh": 446,
+        "firstVideoFrame": 772,
+        "viewPaint": 816,
+        "worldFrame": 895,
+        "shot": 834
+      },
+      "colourSamples": {
+        "wall": [
+          17,
+          18,
+          17,
+          18,
+          18,
+          18
+        ],
+        "motion": [
+          18,
+          18,
+          18,
+          18,
+          18,
+          17
+        ],
+        "pause": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "resume": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "pngSha256": {
+        "wall": "4717a60d5e568895a6e32593f8d4f4c3cb02baeaab9e8a4fe1c3f35e65a9eb4a",
+        "motion": "e0968fce429b2eb385ce1cb79e26373bbefb8fa5758e32febc22aa29d4d1f394",
+        "pause": "be9f45fd7b42293dd87e5e34f14c2465c7d69bb84edc097af4c1b6a13264305d",
+        "resume": "bdf2c729029be02eb5f78e2ae9a97bd9a8763a349b9d873e9caac790b9e3a70f"
+      },
+      "missingChecks": [],
+      "opening": true,
+      "freshRejoin": false,
+      "rejoinWithin450ms": false,
+      "verified": false,
+      "resumeFrames": 3
+    },
+    {
+      "version": "26.3",
+      "media": "loopback",
+      "c1": false,
+      "readback": false,
+      "paintOnly": false,
+      "openingMs": {
+        "invite": 0,
+        "accept": 1167,
+        "prepare": 1189,
+        "grant": 2264,
+        "seat": 2898,
+        "texture": 2898,
+        "configRequest": 3162,
+        "page": 3397,
+        "hold": 2898,
+        "play": 3397,
+        "videoOffer": 4168,
+        "videoSent": 4259,
+        "videoAnswer": 4660,
+        "videoTrack": 9455,
+        "connected": 9614,
+        "refresh": 9471,
+        "frame": 9921,
+        "pcm": 15577,
+        "viewPaint": 9997,
+        "worldFrame": 10591,
+        "meter": 15577,
+        "shot": 15845
+      },
+      "resumeMs": {
+        "resubscribe": 0,
+        "videoOffer": 321,
+        "videoSent": 589,
+        "videoAnswer": 1097,
+        "videoTrack": 1192,
+        "refresh": 1287,
+        "firstVideoFrame": 1817
+      },
+      "colourSamples": {
+        "wall": [
+          18,
+          17,
+          16,
+          17,
+          17,
+          17
+        ],
+        "motion": [
+          16,
+          16,
+          18,
+          18,
+          17,
+          18
+        ],
+        "pause": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "pngSha256": {
+        "wall": "82d0a913e5078a5f5fc2012aa951cba45c90d7c132c6a5b5e5748fa4f8db2a35",
+        "motion": "8fb0dfd79d6cefe09624c1c194cd4a0269718e771b7c55773754c9cc130d7f16",
+        "pause": "707a085a95f71243b3759fddb0bb7458c619c0df7327356effeda61cf7b9dd64"
+      },
+      "missingChecks": [
+        "resumed",
+        "audioSeat",
+        "program",
+        "scoreMusic",
+        "audiencePlaying",
+        "seekMix",
+        "audienceSeek",
+        "videoSeek",
+        "audienceRewind",
+        "videoRewind",
+        "videoContinue",
+        "showDone",
+        "pageDone",
+        "restored",
+        "cleanWorld"
+      ],
+      "opening": true,
+      "freshRejoin": false,
+      "rejoinWithin450ms": false,
+      "verified": false
+    },
+    {
+      "version": "26.3",
+      "media": "loopback",
+      "c1": true,
+      "readback": true,
+      "paintOnly": false,
+      "openingMs": {
+        "invite": 0,
+        "accept": 1098,
+        "prepare": 1102,
+        "grant": 1537,
+        "seat": 1546,
+        "texture": 1546,
+        "configRequest": 1408,
+        "page": 1546,
+        "hold": 1546,
+        "play": 2350,
+        "videoOffer": 1801,
+        "videoSent": 1934,
+        "videoAnswer": 2070,
+        "videoTrack": 2330,
+        "connected": 2392,
+        "refresh": 2387,
+        "frame": 2446,
+        "pcm": 2781,
+        "viewPaint": 2491,
+        "worldFrame": 2849,
+        "meter": 3290,
+        "shot": 3909,
+        "decodedBands": 2424,
+        "paintBands": 2491,
+        "liveBands": 4078,
+        "wallBands": 4674
+      },
+      "resumeMs": {
+        "resubscribe": 0,
+        "videoOffer": 0,
+        "videoSent": 0,
+        "videoAnswer": 220,
+        "videoTrack": 266,
+        "refresh": 484,
+        "firstVideoFrame": 613,
+        "viewPaint": 646,
+        "worldFrame": 777,
+        "shot": 544
+      },
+      "colourSamples": {
+        "wall": [
+          16,
+          18,
+          16,
+          18,
+          18,
+          18
+        ],
+        "motion": [
+          18,
+          18,
+          18,
+          18,
+          18,
+          18
+        ],
+        "pause": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "resume": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "pngSha256": {
+        "wall": "232c4387ce81d5dc546978134059e6aa61132cadd15f18d5a7729df8db02e346",
+        "motion": "cf9422e97a039532998a35b35db7751e20eeda734df89f57f959d1f2a7aaa84c",
+        "pause": "de9ac1685e96ba495aafc0e1656f7622b7f1548ddc4f1bff988d692f8a5560f8",
+        "resume": "8597dac36d9696663d466501f244048e0a3c99c4b89e770bffed9ae7b0cc2820"
+      },
+      "missingChecks": [],
+      "opening": true,
+      "freshRejoin": false,
+      "rejoinWithin450ms": false,
+      "verified": false,
+      "resumeFrames": 2
+    },
+    {
+      "version": "26.3",
+      "media": "loopback",
+      "c1": true,
+      "readback": false,
+      "paintOnly": false,
+      "openingMs": {
+        "invite": 0,
+        "accept": 1038,
+        "prepare": 1048,
+        "grant": 1264,
+        "seat": 1281,
+        "texture": 1281,
+        "configRequest": 1531,
+        "page": 1619,
+        "hold": 1281,
+        "play": 2559,
+        "videoOffer": 1804,
+        "videoSent": 1808,
+        "videoAnswer": 1970,
+        "videoTrack": 2351,
+        "connected": 2559,
+        "refresh": 2531,
+        "frame": 2499,
+        "pcm": 3756,
+        "viewPaint": 2531,
+        "worldFrame": 2809,
+        "meter": 3756,
+        "shot": 3816
+      },
+      "resumeMs": {
+        "resubscribe": 0,
+        "videoOffer": 0,
+        "videoSent": 0,
+        "videoAnswer": 336,
+        "videoTrack": 402,
+        "refresh": 451,
+        "firstVideoFrame": 1120,
+        "shot": 507
+      },
+      "colourSamples": {
+        "wall": [
+          16,
+          18,
+          16,
+          18,
+          18,
+          18
+        ],
+        "motion": [
+          18,
+          18,
+          18,
+          18,
+          18,
+          17
+        ],
+        "pause": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "resume": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "pngSha256": {
+        "wall": "37c426815ab72211a19dd734490fafc2e7c642ad7da043620fa5edd026f63bb4",
+        "motion": "ab095b5e276505b138d97b44aa368e5ae6aeea8cd78d4e18b74478581b180376",
+        "pause": "b51dce0a2f09c2f31eab5e46a40022ade0f5a09a9ec2c7e5ee72e3ebaee525f3",
+        "resume": "c0062e8077895da7326cb16583c4a10e529e22eeb7f02ece2b0276391ae34ca6"
+      },
+      "missingChecks": [],
+      "opening": true,
+      "freshRejoin": false,
+      "rejoinWithin450ms": false,
+      "verified": false,
+      "resumeFrames": 1
+    }
+  ]
+}
