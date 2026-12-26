@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from pathlib import Path
 import os, secrets, socket, subprocess, time
+from media_path import BACKEND, PROFILES, media_path
 
 
 def free_port(kind):
@@ -11,10 +12,10 @@ def free_port(kind):
 
 
 @contextmanager
-def local_relay(binary, tmp, log):
+def local_relay(binary, tmp, log, link=None):
     binary = Path(binary).resolve(strict=True)
     port = free_port(socket.SOCK_STREAM)
-    udp = free_port(socket.SOCK_DGRAM)
+    udp = link.port if link else free_port(socket.SOCK_DGRAM)
     secret = secrets.token_hex(32)
     url = f'http://127.0.0.1:{port}'
     config = tmp / 'local-relay.yml'
@@ -25,7 +26,7 @@ hls: false
 srt: false
 moq: false
 webrtcAddress: 127.0.0.1:{port}
-webrtcLocalUDPAddress: 127.0.0.1:{udp}
+webrtcLocalUDPAddress: {BACKEND if link else '127.0.0.1'}:{udp}
 webrtcIPsFromInterfaces: false
 webrtcAdditionalHosts: [127.0.0.1]
 authInternalUsers:
@@ -84,6 +85,7 @@ def local_turn(binary, tmp):
 
 def main():
     import argparse
+    import json
     import tempfile
     import zipfile
     parser = argparse.ArgumentParser(description=__doc__)
@@ -93,11 +95,14 @@ def main():
                       help='Transport-only receivers, 1 to 100 (default 30)')
     mode.add_argument('--opening', action='store_true', help='Real host/viewer pages with synthetic timeline cues')
     parser.add_argument('--jar', type=Path, help='Test --opening using the JS and HTML from this exact build')
+    parser.add_argument('--media-path', choices=PROFILES, help='Local UDP impairment for --opening only')
     args = parser.parse_args()
     if not __debug__:
         parser.error('Run without -O. Verification requires assertions.')
     if args.jar and not args.opening:
         parser.error('--jar requires --opening')
+    if args.media_path and not args.opening:
+        parser.error('--media-path requires --opening')
     count = args.count or 30
     with tempfile.TemporaryDirectory(prefix='stage-audience-') as temp:
         tmp = Path(temp)
@@ -120,9 +125,16 @@ def main():
             count = 2
         else:
             cmd = ['node', Path(__file__).with_name('fanout.cjs'), str(count)]
-        with local_relay(args.binary, tmp, log) as (address, password):
-            subprocess.run(cmd, env={**os.environ, 'TEST_RELAY':address, 'TEST_PASSWORD':password},
-                           check=True, timeout=120)
+        with media_path(args.media_path) as link:
+            with local_relay(args.binary, tmp, log, link) as (address, password):
+                try:
+                    subprocess.run(cmd, env={**os.environ, 'TEST_RELAY':address, 'TEST_PASSWORD':password},
+                                   check=True, timeout=120)
+                finally:
+                    if link:
+                        print(json.dumps({'simulatedMediaPath':link.report()}),flush=True)
+            if link:
+                link.verify()
         traffic = log.read_text('utf8')
         assert traffic.count('is publishing to path') == 1
         # The opening fixture releases and re-subscribes to just the picture.

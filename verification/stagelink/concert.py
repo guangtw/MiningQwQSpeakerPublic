@@ -486,6 +486,8 @@ def concert(tmp, args):
                 times=report.get('resumeMs',{})
                 report['freshRejoin']=fresh_rejoin(times)
                 report['rejoinWithin450ms']=report['freshRejoin'] and times['worldFrame']<=450
+            if args.media_path:
+                report['simulatedMediaPath']=args.test_link.report()
         # Also persist partial results and failed colour counts. Never reuse a previous PNG.
         report['verified']=False
         report_file=args.out/(v+'.json')
@@ -511,6 +513,8 @@ def concert(tmp, args):
         report['screenshots']=sorted(expected)
     if args.film:
         from wall import verify_samples
+        if args.media_path:
+            report['simulatedMediaPath']=args.test_link.verify()
         assert report['cleanWorld'] and report['browserExit']==0, 'screening failed to shut down'
         verify_samples(report['colourSamples'])
         if args.sample_pixels or args.observe_paint:
@@ -547,6 +551,8 @@ if __name__ == '__main__':
     parser.add_argument('--inband',choices=['only','fallback'])
     parser.add_argument('--storage',choices=['signed','public','corrupt','revoke','wizard'])
     parser.add_argument('--turn',type=Path,help='Temporary Pion TURN test fixture')
+    from media_path import PROFILES, media_path
+    parser.add_argument('--media-path',choices=PROFILES,help='Delay/jitter or loss on the local MediaMTX UDP link')
     parser.add_argument('--relay',type=Path,help='Run a temporary loopback-only MediaMTX binary (v1.22.1)')
     parser.add_argument('--revoke-relay',action='store_true',help='Remove the test relay through StageSetup during a live screening')
     parser.add_argument('--source', choices=['file','tab','show'],default='file')
@@ -594,6 +600,8 @@ if __name__ == '__main__':
         parser.error('--repair-cache runs with the direct music fixture')
     if args.inband and (args.turn or args.storage or args.film or args.lights or args.relay):
         parser.error('Use --inband with music or --mics only')
+    if args.media_path and not args.relay:
+        parser.error('--media-path requires --relay')
     args.out.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(prefix='stage-concert-',ignore_cleanup_errors=True) as directory:
         if args.storage:
@@ -614,7 +622,8 @@ if __name__ == '__main__':
                 parser.error('--relay requires --film')
             from local_relay import local_relay
             log = args.out / (args.version+'-relay.log')
-            with local_relay(args.relay,Path(directory),log):
+            with media_path(args.media_path) as link, local_relay(args.relay,Path(directory),log,link):
+                args.test_link=link
                 concert(Path(directory),args)
         else:
             concert(Path(directory),args)
