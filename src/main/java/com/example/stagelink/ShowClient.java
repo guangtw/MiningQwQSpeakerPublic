@@ -44,6 +44,15 @@ public final class ShowClient {
         network.accept(new StageSignal(SHOW_REQUEST,new UUID(data==null ? -1 : data.revision(),pos.asLong()),command));
     }
 
+    /** Index-based edits belong to the exact score the operator saw. A state
+     * packet can arrive between a redraw and mouse-up on a different cue. */
+    public boolean edit(BlockPos pos,long revision,String command) {
+        var data=score(pos);
+        if (data==null || data.revision()!=revision || mode(pos)!=Mode.STOPPED) return false;
+        send(pos,command);
+        return true;
+    }
+
     public Score score(BlockPos pos) { return pos.equals(editing) ? score : null; }
     public String error() { return System.currentTimeMillis()<errorUntil ? error : ""; }
     public Mode mode(BlockPos pos) {

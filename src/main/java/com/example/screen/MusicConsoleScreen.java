@@ -294,12 +294,17 @@ public final class MusicConsoleScreen extends ConsoleSurface {
             hit(x,top,step,h,()->navigate(Page.values()[n]));
         }
         int rx=start+4*step+5;
-        if (rig()!=null) {
-            String info=small ? rig().speakers()+" 声  "+rig().lamps().size()+" 灯" :
-                    rig().speakers()+" 音箱   "+rig().screens()+" 幕   "+rig().lamps().size()+" 灯";
+        var stage=rig();
+        if (stage!=null) {
             int end=x1-36;
-            label(info,Math.max(rx,end-tw(info)),cy-4,end-rx,rig().conflict() ? RED : DIM);
-            if (over(rx,top,end-rx,h)) hint=rig().conflict() ? "附近控制台范围重叠，按最近距离归属" : "查看舞台设备";
+            int lamps=stage.lamps().size();
+            String full=stage.speakers()+" 音箱   "+stage.screens()+" 幕   "+lamps+" 灯";
+            String info=full;
+            if (tw(info)>end-rx) info=stage.speakers()+"声 "+stage.screens()+"幕 "+lamps+"灯";
+            if (tw(info)>end-rx && stage.screens()==0) info=stage.speakers()+"声 "+lamps+"灯";
+            if (tw(info)>end-rx) info="设备";
+            label(info,Math.max(rx,end-tw(info)),cy-4,end-rx,stage.conflict() ? RED : DIM);
+            if (over(rx,top,end-rx,h)) hint=stage.conflict() ? "附近控制台范围重叠，按最近距离归属" : full+"  ·  查看舞台设备";
             hit(rx,top,end-rx,h,()->navigate(Page.STAGE));
         }
         btn(x1-32,cy-8,15,16,"?",0,()->open(Popup.HELP));
