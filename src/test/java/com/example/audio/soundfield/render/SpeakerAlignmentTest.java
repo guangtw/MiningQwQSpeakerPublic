@@ -41,6 +41,23 @@ public class SpeakerAlignmentTest {
         checkArrival(24000);
     }
 
+    @Test public void highRateCalibrationDoesNotHitTheOld65536FrameCeiling() {
+        int rate = 192000;
+        var highRate = new ConcertFieldRenderer(SoundfieldConfig.defaults(true), rate, 1);
+        speaker.fixedDelayMs = 500;
+        highRate.routed.add(speaker);
+        highRate.pcm = field.pcm;
+        int first = -1;
+        for (int b = 0; b <= rate / (2 * BLOCK); b++) {
+            fillTone(b);
+            highRate.render(room, BLOCK, null);
+            for (int i = 0; i < BLOCK; i++) {
+                if (first < 0 && highRate.wetSend()[i] != 0) first = b * BLOCK + i;
+            }
+        }
+        assertEquals(rate / 2, first);
+    }
+
     @Test public void reusedSlotDoesNotInheritTheOldCabinetsDelay() {
         speaker.fixedDelayMs = 8;
         for (int b = 0; b < 120; b++) field.render(room, BLOCK, null);

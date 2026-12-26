@@ -867,7 +867,12 @@ final class ConcertFieldRenderer {
     }
 
     private final class VoiceDsp {
-        final FractionalDelay delay = new FractionalDelay(DELAY_CAP);
+        // A 500 ms console setting needs 96,000 samples at 192 kHz, plus
+        // FractionalDelay's interpolation margin. Keep existing capacities at
+        // ordinary rates and the original ring on the reference PCM path.
+        final FractionalDelay delay = new FractionalDelay(config.naturalTuning
+                ? Math.max(DELAY_CAP, (int) Math.ceil(Math.min(192000f, sampleRate) * .5f) + 5)
+                : DELAY_CAP);
         final SpeakerAlignment alignment = config.naturalTuning ? new SpeakerAlignment(sampleRate, delay) : null;
         FractionalDelay itdDelayL, itdDelayR;
 
