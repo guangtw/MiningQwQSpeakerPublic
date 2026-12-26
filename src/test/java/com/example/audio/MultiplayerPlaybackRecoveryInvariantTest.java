@@ -5,6 +5,7 @@ import org.junit.Test;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class MultiplayerPlaybackRecoveryInvariantTest {
@@ -34,13 +35,18 @@ public class MultiplayerPlaybackRecoveryInvariantTest {
         String method = methodBody(source,
                 "public static void onPlayerJoined(ServerPlayerEntity player)");
 
-        assertTrue("late join must receive retained shared URLs before speaker playback",
-                method.contains("syncSharedPlayUrlsTo(player)"));
+        assertFalse("a joining listener must never receive the previous songs",
+                source.contains("sharedPlayUrls.snapshot("));
+        String prepare = "prepareSharedPlayUrlForListener(world, console.getSourceUrl(), player)";
         assertTrue("late join must refresh a shared URL that expired during long playback",
-                method.contains("prepareSharedPlayUrlForPlayback(world, console.getSourceUrl())"));
+                method.contains("if (console.isPlaying())") &&
+                        method.indexOf(prepare) > method.indexOf("if (console.isPlaying())"));
         assertTrue("shared URL preparation must happen before per-speaker playback sync",
-                method.indexOf("prepareSharedPlayUrlForPlayback(world, console.getSourceUrl())")
-                        < method.indexOf("console.syncPlaybackToPlayer(player)"));
+                method.indexOf(prepare) < method.indexOf("console.syncPlaybackToPlayer(player)"));
+        String lookup = methodBody(source, "private static void prepareSharedPlayUrlForListener(");
+        assertTrue("refresh must still use a retained link or contact an opted-in provider",
+                lookup.contains("sharedPlayUrls.get(") && lookup.contains("send(listener, packet)")
+                        && lookup.contains("sharedPlayUrls.request("));
     }
 
     @Test

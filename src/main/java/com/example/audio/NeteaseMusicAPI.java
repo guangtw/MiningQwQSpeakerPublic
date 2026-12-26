@@ -246,6 +246,12 @@ public class NeteaseMusicAPI {
         return fetchSongPlayUrlRemotePublic(songId);
     }
 
+    /** An account request must never fall through to a relay if settings changed while queued. */
+    public static void resolveSharedAccountSong(String songId,NeteaseAudioSourceConfig expected) {
+        if (expected==NeteaseAudioSourceConfig.get() && expected.isAccountBridge() && expected.hasCookie())
+            fetchSongPlayUrlAccountBridge(songId,expected);
+    }
+
     /**
      * 异步探测音频时长（毫秒），失败返回 0。
      */

@@ -113,7 +113,11 @@ public final class EmbeddedNeteaseClient {
 
     public static SongUrlResult resolveSongUrl(String songId, String preferredLevel, String cookieHeader,
             boolean rejectTrial) {
-        if (songId == null || songId.isBlank()) {
+        long account=NeteaseAccountGuard.generation();
+        // The caller may have captured its settings before this worker was
+        // scheduled. A stale header must not acquire a newer cache generation.
+        if (songId == null || !songId.matches("[0-9]{1,64}")
+                || !com.example.audio.NeteaseAudioSourceConfig.matchesAccount(account,cookieHeader)) {
             return new SongUrlResult(null, null, 0, false);
         }
         String id = songId.trim();
@@ -130,6 +134,7 @@ public final class EmbeddedNeteaseClient {
         SongUrlResult trialFallback = null;
         boolean attempted = false;
         for (String level : ladder) {
+            if (account!=NeteaseAccountGuard.generation()) return new SongUrlResult(null,null,0,false);
             // 0) 本会话已确认失败的档位直接跳过（服务端按会话统一降级）
             if (!"standard".equals(level) && LEVEL_FAILED.getOrDefault(level, 0L) > System.currentTimeMillis()) {
                 continue;
@@ -161,6 +166,7 @@ public final class EmbeddedNeteaseClient {
                     attempted = true;
                 }
                 SongUrlResult one = requestSongUrlOnce(id, level, cookieHeader);
+                if (account!=NeteaseAccountGuard.generation()) return new SongUrlResult(null,null,0,false);
                 if (one == null || !one.playable()) {
                     markLevelFailed(level);
                     continue;
@@ -172,25 +178,26 @@ public final class EmbeddedNeteaseClient {
                     continue;
                 }
                 markLevelOk(level);
-                NeteaseAccountGuard.putCachedUrl(id, one.url(), one.level(), one.br(), one.trial());
+                NeteaseAccountGuard.cacheIfCurrent(account,id,one.url(),one.level(),one.br(),one.trial());
                 com.example.audio.PlaybackQualityState.setFromLevel(one.level(), one.br());
-                // 上报共享直链：同场未登录玩家可享完整音质（一人登录、全场同音质）
+                // Only a current, explicitly volunteered lookup can publish the result.
                 if (!one.trial()) {
                     com.example.network.SharedPlayUrlPacket.share(id, one.url(), one.level(), one.br());
                 }
                 return one;
             } catch (AuthFailureException e) {
-                NeteaseAccountGuard.tripCircuit(e.getMessage());
-                MiningQwQMod.LOGGER.warn("[EmbeddedNetease] auth failure, circuit open: {}", e.getMessage());
+                if (account!=NeteaseAccountGuard.generation()) return new SongUrlResult(null,null,0,false);
+                NeteaseAccountGuard.tripIfCurrent(account);
                 return new SongUrlResult(null, null, 0, false);
             } catch (Exception e) {
+                if (account!=NeteaseAccountGuard.generation()) return new SongUrlResult(null,null,0,false);
                 markLevelFailed(level);
-                MiningQwQMod.LOGGER.debug("[EmbeddedNetease] url level={} failed: {}", level, e.getMessage());
+                MiningQwQMod.LOGGER.debug("[EmbeddedNetease] lookup failed ({})", e.getClass().getSimpleName());
             }
         }
         NeteasePlaybackPolicy playbackPolicy = NeteasePlaybackPolicy.forConfig(true, true, rejectTrial);
         if (trialFallback != null && trialFallback.playable() && playbackPolicy.acceptTrialResult()) {
-            NeteaseAccountGuard.putCachedUrl(id, trialFallback.url(), trialFallback.level(),
+            NeteaseAccountGuard.cacheIfCurrent(account,id, trialFallback.url(), trialFallback.level(),
                     trialFallback.br(), trialFallback.trial());
             return trialFallback;
         }
@@ -319,8 +326,7 @@ public final class EmbeddedNeteaseClient {
         }
         String bodySnippet = raw.json() != null ? raw.json().toString() : "";
         if (NeteaseAccountGuard.looksLikeAuthFailure(raw.status(), bodySnippet)) {
-            throw new AuthFailureException("HTTP " + raw.status()
-                    + (bodySnippet.length() > 80 ? bodySnippet.substring(0, 80) : bodySnippet));
+            throw new AuthFailureException("HTTP " + raw.status());
         }
         // 业务码 301 未登录
         if (raw.json() != null && raw.json().has("code") && !raw.json().get("code").isJsonNull()) {

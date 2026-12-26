@@ -146,6 +146,7 @@ public class MiningQwQMod implements ModInitializer {
         // SERVER_STOPPING 和 MinecraftServer shutdown mixin 提供。
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             com.example.network.ConsoleAccessControl.disconnect(handler.getPlayer());
+            com.example.audio.ConcertAudioManager.withdrawSharedPlayUrls(server,handler.getPlayer().getUuid());
             LOGGER.info("[MiningQwQ] Player {} disconnected", handler.getPlayer().getName().getString());
         });
     }

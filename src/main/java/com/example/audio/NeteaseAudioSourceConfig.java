@@ -92,6 +92,13 @@ public final class NeteaseAudioSourceConfig {
         return instance;
     }
 
+    public static boolean matchesAccount(long generation,String header) {
+        synchronized (LOCK) {
+            return instance!=null && instance.isAccountBridge() && instance.hasCookie()
+                    && instance.getCookie().equals(header) && generation==NeteaseAccountGuard.generation();
+        }
+    }
+
     public static void ensureLoaded() {
         if (loaded && instance != null) {
             return;
@@ -107,7 +114,11 @@ public final class NeteaseAudioSourceConfig {
 
     public static void reload() {
         synchronized (LOCK) {
+            PlaybackSharing.CLIENT.stop(true);
             instance = loadFromDisk();
+            NeteaseAccountGuard.clearUrlCache();
+            NeteaseAccountGuard.resetCircuit();
+            com.example.audio.netease.EmbeddedNeteaseClient.resetQualityFailures();
             loaded = true;
             MiningQwQMod.LOGGER.info("[NeteaseSource] Reloaded config: mode={}, quality={}, cookie={}",
                     instance.getMode().getId(),
@@ -122,8 +133,12 @@ public final class NeteaseAudioSourceConfig {
         }
         synchronized (LOCK) {
             config.normalizeInPlace();
+            boolean changed=instance!=null && (instance.getMode()!=config.getMode()
+                    || !instance.getCookie().equals(config.getCookie()));
+            if (changed) PlaybackSharing.CLIENT.stop(true);
             config.sealCookieForDisk();
             instance = config.copy();
+            if (changed) NeteaseAccountGuard.clearUrlCache();
             loaded = true;
             writeToDisk(instance);
             MiningQwQMod.LOGGER.info("[NeteaseSource] Saved config: mode={}, quality={}, api={}, cookie={}",
@@ -300,6 +315,10 @@ public final class NeteaseAudioSourceConfig {
     }
 
     public void setMode(NeteaseSourceMode mode) {
+        if (getMode()!=mode) {
+            PlaybackSharing.CLIENT.stop(true);
+            NeteaseAccountGuard.clearUrlCache();
+        }
         this.modeId = mode != null ? mode.getId() : NeteaseSourceMode.REMOTE_PUBLIC.getId();
     }
 
@@ -334,6 +353,7 @@ public final class NeteaseAudioSourceConfig {
     }
 
     public void setCookie(String cookie) {
+        PlaybackSharing.CLIENT.stop(true);
         this.cookie = cookie != null ? cookie.trim() : "";
         // 变更 Cookie 后清直链缓存与熔断，避免旧会话污染
         com.example.audio.netease.EmbeddedNeteaseClient.resetQualityFailures();

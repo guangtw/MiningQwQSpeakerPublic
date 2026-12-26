@@ -18,15 +18,6 @@
 +                || !player.level().getServer().isSingleplayerOwner(player.nameAndId()))) return;
          SpeakerPlayPacket packet = new SpeakerPlayPacket(
                  consolePos, speakerPos, audioSource, sourceUrl, scheduledStartTime, timelineStartTime,
---- a/main/com/example/network/SharedPlayUrlPacket.java
-+++ b/main/com/example/network/SharedPlayUrlPacket.java
-@@ -68,5 +68,5 @@
-                 if (!packet.songId().matches("[0-9]{1,64}") || !SharedPlayUrlCache.isTrustedShareUrl(packet.playUrl())
-                         || !ConsoleAccessControl.allow(context.player(), "share", 250)) return;
--                var consoles = ConcertAudioManager.getLoadedConsoles(context.player().serverLevel());
-+                var consoles = ConcertAudioManager.getLoadedConsoles(context.player().level());
-                 if (consoles.stream().noneMatch(c -> !c.isRemoved() && c.getPlayQueue().contains(packet.songId()))) return;
-                 ConcertAudioManager.acceptSharedPlayUrl(
 --- a/main/com/example/block/MusicConsoleBlockEntity.java
 +++ b/main/com/example/block/MusicConsoleBlockEntity.java
 @@ -1890,7 +1890,7 @@

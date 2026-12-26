@@ -47,34 +47,35 @@ public class ConcertAudioManager {
     private record DeviceAddress(RegistryKey<World> worldKey, BlockPos pos) {
     }
 
-    /**
-     * 接收客户端上报的共享直链（服务端权威校验域名白名单），并转发给所有玩家。
-     */
-    public static void acceptSharedPlayUrl(String songId, String playUrl, String level, int br,
-            MinecraftServer serverInstance) {
-        if (songId == null || songId.isBlank() || !SharedPlayUrlCache.isTrustedShareUrl(playUrl)) {
-            return;
-        }
-        SharedPlayUrlRelay.Entry retained = sharedPlayUrls.put(
-                songId.trim(), playUrl, level, br, System.currentTimeMillis());
-        if (retained == null) {
-            return;
-        }
+    /** Opt-in is per connection. A provider only learns the requested song ID. */
+    public static void volunteer(java.util.UUID player) {
+        sharedPlayUrls.volunteer(player);
+    }
 
-        if (serverInstance != null && serverInstance.getPlayerManager() != null) {
-            com.example.network.SharedPlayUrlPacket packet =
-                    new com.example.network.SharedPlayUrlPacket(songId.trim(), playUrl, level, br);
-            for (ServerPlayerEntity player : serverInstance.getPlayerManager().getPlayerList()) {
-                try {
-                    net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, packet);
-                } catch (Throwable ignored) {
-                }
-            }
+    public static void withdrawSharedPlayUrls(MinecraftServer server,java.util.UUID player) {
+        for (String id:sharedPlayUrls.withdraw(player))
+            sendShared(server,com.example.network.SharedPlayUrlPacket.forget(id));
+    }
+
+    public static void acceptSharedPlayUrl(MinecraftServer server,java.util.UUID player,
+            com.example.network.SharedPlayUrlPacket packet) {
+        String id=packet.songId();
+        if (!id.matches("[0-9]{1,64}")) return;
+        if (packet.playUrl().isEmpty()) {
+            if (sharedPlayUrls.decline(player,id)) sendShared(server,com.example.network.SharedPlayUrlPacket.forget(id));
+            return;
         }
-        LOGGER.info("[ConcertAudioManager] 共享直链已同步: songId=" + songId
-                + " level=" + (level != null ? level : "?")
-                + " 玩家数=" + (serverInstance != null && serverInstance.getPlayerManager() != null
-                        ? serverInstance.getPlayerManager().getPlayerList().size() : 0));
+        if (!packet.level().matches("[A-Za-z0-9_-]{0,32}") || packet.br()<0) return;
+        var accepted=sharedPlayUrls.answer(player,id,packet.playUrl(),packet.level(),packet.br(),System.currentTimeMillis());
+        if (accepted!=null) sendShared(server,packet);
+    }
+
+    private static void sendShared(MinecraftServer server,com.example.network.SharedPlayUrlPacket packet) {
+        if (server==null || server.getPlayerManager()==null) return;
+        for (var player:server.getPlayerManager().getPlayerList()) {
+            if (net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(player,packet.getId()))
+                net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player,packet);
+        }
     }
 
     // 服务器实例
@@ -173,7 +174,6 @@ public class ConcertAudioManager {
         }
 
         ServerWorld world = player.getServerWorld();
-        syncSharedPlayUrlsTo(player);
         Set<BlockPos> consoles = activeConsoles.get(world.getRegistryKey());
         listeners.remove(player.getUuid());
         if (consoles == null || consoles.isEmpty()) {
@@ -190,7 +190,7 @@ public class ConcertAudioManager {
             if (console.isPlaying()) {
                 // 共享直链可能在一首长音频播放期间过期。玩家中途加入时重新准备一次，
                 // 避免其只拿到外链/试听地址，随后虽收到扬声器状态却始终无法出声。
-                prepareSharedPlayUrlForPlayback(world, console.getSourceUrl());
+                prepareSharedPlayUrlForListener(world, console.getSourceUrl(), player);
             }
             console.syncPlaybackToPlayer(player);
         }
@@ -257,7 +257,7 @@ public class ConcertAudioManager {
         if (world == null || sourceUrl == null || sourceUrl.isBlank()) {
             return;
         }
-        if (com.example.stagelink.Asset.valid(sourceUrl)) return;
+        if (!sourceUrl.matches("[0-9]{1,64}") && !com.example.util.SafeUrlPolicy.musicLink(sourceUrl)) return;
         String songId = NeteaseMusicAPI.extractSongIdFromUrl(sourceUrl);
         if ((songId == null || songId.isBlank()) && sourceUrl.matches("^\\d{6,}$")) {
             songId = sourceUrl.trim();
@@ -284,21 +284,21 @@ public class ConcertAudioManager {
         if (currentServer == null || currentServer.getPlayerManager() == null) {
             return;
         }
-        for (ServerPlayerEntity player : currentServer.getPlayerManager().getPlayerList()) {
-            com.example.network.SharedPlayUrlPacket.request(player, songId);
-        }
-    }
-
-    private static void syncSharedPlayUrlsTo(ServerPlayerEntity player) {
-        if (player == null) {
+        long now=System.currentTimeMillis();
+        var provider=sharedPlayUrls.request(songId,now);
+        if (provider==null) {
+            if (listener!=null && sharedPlayUrls.waiting(songId,now))
+                net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(listener,
+                        com.example.network.SharedPlayUrlPacket.waitFor(songId));
             return;
         }
-        for (SharedPlayUrlRelay.Entry entry : sharedPlayUrls.snapshot(System.currentTimeMillis())) {
-            net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(
-                    player,
-                    new com.example.network.SharedPlayUrlPacket(
-                            entry.songId(), entry.url(), entry.level(), entry.br()));
+        var player=currentServer.getPlayerManager().getPlayer(provider);
+        if (player==null) {
+            withdrawSharedPlayUrls(currentServer,provider);
+            return;
         }
+        sendShared(currentServer,com.example.network.SharedPlayUrlPacket.waitFor(songId));
+        com.example.network.SharedPlayUrlPacket.request(player,songId);
     }
 
     /**

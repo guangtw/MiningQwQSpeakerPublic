@@ -24,6 +24,7 @@ public final class NeteaseAccountGuard {
     public static final int MAX_QUALITY_ATTEMPTS = 3;
 
     private static final Map<String, CachedUrl> URL_CACHE = new ConcurrentHashMap<>();
+    private static volatile long accountGeneration;
     private static final Map<String, Long> LAST_RESOLVE_AT = new ConcurrentHashMap<>();
     private static final AtomicLong CIRCUIT_OPEN_UNTIL = new AtomicLong(0L);
     private static final AtomicReference<String> CIRCUIT_REASON = new AtomicReference<>("");
@@ -59,7 +60,13 @@ public final class NeteaseAccountGuard {
         return cached;
     }
 
-    public static void putCachedUrl(String songId, String url, String level, int br, boolean trial) {
+    public static long generation() { return accountGeneration; }
+
+    static synchronized void cacheIfCurrent(long request, String songId, String url, String level, int br, boolean trial) {
+        if (request==accountGeneration) putCachedUrl(songId,url,level,br,trial);
+    }
+
+    public static synchronized void putCachedUrl(String songId, String url, String level, int br, boolean trial) {
         if (songId == null || songId.isBlank() || url == null || url.isBlank()) {
             return;
         }
@@ -79,7 +86,8 @@ public final class NeteaseAccountGuard {
         URL_CACHE.keySet().removeIf(key -> key.startsWith(prefix));
     }
 
-    public static void clearUrlCache() {
+    public static synchronized void clearUrlCache() {
+        accountGeneration++;
         URL_CACHE.clear();
         LAST_RESOLVE_AT.clear();
     }
@@ -130,10 +138,15 @@ public final class NeteaseAccountGuard {
         return true;
     }
 
+    static synchronized void tripIfCurrent(long request) {
+        if (request==accountGeneration) tripCircuit("鉴权失败");
+    }
+
     public static void tripCircuit(String reason) {
         long until = System.currentTimeMillis() + CIRCUIT_OPEN_MS;
         CIRCUIT_OPEN_UNTIL.set(until);
-        String msg = reason != null && !reason.isBlank() ? reason : "鉴权失败";
+        // Never retain response text in a client status line, crash report or log.
+        String msg = "鉴权失败";
         CIRCUIT_REASON.set(msg);
         MiningQwQMod.LOGGER.warn("[NeteaseAccountGuard] circuit OPEN for {}ms: {}", CIRCUIT_OPEN_MS, msg);
     }

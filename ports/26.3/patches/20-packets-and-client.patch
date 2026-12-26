@@ -289,7 +289,7 @@
                              || !ConsoleAccessControl.canControlConsole(context.player(), console)) {
 --- a/main/com/example/audio/ConcertAudioManager.java
 +++ b/main/com/example/audio/ConcertAudioManager.java
-@@ -159,9 +159,9 @@
+@@ -159,8 +159,8 @@
 
      public static void onPlayerJoined(ServerPlayer player) {
 -        if (player == null || player.serverLevel() == null) {
@@ -302,7 +302,6 @@
 +        }
 +
 +        ServerLevel world = player.level();
-         syncSharedPlayUrlsTo(player);
          Set<BlockPos> consoles = activeConsoles.get(world.dimension());
 --- a/main/com/example/client/ClientModInitializer.java
 +++ b/main/com/example/client/ClientModInitializer.java

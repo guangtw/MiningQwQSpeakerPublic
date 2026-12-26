@@ -64,6 +64,7 @@ public final class MusicConsoleScreen extends ConsoleSurface {
     }
 
     private boolean confirmSharing;
+    private boolean accountConsent;
     private StageRigPacket seenRig;
     private int progress() {
         var be=handler.getBlockEntity();
@@ -211,6 +212,7 @@ public final class MusicConsoleScreen extends ConsoleSurface {
     }
 
     @Override void dismiss() {
+        accountConsent=false;
         unfocusText();
         guard.reset();
         popup=Popup.NONE;
@@ -728,9 +730,28 @@ public final class MusicConsoleScreen extends ConsoleSurface {
         int y=y0;
         label(advanced ? "高级音源" : "音源与声场",x0,y+5,w-163,MINT);
         if (!advanced) btn(x1-158,y,78,18,"联机与同屏",LILAC,()->{ networkPage=true; unfocusText(); });
-        btn(x1-76,y,76,18,advanced ? "返回设置" : "高级音源 >",0,()->{advanced=!advanced;unfocusText();});
+        btn(x1-76,y,76,18,advanced ? "返回设置" : "高级音源 >",0,()->{
+            advanced=!advanced;
+            accountConsent=false;
+            unfocusText();
+        });
         y+=step;
         if (advanced) {
+            if (accountConsent) {
+                label("本次连接  /  账号曲目共享",x0,y+3,w,GOLD);
+                y+=19;
+                label("服务器可请求你账号的临时播放链接。",x0,y,w,TYPE);
+                label("全服玩家都能收到，包括稍后加入的人。",x0,y+14,w,TYPE);
+                label("不发送 Cookie。撤回后已收到的链接仍可用。",x0,y+28,w,DIM);
+                boolean ready=cfg.isAccountBridge() && cfg.hasCookie();
+                label(ready ? "仅分享已获授权的音乐" : "请先保存账号直连设置并登录",x0,y+46,w,ready ? MINT : GOLD);
+                btn(x0,y+63,68,h,"取消",0,()->accountConsent=false);
+                btn(x1-99,y+63,99,h,"允许本次共享",GOLD,ready ? ()->{
+                    accountConsent=false;
+                    showStatus(SharedPlayUrlPacket.volunteer() ? "本次连接已开启账号曲目共享" : "未能开启，请检查连接和音源");
+                } : null);
+                return;
+            }
             segments(x0,y,w,h,new String[]{"账号直连","匿名中转"},sourceMode==NeteaseSourceMode.ACCOUNT_BRIDGE ? 0 : 1,LILAC,
                     i->sourceMode=i==0 ? NeteaseSourceMode.ACCOUNT_BRIDGE : NeteaseSourceMode.REMOTE_PUBLIC);
             y+=step;
@@ -745,6 +766,16 @@ public final class MusicConsoleScreen extends ConsoleSurface {
             btn(x0,y,68,h,"保存音源",MINT,this::saveSource);
             btn(x0+73,y,62,h,"重新读取",0,()->{NeteaseAudioSourceConfig.reload();readSettings();});
             label("Cookie 仅用于直连",x0+145,y+(h-8)/2,w-145,DIM);
+            y+=step;
+            boolean sharing=PlaybackSharing.CLIENT.enabled();
+            btn(x0,y,91,h,sharing ? "撤回账号共享" : "账号共享  >",sharing ? GOLD : 0,()->{
+                unfocusText();
+                if (sharing) {
+                    PlaybackSharing.CLIENT.stop(true);
+                    showStatus("已停止向服务器提供播放链接");
+                } else accountConsent=true;
+            });
+            label(sharing ? "全服可用  ·  断开后关闭" : "默认关闭  ·  仅本次连接",x0+99,y+(h-8)/2,w-99,sharing ? GOLD : DIM);
             return;
         }
         var user=NeteaseAccountProfile.get();

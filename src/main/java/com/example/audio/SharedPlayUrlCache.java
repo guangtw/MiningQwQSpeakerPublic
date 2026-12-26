@@ -1,7 +1,6 @@
 package com.example.audio;
 
 import com.example.util.SafeUrlPolicy;
-import java.net.URL;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -27,7 +26,7 @@ public final class SharedPlayUrlCache {
     }
 
     public static void accept(String songId, String playUrl, String level, int br) {
-        if (songId == null || songId.isBlank() || !isTrustedShareUrl(playUrl)) {
+        if (songId == null || !songId.matches("[0-9]{1,64}") || !isTrustedShareUrl(playUrl)) {
             return;
         }
         String key = songId.trim();
@@ -50,7 +49,7 @@ public final class SharedPlayUrlCache {
             return null;
         }
         if (!shared.valid()) {
-            CACHE.remove(songId.trim());
+            CACHE.remove(songId.trim(),shared);
             return null;
         }
         return shared;
@@ -58,13 +57,22 @@ public final class SharedPlayUrlCache {
 
     /** 服务端已经请求账号客户端分享该曲，远端物化可进行一次有界等待。 */
     public static void expect(String songId) {
-        if (songId == null || songId.isBlank() || get(songId) != null) {
+        if (songId == null || !songId.matches("[0-9]{1,64}") || get(songId) != null) {
             return;
         }
         if (EXPECTED.size() >= 256) return;
         String key = songId.trim();
-        var wait = EXPECTED.computeIfAbsent(key, ignored -> new CompletableFuture<>());
+        var wait = new CompletableFuture<SharedUrl>();
+        if (EXPECTED.putIfAbsent(key,wait)!=null) return;
         wait.completeOnTimeout(null, 15, TimeUnit.SECONDS).whenComplete((value, error) -> EXPECTED.remove(key, wait));
+        var raced=get(key);
+        if (raced!=null) wait.complete(raced);
+    }
+
+    public static void forget(String key) {
+        CACHE.remove(key);
+        var wait=EXPECTED.remove(key);
+        if (wait!=null) wait.complete(null);
     }
 
     /**
@@ -85,11 +93,13 @@ public final class SharedPlayUrlCache {
             return get(key);
         }
         try {
-            return future.get(timeoutMs, TimeUnit.MILLISECONDS);
+            var answer=future.get(timeoutMs, TimeUnit.MILLISECONDS);
+            return answer!=null && get(key)==answer ? answer : null;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return null;
         } catch (Exception ignored) {
             return null;
-        } finally {
-            EXPECTED.remove(key, future);
         }
     }
 

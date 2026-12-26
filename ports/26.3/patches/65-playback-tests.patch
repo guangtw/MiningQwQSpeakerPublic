@@ -34,8 +34,8 @@
 -                "public static void onPlayerJoined(ServerPlayerEntity player)");
 +                "public static void onPlayerJoined(ServerPlayer player)");
  
-         assertTrue("late join must receive retained shared URLs before speaker playback",
-                 method.contains("syncSharedPlayUrlsTo(player)"));
+         assertFalse("a joining listener must never receive the previous songs",
+                 source.contains("sharedPlayUrls.snapshot("));
 --- a/test/com/example/client/StageLyricsMultiplayerTest.java
 +++ b/test/com/example/client/StageLyricsMultiplayerTest.java
 @@ -74,3 +74,3 @@

@@ -30,6 +30,18 @@ public class SharedPlayUrlCacheTest {
     }
 
     @Test
+    public void revocationReleasesPendingWaitersAndDropsTheRetainedCopy() {
+        SharedPlayUrlCache.expect("1");
+        SharedPlayUrlCache.forget("1");
+        assertNull(SharedPlayUrlCache.awaitExpected("1",50));
+        SharedPlayUrlCache.accept("1","https://m.music.126.net/a.mp3","standard",0);
+        SharedPlayUrlCache.accept("2","https://m.music.126.net/b.mp3","standard",0);
+        SharedPlayUrlCache.forget("1");
+        assertNull(SharedPlayUrlCache.get("1"));
+        assertEquals("https://m.music.126.net/b.mp3",SharedPlayUrlCache.get("2").url());
+    }
+
+    @Test
     public void noServerExpectationNeverWaits() {
         long started = System.nanoTime();
         SharedPlayUrlCache.SharedUrl result = SharedPlayUrlCache.awaitExpected("3399839173", 1_000L);
